@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/resample-catalog.schema.json",
+  "title": "resample-catalog",
+  "description": "Draw the catalog knowledge-uncertainty realizations of a storm catalog: the year-block bootstrap (stochastics.catalog.bootstrap.StormCatalogSource through stochastics.knowledge.outer_loop.draw_knowledge, stream Catalog.Uncertainty), written as the recipe's realizations and chains tables (the replicate rate scale, lambda_basin and each replicate's storm multiset).",
+  "type": "object",
+  "required": ["attributes", "inputs", "outputs"],
+  "properties": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["realization_count"],
+      "properties": {
+        "resampling_method": {"type": "string", "enum": ["year-block-bootstrap"], "default": "year-block-bootstrap", "description": "The catalog resampling scheme."},
+        "realization_count": {"type": "integer", "minimum": 1, "description": "The number of catalog realizations to draw."},
+        "basin_hit_probability": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 1, "description": "p in lambda_basin = p * operative arrival rate * rate scale."},
+        "seed_source": {"type": "string", "enum": ["master-seed", "seeds-json"], "default": "master-seed", "description": "master-seed: the master_seed attribute; seeds-json: realization_seed from seeds.json (stub, HYDRO-1334)."},
+        "master_seed": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The master seed (seed_source master-seed)."},
+        "seeds_plugin_name": {"type": "string", "minLength": 1, "default": "stochastics-plugin", "description": "The plugin name seed-generator-plugin wrote the seeds under."},
+        "event_number": {"type": "integer", "minimum": 0, "description": "The CC event number (seeds-json)."},
+        "first_event_number": {"type": "integer", "minimum": 0, "default": 1, "description": "The event number of the first element of a seeds.json array."},
+        "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (reported only)."},
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
+      },
+      "allOf": [
+        {"if": {"properties": {"seed_source": {"const": "master-seed"}}}, "then": {"required": ["master_seed"]}},
+        {"if": {"required": ["seed_source"], "properties": {"seed_source": {"const": "seeds-json"}}}, "then": {"required": ["event_number"]}}
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "required": ["catalog"],
+      "properties": {
+        "catalog": {"type": "object", "description": "The catalog blob.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "seeds": {"type": "object", "description": "seeds.json from seed-generator-plugin (seed_source seeds-json).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["catalog_realizations"],
+      "properties": {
+        "catalog_realizations": {"type": "object", "description": "realizations.parquet, chains.parquet and resample.json.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}}
+      }
+    }
+  }
+}

@@ -1,0 +1,139 @@
+"""Store keys, the local store, the SDK store adapter, and data-source resolution."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from botocore.exceptions import ClientError
+
+from stochastics_plugin.errors import ConfigurationError, InputError
+from stochastics_plugin.storage import (
+    DataSourceResolver,
+    LocalDirectoryStore,
+    SdkObjectStore,
+    check_key,
+    join_key,
+    local_store_factory,
+)
+
+
+@pytest.mark.parametrize("key", ["", "/", "a/../b", "a/./b", "a//b", "a\\b", "a\x00b", "../etc/passwd"])
+def test_unsafe_keys_are_refused(key: str) -> None:
+    with pytest.raises(ConfigurationError):
+        check_key(key)
+
+
+def test_keys_are_joined_with_one_separator() -> None:
+    joined = join_key("/model-library/study/", "/scenario", "out/file.json")
+    assert joined == "model-library/study/scenario/out/file.json"
+    assert check_key("/a/b") == "a/b"
+
+
+def test_local_store_round_trip_and_promote(tmp_path: Path) -> None:
+    store = LocalDirectoryStore("FFRD", tmp_path / "FFRD", "/model-library/study")
+    key = store.full_key("out/a.txt")
+    assert key == "model-library/study/out/a.txt"
+    assert not store.exists(key) and store.read_bytes(key) is None
+    store.write_bytes(key + ".partial", b"data")
+    store.promote(key + ".partial", key)
+    assert store.read_bytes(key) == b"data" and not store.exists(key + ".partial")
+    store.download(key, tmp_path / "copy.txt")
+    assert (tmp_path / "copy.txt").read_bytes() == b"data"
+    store.delete(key)
+    with pytest.raises(InputError):
+        store.download(key, tmp_path / "copy.txt")
+
+
+class _Body(io.BytesIO):
+    pass
+
+
+class _FakeFilestore:
+    """The parts of cc.filesapi.S3FileStore the adapter uses, over a dictionary."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.bucket = "bucket"
+        self.client = SimpleNamespace(copy_object=self._copy, delete_object=self._delete)
+
+    def _missing(self) -> ClientError:
+        return ClientError({"Error": {"Code": "NoSuchKey"}, "ResponseMetadata": {"HTTPStatusCode": 404}}, "GetObject")
+
+    def get_object_info(self, path: str):
+        if path not in self.objects:
+            raise self._missing()
+        return SimpleNamespace(size=lambda: len(self.objects[path]))
+
+    def _copy(self, *, Bucket, Key, CopySource):  # noqa: N803 (boto3 keyword names)
+        self.objects[Key] = self.objects[CopySource["Key"]]
+
+    def _delete(self, *, Bucket, Key):  # noqa: N803
+        self.objects.pop(Key, None)
+
+
+class _FakeSession:
+    """cc.datastore_s3.S3DataStore over the fake filestore."""
+
+    def __init__(self) -> None:
+        self.filestore = _FakeFilestore()
+
+    def get(self, path: str, datapath):
+        if path not in self.filestore.objects:
+            raise self.filestore._missing()
+        return _Body(self.filestore.objects[path])
+
+    def put(self, reader, path: str, datapath) -> None:
+        self.filestore.objects[path] = reader.read()
+
+
+def _data_store() -> SimpleNamespace:
+    store = SimpleNamespace(name="FFRD", store_type="S3", params={"root": "/model-library/study"})
+    store.full_path = lambda relative: store.params["root"] + "/" + relative
+    store._session = _FakeSession()
+    return store
+
+
+def test_sdk_store_uses_the_sdk_session(tmp_path: Path) -> None:
+    data_store = _data_store()
+    store = SdkObjectStore(data_store)
+    key = store.full_key("out/a.bin")
+    assert key == "model-library/study/out/a.bin"
+    assert not store.exists(key) and store.read_bytes(key) is None
+    with pytest.raises(InputError):
+        store.download(key, tmp_path / "x")
+    (tmp_path / "a.bin").write_bytes(b"abc")
+    store.upload(tmp_path / "a.bin", key + ".partial-1")
+    store.promote(key + ".partial-1", key)
+    assert data_store._session.filestore.objects == {key: b"abc"}
+    assert store.exists(key) and store.read_bytes(key) == b"abc"
+    store.delete(key)
+    assert not store.exists(key)
+
+
+def test_unconnected_store_is_refused() -> None:
+    with pytest.raises(ConfigurationError, match="not connected"):
+        SdkObjectStore(SimpleNamespace(name="EVENTS", store_type="TILEDB", _session=None))
+
+
+def _source(name: str, path: str, store: str = "FFRD") -> SimpleNamespace:
+    return SimpleNamespace(name=name, paths={"default": path}, store_name=store)
+
+
+def test_resolver_prefers_the_action_data_sources(tmp_path: Path) -> None:
+    stores = [SimpleNamespace(name="FFRD", store_type="S3", params={"root": "/root"})]
+    payload = SimpleNamespace(stores=stores, inputs=[_source("catalog", "payload.catalog")], outputs=[])
+    action = SimpleNamespace(stores=[], inputs=[_source("catalog", "action.catalog")], outputs=None)
+    resolver = DataSourceResolver(payload, action, local_store_factory(tmp_path))
+    assert resolver.declared("inputs") == {"catalog": {"default": "action.catalog"}}
+    assert resolver.resolve("inputs", "catalog").key("default") == "root/action.catalog"
+    with pytest.raises(ConfigurationError, match="No output data source"):
+        resolver.resolve("outputs", "catalog")
+    with pytest.raises(ConfigurationError, match="has no path 'other'"):
+        resolver.resolve("inputs", "catalog").key("other")
+    bad = DataSourceResolver(SimpleNamespace(stores=[], inputs=[_source("c", "x", "NOPE")], outputs=[]),
+                             SimpleNamespace(), local_store_factory(tmp_path))
+    with pytest.raises(ConfigurationError, match="No data store named 'NOPE'"):
+        bad.resolve("inputs", "c")

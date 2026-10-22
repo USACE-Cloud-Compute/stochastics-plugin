@@ -1,0 +1,13 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {"name": "six-storm fixture watershed", "coordinate_reference_system": "TEST"},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[-494.5, 256.0], [-492.0, 256.0], [-492.0, 259.0], [-494.5, 259.0], [-494.5, 256.0]]]
+      }
+    }
+  ]
+}

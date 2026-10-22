@@ -1,0 +1,211 @@
+"""Choose a worker count the container can afford, from its cgroup memory and CPU limits.
+
+Inside a container ``os.cpu_count()`` and the host memory describe the host, not the job: a pool sized from them
+can exceed the job's memory limit and be killed (exit 137). ``resolve_workers`` reads the limits of the cgroup
+the process runs in, version 2 (``/sys/fs/cgroup/memory.max``, ``cpu.max``) or version 1
+(``memory/memory.limit_in_bytes``, ``cpu/cpu.cfs_quota_us`` over ``cpu.cfs_period_us``), and returns
+
+    workers = max(1, min(floor(cpu limit), floor(memory limit / memory per worker)))
+
+with each missing limit dropped from the minimum (no limit at all falls back to ``os.cpu_count()``). An explicit
+worker count wins: the payload attribute ``worker_count`` first, then the ``CC_NUM_WORKERS`` environment variable
+(the name storm-cloud-plugin reads); the per-worker memory budget comes from the payload attribute
+``memory_per_worker_megabytes`` (default ``DEFAULT_MEMORY_PER_WORKER_MEGABYTES``).
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from stochastics_plugin.errors import ConfigurationError
+
+__all__ = ["DEFAULT_MEMORY_PER_WORKER_MEGABYTES", "CgroupLimits", "WorkerSizing", "read_cgroup_limits",
+           "resolve_workers"]
+
+DEFAULT_MEMORY_PER_WORKER_MEGABYTES = 3072
+"""The default memory budget of one worker, in MiB: storm-cloud-plugin's measured AORC window plus headroom.
+Stochastics' archive scan reports its own estimate (``stochastics.archive.scan.scan_memory_estimate``); pass a
+measured value through ``memory_per_worker_megabytes`` (cc-standards STD-PLG-030)."""
+
+_UNLIMITED = 1 << 62
+"""Byte counts at or above this are the kernel's "no limit" sentinels (cgroup v1 reports 2**63 rounded to pages)."""
+
+MEBIBYTE = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class CgroupLimits:
+    """The limits read from the cgroup filesystem.
+
+    Parameters
+    ----------
+    version : int or None
+        1 or 2, or None when no cgroup filesystem was found.
+    memory_bytes : int or None
+        The memory limit, or None when unlimited.
+    cpus : float or None
+        The CPU quota in CPUs, or None when unlimited.
+    """
+
+    version: int | None
+    memory_bytes: int | None
+    cpus: float | None
+
+
+@dataclass(frozen=True)
+class WorkerSizing:
+    """A resolved worker count and how it was decided.
+
+    Parameters
+    ----------
+    workers : int
+        The worker count, at least 1.
+    source : str
+        ``"payload attribute worker_count"``, ``"environment CC_NUM_WORKERS"``, ``"cgroup v1"``,
+        ``"cgroup v2"`` or ``"processor count"``.
+    limits : CgroupLimits
+        The limits read (also when an override decided).
+    memory_per_worker_megabytes : int
+        The budget used.
+    """
+
+    workers: int
+    source: str
+    limits: CgroupLimits
+    memory_per_worker_megabytes: int
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return a JSON-ready summary (for the run log)."""
+        return {"workers": self.workers, "source": self.source, "cgroup_version": self.limits.version,
+                "memory_limit_bytes": self.limits.memory_bytes, "cpu_limit": self.limits.cpus,
+                "memory_per_worker_megabytes": self.memory_per_worker_megabytes}
+
+
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _bytes(text: str | None) -> int | None:
+    if text is None or text == "max":
+        return None
+    try:
+        value = int(text)
+    except ValueError:
+        return None
+    return None if value <= 0 or value >= _UNLIMITED else value
+
+
+def _v1_directory(root: Path, controller: str) -> Path | None:
+    for name in (controller, f"{controller},cpuacct", f"cpuacct,{controller}"):
+        if (root / name).is_dir():
+            return root / name
+    return None
+
+
+def read_cgroup_limits(root: Path | str = "/sys/fs/cgroup") -> CgroupLimits:
+    """Read the memory and CPU limits of a cgroup filesystem mounted at ``root``.
+
+    Parameters
+    ----------
+    root : pathlib.Path or str, default "/sys/fs/cgroup"
+        The mount point (a container sees its own cgroup there).
+
+    Returns
+    -------
+    CgroupLimits
+        Version 2 when ``cgroup.controllers`` exists at the root, version 1 when a ``memory`` or ``cpu``
+        controller directory exists, otherwise no limits.
+    """
+    root = Path(root)
+    if (root / "cgroup.controllers").is_file():
+        memory = _bytes(_read(root / "memory.max"))
+        cpus = None
+        quota = _read(root / "cpu.max")
+        if quota:
+            parts = quota.split()
+            if len(parts) == 2 and parts[0] != "max":
+                try:
+                    cpus = int(parts[0]) / int(parts[1])
+                except (ValueError, ZeroDivisionError):
+                    cpus = None
+        return CgroupLimits(2, memory, cpus if cpus and cpus > 0 else None)
+    memory_dir = _v1_directory(root, "memory")
+    cpu_dir = _v1_directory(root, "cpu")
+    if memory_dir is None and cpu_dir is None:
+        return CgroupLimits(None, None, None)
+    memory = _bytes(_read(memory_dir / "memory.limit_in_bytes")) if memory_dir else None
+    cpus = None
+    if cpu_dir is not None:
+        try:
+            quota = int(_read(cpu_dir / "cpu.cfs_quota_us") or "-1")
+            period = int(_read(cpu_dir / "cpu.cfs_period_us") or "0")
+        except ValueError:
+            quota, period = -1, 0
+        if quota > 0 and period > 0:
+            cpus = quota / period
+    return CgroupLimits(1, memory, cpus)
+
+
+def _positive_int(value: Any, name: str) -> int:
+    try:
+        number = int(str(value).strip())
+    except ValueError:
+        raise ConfigurationError(f"{name} must be a positive integer; got {value!r}.") from None
+    if number < 1:
+        raise ConfigurationError(f"{name} must be a positive integer; got {value!r}.")
+    return number
+
+
+def resolve_workers(attributes: Mapping[str, Any] | None = None, environment: Mapping[str, str] | None = None,
+                    cgroup_root: Path | str = "/sys/fs/cgroup", cpu_count: int | None = None) -> WorkerSizing:
+    """Return the worker count: payload override, environment override, cgroup limits, or the processor count.
+
+    Parameters
+    ----------
+    attributes : mapping, optional
+        The validated action attributes (``worker_count``, ``memory_per_worker_megabytes``).
+    environment : mapping, optional
+        The environment (``CC_NUM_WORKERS``); the process environment by default.
+    cgroup_root : pathlib.Path or str, default "/sys/fs/cgroup"
+        The cgroup mount point.
+    cpu_count : int, optional
+        The processor count used without limits; ``os.cpu_count()`` by default.
+
+    Returns
+    -------
+    WorkerSizing
+        The decision.
+
+    Raises
+    ------
+    ConfigurationError
+        If an override is not a positive integer.
+    """
+    attributes = attributes or {}
+    env = os.environ if environment is None else environment
+    budget = _positive_int(attributes.get("memory_per_worker_megabytes", DEFAULT_MEMORY_PER_WORKER_MEGABYTES),
+                           "memory_per_worker_megabytes")
+    limits = read_cgroup_limits(cgroup_root)
+    if attributes.get("worker_count") not in (None, ""):
+        return WorkerSizing(_positive_int(attributes["worker_count"], "worker_count"),
+                            "payload attribute worker_count", limits, budget)
+    if env.get("CC_NUM_WORKERS", "").strip():
+        return WorkerSizing(_positive_int(env["CC_NUM_WORKERS"], "CC_NUM_WORKERS"), "environment CC_NUM_WORKERS",
+                            limits, budget)
+    candidates = []
+    if limits.cpus is not None:
+        candidates.append(max(1, math.floor(limits.cpus)))
+    if limits.memory_bytes is not None:
+        candidates.append(max(1, limits.memory_bytes // (budget * MEBIBYTE)))
+    if candidates:
+        return WorkerSizing(max(1, min(candidates)), f"cgroup v{limits.version}", limits, budget)
+    count = cpu_count if cpu_count is not None else (os.cpu_count() or 1)
+    return WorkerSizing(max(1, int(count)), "processor count", limits, budget)

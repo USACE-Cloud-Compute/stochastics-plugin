@@ -1,0 +1,183 @@
+"""Checkpoint and resume: skip on a complete marker, resume after a partial publish, rerun on a changed input.
+
+The action here is a counting stand-in registered under the ``prepare`` schema, so the runtime's validation,
+fetching, keying, commit and marker logic run unchanged without the engine.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from stochastics_plugin import checkpoint
+from stochastics_plugin.errors import InputError, TransientDependencyError
+from stochastics_plugin.runtime import ActionSpec, run_action
+from stochastics_plugin.storage import DataSourceResolver, LocalDirectoryStore, local_store_factory
+
+KEY_ROOT = "model-library/study"
+
+
+class Counter:
+    """A stand-in for the prepare computation: writes both outputs from its inputs and counts its calls."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self, context) -> None:
+        self.calls += 1
+        catalog = context.input("catalog").read_bytes()
+        context.output("prepared").write_bytes(b"prepared:" + catalog)
+        context.output("prepared", "summary").write_text(json.dumps({"calls": self.calls}), encoding="utf-8")
+
+
+def _source(name: str, paths: dict[str, str]) -> SimpleNamespace:
+    return SimpleNamespace(name=name, paths=paths, store_name="FFRD")
+
+
+def _setup(tmp_path: Path, attributes: dict | None = None):
+    stores_root = tmp_path / "stores"
+    store = LocalDirectoryStore("FFRD", stores_root / "FFRD", "/" + KEY_ROOT)
+    for name, data in (("in/catalog.bin", b"catalog-1"), ("in/w.geojson", b"{}"), ("in/d.geojson", b"{}")):
+        store.write_bytes(store.full_key(name), data)
+    payload = SimpleNamespace(
+        attributes={}, stores=[SimpleNamespace(name="FFRD", store_type="S3", params={"root": "/" + KEY_ROOT})],
+        inputs=[_source("catalog", {"default": "in/catalog.bin"}), _source("watershed", {"default": "in/w.geojson"}),
+                _source("transposition_domain", {"default": "in/d.geojson"})],
+        outputs=[_source("prepared", {"default": "out/k.npz", "summary": "out/summary.json"})])
+    action = SimpleNamespace(name="prepare", type="prepare", attributes=dict(attributes or {}), stores=[], inputs=[],
+                             outputs=[])
+    counter = Counter()
+    spec = ActionSpec("prepare", "counting stand-in", "HYDRO-4003", counter)
+
+    def run(work: str = "work", **kwargs):
+        resolver = DataSourceResolver(payload, action, local_store_factory(stores_root))
+        return run_action(spec, payload, action, resolver, work_root=tmp_path / work, environment={},
+                          cgroup_root=tmp_path / "no-cgroup", **kwargs)
+
+    return store, payload, action, counter, run
+
+
+MARKER = f"{KEY_ROOT}/out/k.npz.checkpoint.json"
+
+
+def test_complete_outputs_are_skipped(tmp_path: Path) -> None:
+    store, _, _, counter, run = _setup(tmp_path)
+    first = run()
+    assert (first.status, counter.calls) == ("computed", 1)
+    marker = json.loads(store.read_bytes(MARKER))
+    assert marker["contract"] == checkpoint.CHECKPOINT_CONTRACT and marker["run_key"] == first.run_key
+    assert [e["key"] for e in marker["outputs"]] == [f"{KEY_ROOT}/out/k.npz", f"{KEY_ROOT}/out/summary.json"]
+    assert marker["outputs"][0]["sha256"] == checkpoint.sha256_bytes(b"prepared:catalog-1")
+    second = run()
+    assert (second.status, second.run_key, counter.calls) == ("skipped", first.run_key, 1)
+    assert not list((tmp_path / "work").iterdir())  # successful runs leave no work directory
+
+
+def test_a_changed_input_reruns_and_replaces_the_outputs(tmp_path: Path) -> None:
+    store, _, _, counter, run = _setup(tmp_path)
+    first = run()
+    store.write_bytes(store.full_key("in/catalog.bin"), b"catalog-2")
+    second = run()
+    assert (second.status, counter.calls) == ("computed", 2) and second.run_key != first.run_key
+    assert store.read_bytes(f"{KEY_ROOT}/out/k.npz") == b"prepared:catalog-2"
+    assert json.loads(store.read_bytes(MARKER))["run_key"] == second.run_key
+
+
+def test_a_changed_attribute_reruns(tmp_path: Path) -> None:
+    _, _, action, counter, run = _setup(tmp_path)
+    first = run()
+    action.attributes["coverage_tolerance"] = "0.001"
+    second = run()
+    assert counter.calls == 2 and second.run_key != first.run_key
+    assert second.marker["identity"]["attributes"]["coverage_tolerance"] == 0.001
+
+
+def test_resume_after_a_failed_publish_reuses_the_staged_outputs(tmp_path: Path, monkeypatch) -> None:
+    store, _, _, counter, run = _setup(tmp_path)
+    original = LocalDirectoryStore.promote
+    calls = {"n": 0}
+
+    def flaky(self, source: str, target: str) -> None:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise TransientDependencyError("store throttled")
+        original(self, source, target)
+
+    monkeypatch.setattr(LocalDirectoryStore, "promote", flaky)
+    with pytest.raises(TransientDependencyError):
+        run()
+    assert counter.calls == 1 and store.read_bytes(MARKER) is None  # one object promoted, no marker
+    monkeypatch.setattr(LocalDirectoryStore, "promote", original)
+    resumed = run()
+    assert (resumed.status, counter.calls) == ("republished", 1)
+    assert json.loads(store.read_bytes(MARKER))["run_key"] == resumed.run_key
+    leftovers = [p.name for p in (tmp_path / "stores").rglob("*") if ".partial-" in p.name]
+    assert leftovers == []
+    assert run().status == "skipped"
+
+
+def test_partial_remote_outputs_without_a_marker_are_recomputed(tmp_path: Path) -> None:
+    store, _, _, counter, run = _setup(tmp_path)
+    store.write_bytes(f"{KEY_ROOT}/out/k.npz", b"stale partial output")
+    outcome = run(work="fresh")
+    assert (outcome.status, counter.calls) == ("computed", 1)
+    assert store.read_bytes(f"{KEY_ROOT}/out/k.npz") == b"prepared:catalog-1"
+
+
+def test_a_marker_with_a_missing_object_reruns(tmp_path: Path) -> None:
+    store, _, _, counter, run = _setup(tmp_path)
+    run()
+    store.delete(f"{KEY_ROOT}/out/summary.json")
+    assert run().status == "computed" and counter.calls == 2
+
+
+def test_a_stale_marker_is_removed_before_promotion(tmp_path: Path, monkeypatch) -> None:
+    store, _, _, _, run = _setup(tmp_path)
+    run()
+    store.write_bytes(store.full_key("in/catalog.bin"), b"catalog-2")
+    original = LocalDirectoryStore.promote
+
+    def failing(self, source: str, target: str) -> None:
+        raise TransientDependencyError("interrupted")
+
+    monkeypatch.setattr(LocalDirectoryStore, "promote", failing)
+    with pytest.raises(TransientDependencyError):
+        run()
+    assert store.read_bytes(MARKER) is None  # the first run's marker no longer vouches for the outputs
+    monkeypatch.setattr(LocalDirectoryStore, "promote", original)
+
+
+def test_an_absent_required_input_is_an_input_error(tmp_path: Path) -> None:
+    store, _, _, _, run = _setup(tmp_path)
+    store.delete(store.full_key("in/catalog.bin"))
+    with pytest.raises(InputError) as caught:
+        run()
+    assert caught.value.exit_code == 3
+
+
+def test_run_key_is_canonical() -> None:
+    assert checkpoint.run_key({"b": 1, "a": [1, 2]}) == checkpoint.run_key({"a": [1, 2], "b": 1})
+    assert checkpoint.canonical_json({"b": 1, "a": "é"}) == '{"a":"é","b":1}\n'.encode()
+
+
+def test_directory_outputs_round_trip_through_their_index(tmp_path: Path) -> None:
+    source = tmp_path / "dir"
+    (source / "sub").mkdir(parents=True)
+    (source / "a.txt").write_bytes(b"a")
+    (source / "sub" / "b.txt").write_bytes(b"bb")
+    index = checkpoint.directory_index(source)
+    assert [f["path"] for f in index["files"]] == ["a.txt", "sub/b.txt"]
+    store = LocalDirectoryStore("FFRD", tmp_path / "store")
+    for entry in index["files"]:
+        store.upload(source / entry["path"], f"prefix/{entry['path']}")
+    store.write_bytes(f"prefix/{checkpoint.DIRECTORY_INDEX}", checkpoint.canonical_json(index))
+    digest = checkpoint.fetch_directory(store, "prefix", tmp_path / "copy", "recipe")
+    assert (tmp_path / "copy" / "sub" / "b.txt").read_bytes() == b"bb" and len(digest) == 64
+    store.write_bytes("prefix/a.txt", b"tampered")
+    with pytest.raises(InputError, match="differs from its index"):
+        checkpoint.fetch_directory(store, "prefix", tmp_path / "copy2", "recipe")
+    with pytest.raises(InputError, match="has no index"):
+        checkpoint.fetch_directory(store, "elsewhere", tmp_path / "copy3", "recipe")

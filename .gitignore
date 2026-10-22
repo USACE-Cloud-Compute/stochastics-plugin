@@ -4,3 +4,9 @@ __pycache__/
 .vs/
 *.slnx
 out/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+local-loop/.env
+local-loop/minio-data/

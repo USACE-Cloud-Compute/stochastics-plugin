@@ -1,0 +1,6 @@
+[
+  {"seeds": {"stochastics-plugin": {"event_seed": 8717895732742166973, "block_seed": 4037200794235010051, "realization_seed": 7896273520871236257},
+             "hms-runner": {"event_seed": 2259404117704394731, "block_seed": 3916589616287113937, "realization_seed": 7412422718259897007}}},
+  {"seeds": {"stochastics-plugin": {"event_seed": 6050128673802997517, "block_seed": 4037200794235010051, "realization_seed": 7896273520871236257},
+             "hms-runner": {"event_seed": 1443635317331776148, "block_seed": 3916589616287113937, "realization_seed": 7412422718259897007}}}
+]

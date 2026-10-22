@@ -1,0 +1,123 @@
+"""Action schemas and payload validation: coercion of string attributes, JSON-pointer errors, defaults."""
+
+from __future__ import annotations
+
+import json
+import re
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from stochastics_plugin.cli import load_payload_file, validate_payload
+from stochastics_plugin.errors import ConfigurationError
+from stochastics_plugin.registry import ACTIONS
+from stochastics_plugin.validation import action_document, coerce_attributes, load_schema, validate_document
+from tests.conftest import PAYLOADS
+
+NAME = re.compile(r"^[a-z]+(_[a-z]+)*$")
+ABBREVIATIONS = {"num", "cnt", "dur", "hrs", "yrs", "tba", "ws", "dom", "cfg", "seq", "idx", "pct", "qty", "max",
+                 "min", "src", "dst", "dir", "tmp", "crs"}
+
+
+def test_six_actions_are_registered_in_pipeline_order() -> None:
+    assert list(ACTIONS) == ["build-domain", "build-catalog", "prepare", "sample-events", "export-event",
+                             "resample-catalog"]
+
+
+@pytest.mark.parametrize("action", list(ACTIONS))
+def test_schema_is_valid_draft_2020_12(action: str) -> None:
+    schema = load_schema(action)
+    Draft202012Validator.check_schema(schema)
+    assert schema["title"] == action
+    assert schema["properties"]["attributes"]["additionalProperties"] is False
+
+
+@pytest.mark.parametrize("action", list(ACTIONS))
+def test_attribute_and_data_source_names_are_spelled_out(action: str) -> None:
+    schema = load_schema(action)
+    names = list(schema["properties"]["attributes"]["properties"])
+    for section in ("inputs", "outputs"):
+        for source, block in schema["properties"][section]["properties"].items():
+            names.append(source)
+            names.extend(block["properties"])
+    for name in names:
+        assert NAME.match(name), name
+        assert not set(name.split("_")) & ABBREVIATIONS, name
+    for name, prop in schema["properties"]["attributes"]["properties"].items():
+        assert prop.get("description"), f"{action}.{name} has no description"
+
+
+@pytest.mark.parametrize("path", sorted(PAYLOADS.glob("*.payload.json")), ids=lambda p: p.name)
+def test_every_sample_payload_is_valid(path) -> None:
+    assert validate_payload(load_payload_file(path))
+
+
+def test_string_attributes_are_parsed_into_their_declared_types() -> None:
+    schema = load_schema("sample-events")
+    coerced = coerce_attributes({"events_per_stratum": " 5 ", "basin_hit_probability": "0.5", "master_seed": "7",
+                                 "restrict_domain_to_observed_cells": "FALSE",
+                                 "transposition_design": '{"type": "UniformTranspositionDesign"}',
+                                 "unit_system": "Metric", "unknown": "1"}, schema)
+    assert coerced == {"events_per_stratum": 5, "basin_hit_probability": 0.5, "master_seed": 7,
+                       "restrict_domain_to_observed_cells": False,
+                       "transposition_design": {"type": "UniformTranspositionDesign"}, "unit_system": "Metric",
+                       "unknown": "1"}
+    formats = coerce_attributes({"export_formats": '["event-manifest"]'}, load_schema("export-event"))
+    assert formats == {"export_formats": ["event-manifest"]}
+
+
+def _document(attributes: dict) -> dict:
+    return action_document(attributes, {"catalog": {"default": "c"}}, {"catalog_realizations": {"default": "o"}})
+
+
+def test_defaults_are_applied_after_validation() -> None:
+    validated = validate_document("resample-catalog", _document({"realization_count": 3, "master_seed": 1}))
+    assert validated["attributes"] == {"realization_count": 3, "master_seed": 1, "resampling_method":
+                                       "year-block-bootstrap", "basin_hit_probability": 1,
+                                       "seed_source": "master-seed", "seeds_plugin_name": "stochastics-plugin",
+                                       "first_event_number": 1, "memory_per_worker_megabytes": 3072}
+
+
+def test_errors_carry_json_pointers_and_list_every_violation() -> None:
+    with pytest.raises(ConfigurationError) as caught:
+        validate_document("resample-catalog", _document({"realization_count": 0, "spurious": "x"}))
+    message = str(caught.value)
+    assert "/attributes: 'master_seed' is a required property" in message
+    assert "/attributes/realization_count: 0 is less than the minimum of 1" in message
+    assert "Additional properties are not allowed ('spurious' was unexpected)" in message
+    assert caught.value.exit_code == 2
+
+
+def test_an_unparsable_string_is_reported_as_a_type_error() -> None:
+    schema = load_schema("resample-catalog")
+    attributes = coerce_attributes({"realization_count": "four", "master_seed": "1"}, schema)
+    with pytest.raises(ConfigurationError, match=r"/attributes/realization_count: 'four' is not of type 'integer'"):
+        validate_document("resample-catalog", _document(attributes))
+
+
+def test_conditional_requirements() -> None:
+    with pytest.raises(ConfigurationError, match="'event_number' is a required property"):
+        validate_document("resample-catalog", _document({"realization_count": 1, "seed_source": "seeds-json"}))
+    with pytest.raises(ConfigurationError, match="'storm_count' is a required property"):
+        validate_document("build-catalog", action_document(
+            {"record_years": 1, "first_window_start": "2022-01-01T00", "last_window_start": "2022-01-02T00"},
+            {}, {"catalog": {"default": "c.catalog"}}))
+    validate_document("build-catalog", action_document({"record_years": 1, "catalog_source": "stormhub-tree"},
+                                                       {}, {"catalog": {"default": "c.catalog"}}))
+
+
+def test_data_sources_and_path_keys_are_validated() -> None:
+    with pytest.raises(ConfigurationError, match=r"/inputs: 'catalog' is a required property"):
+        validate_document("resample-catalog", action_document({"realization_count": 1, "master_seed": 1}, {},
+                                                              {"catalog_realizations": {"default": "o"}}))
+    with pytest.raises(ConfigurationError, match=r"/outputs/domain: 'geometry' is a required property"):
+        validate_document("build-domain", action_document({}, {"watershed": {"default": "w"},
+                                                               "transposition_domain": {"default": "d"}},
+                                                          {"domain": {"sampling_map": "s"}}))
+
+
+def test_schema_command_prints_the_schema(capsys) -> None:
+    from stochastics_plugin.cli import main
+
+    assert main(["schema", "prepare"]) == 0
+    assert json.loads(capsys.readouterr().out)["title"] == "prepare"
