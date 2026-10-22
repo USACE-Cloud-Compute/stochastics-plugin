@@ -11,7 +11,7 @@ store is a container on port 9000 of the host.
 |---|---|
 | `local-loop/docker-compose.yaml` | The object store (`s3`: moto's S3 server, the default; `minio`: MinIO behind the `minio` profile) and the `seed` service (the plugin image running `seed_store.py`). |
 | `local-loop/local.env` | Throwaway credentials, buckets and endpoints of the CC store (`CC_*`) and the model library store (`FFRD_*`). cccli reads it with `-e`; its parser refuses comment lines, so the file has none. |
-| `local-loop/seed_store.py` | Creates the buckets `cc-store` and `ffrd-model-library` and uploads the six-storm fixture. |
+| `local-loop/seed_store.py` | Creates the buckets `cc-store` and `ffrd-model-library` and uploads the six-storm and shg-storms fixtures (the directory inputs with their `.files.json` index). |
 | `local-loop/list_store.py` | Lists every model-library object with its size and SHA-256: the run receipt. |
 | `manifests/plugin/stochastics-plugin.local.json` | The plugin manifest: image `stochastics-plugin:local`, endpoints `http://host.docker.internal:9000`, `CC_ROOT=/cc_store`, credentials resolved by cccli's `env` secrets manager. |
 | `manifests/compute/*.json` | One compute manifest per action (cccli's `depends-on` beside the schema). |
@@ -26,19 +26,22 @@ available.
 
 Stores follow the Trinity layout `model-library/<study>/<scenario>/<output root>/...`: the data store `FFRD` has
 `params.root = /model-library/{ATTR::study}`, and every path starts with `{ATTR::scenario}`; the payload
-attributes `study`, `scenario` and `output_root` choose the study (`six-storm-fixture`, `baseline`,
-`simulations` in the samples).
+attributes `study`, `scenario` and `output_root` choose the study (`six-storm-fixture` or `shg-storms-fixture`,
+`baseline`, `simulations` in the samples).
 
 | Key below `model-library/<study>/<scenario>/` | Written by | Read by |
 |---|---|---|
 | `data/geometry/watershed.geojson`, `data/geometry/transposition-domain.geojson` | the study author | `build-domain`, `prepare`, `sample-events` |
 | `data/catalog/<name>.pyhcatlg` (or `<output root>/catalog/<name>.catalog`) | the study author, or `build-catalog` | `prepare`, `sample-events`, `export-event`, `resample-catalog` |
-| `<output root>/domain/<name>.geometry/`, `<name>.shg4k/` | `build-domain` | `build-catalog` |
+| `<output root>/domain/<name>.geometry/`, `<name>.shg4k/` (the fixture: `data/domain/shg.geometry/`, `shg.shg4k/`) | `build-domain` | `build-catalog`, `export-event` (`domain`) |
+| `data/aorc-cache/` (fixture only) | the study author | `export-event` (`aorc_cache`, `aorc_chunk_source: cache-input`) |
+| `data/hms/SST.met`, `SST.control` | the study author | `export-event` (`meteorologic_model`, `control_specification`) |
 | `<output root>/catalog/reports/` | `build-catalog` | people |
 | `<output root>/prepare/six-storm.prepared.npz`, `prepare-summary.json` | `prepare` | `sample-events` |
 | `<output root>/recipes/<run>/` (`recipe.json` and its Parquet members) | `sample-events` | `export-event`, the post-processor |
 | `<output root>/recipes/<run>-manifests/realization-<r>.events.parquet` / `.csv` | `sample-events` | the post-processor, fema-ffrd readers |
-| `<output root>/events/{ENV::CC_EVENT_NUMBER}/` | `export-event` | `hms-runner` (its `storms` input once `storms.csv` exists) |
+| `<output root>/events/{ENV::CC_EVENT_NUMBER}/` (six-storm: event manifests) | `export-event` | the post-processor |
+| `<output root>/events/hec/{ENV::CC_EVENT_NUMBER}/` (shg-storms: `storms-csv/`, `hms-grid/`, `hms-met/`, `dss-precipitation/`, `netcdf/`) | `export-event` | `hms-runner` (`storms.csv`, the `.grid`, `.met`, `.control` and DSS), RainyDay (the NetCDF days) |
 | `<output root>/catalog-realizations/` | `resample-catalog` | the post-processor |
 | `<key>.checkpoint.json` beside each action's first output | every action | the action itself (skip on rerun) |
 
@@ -53,7 +56,7 @@ Event-scoped outputs carry `{ENV::CC_EVENT_NUMBER}` in their keys, so parallel e
 | `build-catalog` | `domain: geometry, sampling_map` (aorc-archive) or `stormhub_events: default` | `catalog: default, reports` |
 | `prepare` | `catalog`, `watershed`, `transposition_domain` | `prepared: default, summary` |
 | `sample-events` | `catalog`, `watershed`, `transposition_domain`, optional `prepared`, `seeds` | `recipe: default`, optional `event_manifest: default` |
-| `export-event` | `recipe: default` (directory), `catalog: default` | `event_products: default` (directory) |
+| `export-event` | `recipe: default` (directory), `catalog: default`; per format `meteorologic_model`, `control_specification`, `domain: geometry, sampling_map`, `aorc_cache` (directory), `sub_basin_hyetographs` | `event_products: default` (directory) |
 | `resample-catalog` | `catalog`, optional `seeds` | `catalog_realizations: default` (directory) |
 
 A directory output is published with an index `.files.json` (relative path, size, SHA-256 of each file); the next
@@ -70,9 +73,9 @@ Each arrow is a `depends-on` between compute manifests of one event: the downstr
 output key as an input data source. `seed-generator` writes `seeds.json`; `sample-events` reads it with
 `seed_source: seeds-json` once the `cc-per-event` generator exists (HYDRO-1334; until then `master_seed`).
 `hms-runner` reads a data source named `storms` holding `storms.csv` rows (`event_number, storm_path, x, y,
-storm_type, storm_date, basin_path`), which `export-event` writes once `stochastics.exports.storms_csv` exists
-(HYDRO-2362). Note for the HEC contract (E8): `hms-runner` 6ebfd39 (`SSTTable`) keeps only rows of exactly seven
-columns, so proposed `multiplier` and `weight` columns must travel in a sidecar or a new reader.
+storm_type, storm_date, basin_path`), which `export-event` writes with `stochastics.exports.storms_csv`
+(HYDRO-2362). `hms-runner` 6ebfd39 (`SSTTable`) keeps only rows of exactly seven columns, so the event weight and
+multiplier travel in `storms.weights.csv` beside it (owner decision, 2026-10-22).
 
 Every manifest of a multi-manifest event must take part in a `depends-on` edge: cloudcompute 523cd82
 (`Event.SortManifests`) keeps only manifests that appear in the dependency graph, and a manifest left out becomes
@@ -119,26 +122,34 @@ docker compose -f local-loop/docker-compose.yaml -p stochastics-local-loop run -
   --entrypoint python seed /local-loop/list_store.py
 ```
 
-## Receipt (2026-10-22)
+## Receipt (2026-10-22, HEC exports)
 
-Image `stochastics-plugin:local` built from commit `2829b63` of this branch with Stochastics `dacd4ba` and
-rmc-numerics 2.3.0.dev1 (`Numerics.dll` SHA-256 `0820a509…05f2c1`); cccli built from cloudcompute-cli `b7cca2a`
-(cloudcompute `523cd82`, cc-go-sdk `16e5039`); store `motoserver/moto:5.0.28`; Docker Desktop 29.3.1 on Windows 11.
+Image `stochastics-plugin:local` built from commit `88d1e5c` of branch `o3/export-wiring` (the loop manifests of
+`e168e08` mounted) with Stochastics `6c5691d` and rmc-numerics 2.3.0.dev1 (`Numerics.dll` SHA-256
+`0820a509…05f2c1`); cccli built from cloudcompute-cli `b7cca2a` (cloudcompute `523cd82`, cc-go-sdk `16e5039`); store
+`motoserver/moto:5.0.28`; Docker Desktop 29.3.1 on Windows 11.
 
-First run, compute `060387ca-49ec-410a-b6b8-87a0b9988b1d`, one event (`CC_EVENT_NUMBER=1`), four jobs in dependency
-order, cccli exit 0, every plugin container exit 0:
+First run, compute `698f2a97-f218-4669-bf21-66fb725bba53`, one event (`CC_EVENT_NUMBER=1`), six jobs in dependency
+order, cccli exit 0, every job finished:
 
 | Action | Status | Run key | Time |
 |---|---|---|---|
-| `prepare` | computed, 2 objects | `7ea47a9e4b93…` | 26.4 s |
-| `resample-catalog` | computed, 4 objects | `f4b14bdf8fc3…` | 8.5 s |
-| `sample-events` | computed, 12 objects | `457584d912c0…` | 28.7 s |
-| `export-event` | computed, 5 objects | `031431b6ccd6…` | 11.1 s |
+| `sample-events` (shg-storms) | computed, 9 objects | `75b54ed3aa22…` | 15.6 s |
+| `prepare` | computed, 2 objects | `a7c53d6940c9…` | 10.3 s |
+| `export-event` (shg-storms: `storms-csv`, `hms-grid`, `hms-met`, `dss-precipitation`, `netcdf`) | computed, 10 objects | `a874d4c6d2b5…` | 21.6 s |
+| `resample-catalog` | computed, 4 objects | `48e67e81b9ca…` | 4.2 s |
+| `sample-events` | computed, 12 objects | `b1e5a1590db9…` | 48.1 s |
+| `export-event` (event manifests) | computed, 5 objects | `eab8c2b7d108…` | 6.3 s |
 
-The plugin sized itself at 1 worker from the container's cgroup (v1, 4096 MiB over 3072 MiB per worker). The
-prepared cache is `f4bcda9f1568…` and the recipe index `.files.json` `28cdc3c518de…`. All 23 output files (data and
-indexes) are byte-identical to the same payloads run on Windows with `stochastics-plugin run-local`, and the run keys
-are equal on both platforms.
+The plugin sized itself at 1 worker in every container (cgroup v1). The HEC export of event 1 wrote
+`storms-csv/storms.csv` (`98c4860d…`), `storms.weights.csv`, `storms.crs.json`, `hms-grid/shg.grid` (`1ff5bc3b…`),
+`hms-met/SST.met` (`235789a1…`) and `SST.control`, `dss-precipitation/19800501_6hr_st1_r003.dss` and
+`netcdf/AORC.19800501.nc` (`aa1d75ae…`) and `AORC.19800502.nc` (`dfe43e6e…`).
 
-Second run, compute `26281f3d-6571-4c4e-9788-5aabb6a9a337`, new payload identifiers and the same manifests: all
-four jobs logged "outputs of run … are complete" and skipped; cccli exit 0.
+The same six payloads run on Windows with `stochastics-plugin run-local` give equal run keys for all six actions, and
+45 of the 48 output objects are byte-identical. The three others are the DSS file and, through its digest, the
+export's `.files.json` and marker: HEC-DSS records its write times in the file (Stochastics finding F3). Its six
+records are equal on both platforms: pathnames, lower-left cell, maximum and mean, and every cell bit for bit.
+
+Second run, compute `13ae5b6f-fd46-43b9-87e8-80980abf6d42`, new payload identifiers and the same manifests: all six
+jobs logged "outputs of run … are complete" and skipped; cccli exit 0.
