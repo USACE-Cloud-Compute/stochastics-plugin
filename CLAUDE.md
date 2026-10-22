@@ -37,7 +37,7 @@ Rules:
 Commands:
 
 ```
-python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 6c5691d
+python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 5d07dc2
 py -3.12 -m venv .venv
 .venv/Scripts/python -m pip install -e <numerics>/python/rmc-numerics
 .venv/Scripts/python -m pip install "./build/stochastics-src[archive,catalogs,geo,netcdf]"
