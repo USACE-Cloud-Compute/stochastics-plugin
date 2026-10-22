@@ -1,0 +1,344 @@
+"""Object access through the cloud-compute SDK's data stores, and a local-directory twin for tests and local runs.
+
+Every read and write goes through a data store declared in the payload (cc-standards STD-STR-001): the
+``S3`` stores the SDK connects (``SdkObjectStore``, which uses the SDK's own ``S3DataStore`` session and the
+boto3 client it holds), or, for ``stochastics-plugin run-local`` and the tests, ``LocalDirectoryStore``, which
+maps every store key below one local directory per store. Keys are the SDK's full paths, ``params["root"]`` joined
+to a data source path; ``join_key`` builds them from validated components (STD-STR-005), and every key is
+checked for traversal before use (STD-SEC-020).
+
+``DataSourceResolver`` finds a data source by name, first among the action's own data sources, then among the
+payload's, and returns the store that holds it.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any, Protocol
+
+from stochastics_plugin.errors import ConfigurationError, InputError
+
+__all__ = [
+    "DataSourceResolver",
+    "LocalDirectoryStore",
+    "ObjectStore",
+    "ResolvedSource",
+    "SdkObjectStore",
+    "check_key",
+    "join_key",
+]
+
+
+def check_key(key: str) -> str:
+    """Return a store key without its leading slash, refusing traversal, empty parts and control characters.
+
+    Raises
+    ------
+    ConfigurationError
+        If the key is empty, holds a NUL or another control character, a backslash, or a ``.`` or ``..`` part.
+    """
+    if not isinstance(key, str) or not key.strip("/"):
+        raise ConfigurationError(f"A store path is empty: {key!r}.")
+    if any(ord(c) < 32 for c in key) or "\\" in key:
+        raise ConfigurationError(f"A store path holds a control character or a backslash: {key!r}.")
+    parts = key.strip("/").split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ConfigurationError(f"A store path must not hold empty, '.' or '..' parts: {key!r}.")
+    return "/".join(parts)
+
+
+def join_key(*parts: str) -> str:
+    """Join key components with ``/`` and check the result (``check_key``)."""
+    return check_key("/".join(part.strip("/") for part in parts if part.strip("/")))
+
+
+class ObjectStore(Protocol):
+    """The object operations the plugin needs from a data store."""
+
+    name: str
+
+    def full_key(self, relative: str) -> str:
+        """Return the store key of a data-source path."""
+
+    def exists(self, key: str) -> bool:
+        """Whether an object exists."""
+
+    def download(self, key: str, local: Path) -> None:
+        """Copy an object to a local file; raise ``InputError`` when it is absent."""
+
+    def read_bytes(self, key: str) -> bytes | None:
+        """Return an object's bytes, or None when it is absent."""
+
+    def upload(self, local: Path, key: str) -> None:
+        """Write a local file to an object."""
+
+    def write_bytes(self, key: str, data: bytes) -> None:
+        """Write bytes to an object."""
+
+    def promote(self, source: str, target: str) -> None:
+        """Move an object to its final key, replacing the target (atomic where the store allows)."""
+
+    def delete(self, key: str) -> None:
+        """Remove an object if it exists."""
+
+
+class LocalDirectoryStore:
+    """A data store held in a local directory: key ``a/b/c`` is the file ``<root>/a/b/c``.
+
+    Parameters
+    ----------
+    name : str
+        The data store name.
+    root : pathlib.Path
+        The directory that holds the store's objects.
+    key_root : str
+        The store's ``params["root"]``, prefixed to every data-source path as the SDK does.
+    """
+
+    def __init__(self, name: str, root: Path, key_root: str = "") -> None:
+        self.name = name
+        self.root = Path(root)
+        self.key_root = key_root
+
+    def full_key(self, relative: str) -> str:
+        return join_key(self.key_root, relative)
+
+    def _path(self, key: str) -> Path:
+        path = (self.root / check_key(key)).resolve()
+        root = self.root.resolve()
+        if path != root and root not in path.parents:
+            raise ConfigurationError(f"Store path {key!r} leaves the store root.")
+        return path
+
+    def exists(self, key: str) -> bool:
+        return self._path(key).is_file()
+
+    def download(self, key: str, local: Path) -> None:
+        source = self._path(key)
+        if not source.is_file():
+            raise InputError(f"Object {key!r} is absent from store {self.name!r}.")
+        local.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, local)
+
+    def read_bytes(self, key: str) -> bytes | None:
+        path = self._path(key)
+        return path.read_bytes() if path.is_file() else None
+
+    def upload(self, local: Path, key: str) -> None:
+        target = self._path(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".upload")
+        shutil.copyfile(local, partial)
+        os.replace(partial, target)
+
+    def write_bytes(self, key: str, data: bytes) -> None:
+        target = self._path(key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".upload")
+        partial.write_bytes(data)
+        os.replace(partial, target)
+
+    def promote(self, source: str, target: str) -> None:
+        destination = self._path(target)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(self._path(source), destination)
+
+    def delete(self, key: str) -> None:
+        path = self._path(key)
+        if path.is_file():
+            path.unlink()
+
+
+def _is_absent(error: BaseException) -> bool:
+    """Whether a botocore error reports a missing object."""
+    response = getattr(error, "response", None)
+    if not isinstance(response, dict):
+        return False
+    code = str(response.get("Error", {}).get("Code", ""))
+    return code in ("NoSuchKey", "404", "NotFound")
+
+
+class SdkObjectStore:
+    """A data store connected by the cloud-compute SDK (``store_type`` ``S3``).
+
+    Parameters
+    ----------
+    data_store : cc.datastore.DataStore
+        The SDK data store; ``PluginManager`` has connected its session (``cc.datastore_s3.S3DataStore``).
+    """
+
+    def __init__(self, data_store: Any) -> None:
+        self.name = data_store.name
+        self._data_store = data_store
+        session = getattr(data_store, "_session", None)
+        if session is None or not hasattr(session, "filestore"):
+            raise ConfigurationError(f"Data store {self.name!r} (type {data_store.store_type!r}) is not connected; "
+                                     "the plugin reads and writes S3 stores only.")
+        self._session = session
+
+    def full_key(self, relative: str) -> str:
+        return check_key(self._data_store.full_path(check_key(relative)))
+
+    def exists(self, key: str) -> bool:
+        try:
+            self._session.filestore.get_object_info(check_key(key)).size()
+        except Exception as error:  # botocore.exceptions.ClientError
+            if _is_absent(error):
+                return False
+            raise
+        return True
+
+    def download(self, key: str, local: Path) -> None:
+        local.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            body = self._session.get(check_key(key), None)
+        except Exception as error:
+            if _is_absent(error):
+                raise InputError(f"Object {key!r} is absent from store {self.name!r}.") from error
+            raise
+        with open(local, "wb") as handle:
+            shutil.copyfileobj(body, handle)
+
+    def read_bytes(self, key: str) -> bytes | None:
+        try:
+            return self._session.get(check_key(key), None).read()
+        except Exception as error:
+            if _is_absent(error):
+                return None
+            raise
+
+    def upload(self, local: Path, key: str) -> None:
+        with open(local, "rb") as handle:
+            self._session.put(handle, check_key(key), None)
+
+    def write_bytes(self, key: str, data: bytes) -> None:
+        import io
+
+        self._session.put(io.BytesIO(data), check_key(key), None)
+
+    def promote(self, source: str, target: str) -> None:
+        filestore = self._session.filestore
+        source_key, target_key = check_key(source), check_key(target)
+        filestore.client.copy_object(Bucket=filestore.bucket, Key=target_key,
+                                     CopySource={"Bucket": filestore.bucket, "Key": source_key})
+        filestore.client.delete_object(Bucket=filestore.bucket, Key=source_key)
+
+    def delete(self, key: str) -> None:
+        filestore = self._session.filestore
+        filestore.client.delete_object(Bucket=filestore.bucket, Key=check_key(key))
+
+
+def _sources(value: Any) -> list[Any]:
+    """Return a data-source or store list from an SDK object field (None or a stray default become empty)."""
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+@dataclass(frozen=True)
+class ResolvedSource:
+    """A data source with the store that holds it.
+
+    Parameters
+    ----------
+    name : str
+        The data source name.
+    paths : dict
+        Path key to data-source path.
+    store : ObjectStore
+        The store.
+    """
+
+    name: str
+    paths: dict[str, str]
+    store: ObjectStore
+
+    def key(self, path_key: str) -> str:
+        """Return the store key of one path of the data source."""
+        try:
+            relative = self.paths[path_key]
+        except KeyError:
+            raise ConfigurationError(f"Data source {self.name!r} has no path {path_key!r}.",
+                                     data_source=self.name) from None
+        return self.store.full_key(relative)
+
+
+class DataSourceResolver:
+    """Find an action's data sources and their stores.
+
+    Parameters
+    ----------
+    payload : cc.plugin_manager.Payload
+        The payload.
+    action : cc.plugin_manager.Action
+        The action being run.
+    store_factory : callable
+        Builds an ``ObjectStore`` from an SDK ``DataStore``.
+    """
+
+    def __init__(self, payload: Any, action: Any, store_factory: Any) -> None:
+        self._payload = payload
+        self._action = action
+        self._factory = store_factory
+        self._stores: dict[str, ObjectStore] = {}
+
+    def _data_stores(self) -> Iterable[Any]:
+        yield from _sources(getattr(self._action, "stores", None))
+        yield from _sources(getattr(self._payload, "stores", None))
+
+    def store(self, name: str) -> ObjectStore:
+        """Return the object store of a data store name."""
+        if name not in self._stores:
+            for data_store in self._data_stores():
+                if data_store.name == name:
+                    self._stores[name] = self._factory(data_store)
+                    break
+            else:
+                raise ConfigurationError(f"No data store named {name!r} is declared.")
+        return self._stores[name]
+
+    def declared(self, kind: str) -> dict[str, dict[str, str]]:
+        """Return every declared data source of a kind (``"inputs"`` or ``"outputs"``): name to paths.
+
+        The action's own data sources shadow the payload's of the same name.
+        """
+        found: dict[str, dict[str, str]] = {}
+        for owner in (self._payload, self._action):
+            for source in _sources(getattr(owner, kind, None)):
+                found[source.name] = dict(source.paths or {})
+        return found
+
+    def resolve(self, kind: str, name: str) -> ResolvedSource:
+        """Return one data source of a kind with its store."""
+        candidates: Sequence[Any] = (_sources(getattr(self._action, kind, None))
+                                     + _sources(getattr(self._payload, kind, None)))
+        for source in candidates:
+            if source.name == name:
+                return ResolvedSource(name, dict(source.paths or {}), self.store(source.store_name))
+        raise ConfigurationError(f"No {kind[:-1]} data source named {name!r} is declared.", data_source=name)
+
+
+def sdk_store_factory(data_store: Any) -> ObjectStore:
+    """Build the object store of an SDK data store connected by ``PluginManager``."""
+    if str(data_store.store_type).upper() != "S3":
+        raise ConfigurationError(f"Data store {data_store.name!r} has type {data_store.store_type!r}; the plugin "
+                                 "supports S3 stores.")
+    return SdkObjectStore(data_store)
+
+
+def local_store_factory(root: Path) -> Any:
+    """Return a factory that maps every SDK data store to ``<root>/<store name>``."""
+
+    def factory(data_store: Any) -> ObjectStore:
+        params = data_store.params or {}
+        key_root = str(params.get("root", ""))
+        return LocalDirectoryStore(data_store.name, Path(root) / data_store.name, key_root)
+
+    return factory
+
+
+def posix_relative(path: Path, root: Path) -> str:
+    """Return a file's path below ``root`` with forward slashes."""
+    return PurePosixPath(*path.relative_to(root).parts).as_posix()

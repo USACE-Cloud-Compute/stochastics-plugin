@@ -1,17 +1,83 @@
-# hydroforcing-plugin
+# stochastics-plugin
 
-The USACE cloud-compute plugin for stochastic rainfall forcing: a thin `cc-py-sdk` wrapper
-around the [hydroforcing](https://github.com/USACE-RMC/HydroForcing) Python package. It
-replaces `storm-cloud-plugin`, `hms-mutator-plugin` and `slam-plugin` with one plugin whose
-actions build a transposition domain, build a storm catalog, prepare placements and weights,
-sample events from `seeds.json`, export HEC-HMS-consumable storms, and resample catalogs for
-uncertainty. A sibling fan-in plugin (`frequency-curve-plugin`) assembles frequency curves
-from the per-event responses.
+Repository class: **Plugin** (cc-standards §1.1). The repository is still named `hydroforcing-plugin`; its rename
+to `stochastics-plugin` follows the Stochastics repository rename.
 
-Status: placeholder. The plugin lands after the `hydroforcing` parity port (Workstream E of
-the program plan kept in the HydroForcing repository under
-`docs/plans/2026-10-13-four-repo-program-plan.md`). The image is Linux only
-(`python:3.12-slim`, no .NET); development runs through the local Docker provider of
-`cccli` with MinIO.
+The USACE cloud-compute plugin for stochastic rainfall forcing: a thin `cc-py-sdk` wrapper around the
+Stochastics package (`stochastics`, distribution `hydrostochastics`; repository `USACE-RMC/HydroForcing`, to be
+renamed `USACE-RMC/Stochastics`). Its actions build a transposition domain, build a storm catalog, prepare
+placements and weights, make every sampling decision of a run as an event recipe, export one event's runner
+inputs, and resample catalogs for knowledge uncertainty. It replaces `storm-cloud-plugin`, `hms-mutator-plugin`
+and `slam-plugin`; a sibling fan-in plugin (`frequency-curve-plugin`) assembles frequency curves from the
+per-event responses. Every computation is a Stochastics call; nothing scientific is implemented here.
+
+Status: scaffold for the December 2026 cloud test. Stubs: [docs/stubs.md](docs/stubs.md). Local loop:
+[docs/local-loop.md](docs/local-loop.md).
+
+## Runtime
+
+- Python 3.12 on `python:3.12-slim` (Linux), with the **.NET 10 runtime** (RMC.Numerics through `rmc-numerics`).
+- `hydrostochastics` 0.2.0 from Stochastics commit `dacd4ba` (staged by `scripts/stage_stochastics.py`, recorded
+  in the image as `/opt/stochastics-plugin/STOCHASTICS_COMMIT`) until 0.3.0 is released; `rmc-numerics`
+  2.3.0.dev1 (the interim Numerics build); `cc-py-sdk` at commit `05aa719`; transitive pins in
+  `constraints/linux-py312.txt`.
+- Image: `ghcr.io/usace-cloud-compute/stochastics-plugin:<version>` (local: `stochastics-plugin:local`); it runs as
+  the non-root user `stochastics` and writes only below `/tmp`. Plugin manifests: `manifests/plugin/`; compute
+  manifests: `manifests/compute/`.
+- Network egress: the payload's S3 stores; `build-domain` and `build-catalog` also read the AORC archive at
+  `archive_base_url` (the public NOAA bucket by default).
+- Scaling: one CC event per job; the actions are single-process except the archive commands of `build-domain` and
+  `build-catalog`, whose worker count comes from the cgroup limits (`worker_count`, `CC_NUM_WORKERS` override).
+  The compute environment of the manifests (2 vCPU, 8 GiB) is a placeholder until measured (STD-PLG-030).
+
+## Actions
+
+Run in payload order; every action is validated against its JSON Schema (`stochastics-plugin schema <action>`)
+before any action runs. Set each action's `type` to its name (see the SDK note below).
+
+| Action | Engine calls | Inputs | Outputs |
+|---|---|---|---|
+| `build-domain` | `stochastics archive geometry`, `sampling-map` | `transposition_domain`, `watershed` (GeoJSON) | `domain/geometry`, `domain/sampling_map` (directories) |
+| `build-catalog` | `stochastics archive fetch`, `stats`, `rank`, `catalog`; or `read_stormhub_catalog` and `write_catalog_blob` | `domain` (aorc-archive) or `stormhub_events` (zip) | `catalog/default` (blob), `catalog/reports` |
+| `prepare` | `rasterize`, `valid_placements`, `ResponseKernels`, the design's `prepare`, `save_prepared` | `catalog`, `watershed`, `transposition_domain` | `prepared/default` (cache), `prepared/summary` |
+| `sample-events` | `generate_sst_fixed_quota`, `write_recipe`, `to_event_manifest` | `catalog`, `watershed`, `transposition_domain`, optional `prepared` and `seeds` | `recipe` (directory), optional `event_manifest` |
+| `export-event` | `read_recipe`, `to_event_manifest`, `write_event_manifest`, the December export modules | `recipe`, `catalog` | `event_products` (directory) |
+| `resample-catalog` | `StormCatalogSource`, `draw_knowledge`, `realization_table`, `chain_table` | `catalog`, optional `seeds` | `catalog_realizations` (directory) |
+
+Every attribute (name, type, default, whether required) is in the schemas under `src/stochastics_plugin/schemas/`.
+Compute manifests carry attributes as strings; the plugin parses them into the declared types (JSON for objects
+and arrays). Every action also accepts `worker_count` and `memory_per_worker_megabytes`.
+
+## Outputs, checkpoints and exit codes
+
+Each action run is keyed by a SHA-256 over its validated attributes, its input digests, its output keys and the
+plugin, Stochastics and Numerics identities. Outputs are uploaded to temporary keys, promoted to their final keys,
+and the marker `<first output key>.checkpoint.json` is written last; a rerun with the same key skips, and a rerun
+after a failed publish reuses the outputs staged in its work directory. Directory outputs carry an index
+`.files.json`, which the next action reads instead of listing the store. Exit codes: 0 ok, 1 internal,
+2 configuration (stubs included), 3 input, 4 transient (retryable), 5 resources (retryable after resizing),
+6 numerical, 7 licence (`src/stochastics_plugin/exit_codes.py`). A failure ends with one terminal `ERROR` record on
+standard error naming the failure class, the data source and the exit code.
+
+## Environment variables
+
+| Variable | Meaning |
+|---|---|
+| `CC_PAYLOAD_ID`, `CC_MANIFEST_ID`, `CC_ROOT`, `CC_EVENT_NUMBER` | Set by the platform and read by the SDK; the identifiers appear in every log line. |
+| `CC_AWS_*`, `<PROFILE>_AWS_*` | The CC store and each payload store profile (credentials through the manifest's `credentials` block). |
+| `CC_LOGGING_LEVEL` | Log level (default `INFO`). |
+| `CC_NUM_WORKERS` | Worker count override, below the payload's `worker_count` and above the cgroup sizing. |
+
+## Development
+
+`CLAUDE.md` lists the commands. `stochastics-plugin run-local --payload payloads/chain.payload.json --store-root
+<dir>` runs a payload against local directories (one folder per store); `stochastics-plugin validate <payload>`
+validates payload files; `stochastics-plugin --self-check` is the container smoke test (identities, the loaded
+`Numerics.dll` SHA-256, engine imports, every sample payload).
+
+SDK behaviour the plugin works around (cc-py-sdk 05aa719): `PluginManager` sets `Action.name` to a data-source
+name while substituting the templates of an action that declares its own data sources, so the plugin dispatches on
+`Action.type`; an `{ENV::NAME}` template whose variable is unset raises `AttributeError`, reported here as exit
+code 2; each data store built prints one line to standard output.
 
 Licence: 0BSD.

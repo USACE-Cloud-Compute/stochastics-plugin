@@ -1,0 +1,70 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stochastics-plugin"
+dynamic = ["version"]
+description = "The USACE cloud-compute plugin around the Stochastics package: domains, catalogs, placements, event recipes, runner inputs and catalog resampling."
+readme = "README.md"
+# The image and CI run CPython 3.12 (cc-standards STD-LANG-001: the floor is pinned here only).
+requires-python = ">=3.12,<3.13"
+license = "0BSD"
+license-files = ["LICENSE"]
+authors = [{ name = "USACE Risk Management Center" }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Hydrology",
+]
+# Every direct dependency is pinned exactly (cc-standards STD-DEP-001); constraints/linux-py312.txt pins the
+# transitive set of the image.
+dependencies = [
+    # The cloud-compute Python SDK. PyPI carries only cc-python-sdk 0.0.2, so the plugin pins the commit it was
+    # written against (main at 05aa719, which builds as 1.1.1.dev1).
+    "cc_py_sdk @ git+https://github.com/USACE-Cloud-Compute/cc-py-sdk@05aa719457a2cc7fd489578ac9edd2dcb2fa6b4b",
+    # Stochastics. 0.3.0 is not released: the image and the development environment install the source of one
+    # recorded commit (scripts/stage_stochastics.py; build/stochastics-src/STOCHASTICS_COMMIT), version 0.2.0.
+    "hydrostochastics[archive,catalogs,geo]==0.2.0",
+    # RMC.Numerics for Stochastics: the interim local build until 2.3.0 is published (HYDRO-5537).
+    "rmc-numerics==2.3.0.dev1",
+    "jsonschema==4.26.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest==9.1.1", "ruff==0.17.1"]
+
+[project.scripts]
+stochastics-plugin = "stochastics_plugin.cli:main"
+
+[project.urls]
+Repository = "https://github.com/USACE-Cloud-Compute/hydroforcing-plugin"
+
+[tool.setuptools.dynamic]
+version = { attr = "stochastics_plugin.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+stochastics_plugin = ["schemas/*.schema.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "engine: runs Stochastics on the committed fixture (needs the .NET 10 runtime and Numerics)",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["stochastics_plugin"]

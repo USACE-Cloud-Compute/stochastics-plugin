@@ -1,0 +1,102 @@
+"""The container's smoke test: identities, Numerics, engine imports and every sample payload.
+
+``run_self_check`` prints, as one JSON document on standard output:
+
+- the static identities (plugin, hydrostochastics with its source commit, rmc-numerics, the declared
+  ``Numerics.dll`` SHA-256, cc-py-sdk);
+- the Numerics assembly .NET actually loaded, with the SHA-256 of the loaded file, which must equal the declared
+  one;
+- the engine modules every action calls, each imported;
+- every sample payload (``*.payload.json``), each validated against the action schemas.
+
+It returns 0 when every check passes, otherwise the exit code of the first failure class met (1 for a Numerics
+identity mismatch or a failed import, 2 for an invalid payload).
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+from pathlib import Path
+from typing import Any
+
+from stochastics_plugin.exit_codes import ExitCode, classify
+from stochastics_plugin.versions import engine_identity, numerics_runtime_identity
+
+__all__ = ["ENGINE_MODULES", "PAYLOAD_LOCATIONS", "run_self_check"]
+
+ENGINE_MODULES: tuple[str, ...] = (
+    "stochastics.archive.manifest",
+    "stochastics.catalog.blob",
+    "stochastics.catalog.bootstrap",
+    "stochastics.catalog.readers",
+    "stochastics.cli.archive",
+    "stochastics.geometry.spatial",
+    "stochastics.knowledge.outer_loop",
+    "stochastics.random",
+    "stochastics.recipe.parquet",
+    "stochastics.recipe.sst",
+    "stochastics.recipe.views",
+    "stochastics.transposition.designs",
+    "stochastics.transposition.enumeration",
+    "stochastics.transposition.kernels",
+    "stochastics.transposition.prepared",
+)
+"""Every engine module an action imports."""
+
+PAYLOAD_LOCATIONS: tuple[Path, ...] = (
+    Path("/opt/stochastics-plugin/payloads"),
+    Path(__file__).resolve().parents[2] / "payloads",
+)
+"""Where the sample payloads are looked for: the image, then a development checkout."""
+
+
+def _payload_directory(requested: Path | None) -> Path | None:
+    if requested is not None:
+        return requested
+    return next((p for p in PAYLOAD_LOCATIONS if p.is_dir()), None)
+
+
+def run_self_check(payloads: Path | None = None) -> int:
+    """Run every check, print the report, and return the exit code."""
+    from stochastics_plugin.cli import load_payload_file, validate_payload
+
+    report: dict[str, Any] = {"identity": engine_identity()}
+    code = ExitCode.SUCCESS
+    try:
+        loaded = numerics_runtime_identity()
+        report["numerics_loaded"] = loaded
+        if not loaded["matches_declared"]:
+            code = ExitCode.INTERNAL
+    except Exception as error:
+        report["numerics_loaded"] = {"error": f"{type(error).__name__}: {error}"}
+        code = classify(error).code or ExitCode.INTERNAL
+    imports: dict[str, str] = {}
+    for name in ENGINE_MODULES:
+        try:
+            importlib.import_module(name)
+            imports[name] = "ok"
+        except Exception as error:
+            imports[name] = f"{type(error).__name__}: {error}"
+            code = code or ExitCode.INTERNAL
+    report["engine_modules"] = imports
+    directory = _payload_directory(payloads)
+    validated: dict[str, str] = {}
+    if directory is None:
+        validated["(none)"] = "no sample payload directory found"
+        code = code or ExitCode.CONFIGURATION
+    else:
+        files = sorted(directory.glob("*.payload.json"))
+        if not files:
+            validated[str(directory)] = "no *.payload.json file"
+            code = code or ExitCode.CONFIGURATION
+        for path in files:
+            try:
+                validated[path.name] = "valid: " + ", ".join(validate_payload(load_payload_file(path)))
+            except Exception as error:
+                validated[path.name] = f"{type(error).__name__}: {error}"
+                code = code or classify(error).code
+    report["sample_payloads"] = validated
+    report["result"] = "ok" if code == ExitCode.SUCCESS else f"failed (exit code {int(code)})"
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return int(code)

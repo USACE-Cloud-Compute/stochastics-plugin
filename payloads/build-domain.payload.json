@@ -1,0 +1,61 @@
+{
+  "attributes": {
+    "study": "six-storm-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "transposition_domain",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/transposition-domain-wgs84.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "watershed",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/watershed-wgs84.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "domain",
+      "paths": {
+        "geometry": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.geometry",
+        "sampling_map": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.shg4k"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "build-domain",
+      "type": "build-domain",
+      "description": "Build the AORC scan geometry and the 4-km sampling map (needs the AORC archive).",
+      "attributes": {
+        "geometry_name": "trinity",
+        "confirm_archive_download": "true",
+        "storm_duration_hours": "72"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

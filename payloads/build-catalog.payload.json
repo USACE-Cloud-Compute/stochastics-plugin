@@ -1,0 +1,58 @@
+{
+  "attributes": {
+    "study": "six-storm-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "domain",
+      "paths": {
+        "geometry": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.geometry",
+        "sampling_map": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.shg4k"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "catalog",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/catalog/trinity.catalog",
+        "reports": "{ATTR::scenario}/{ATTR::output_root}/catalog/reports"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "build-catalog",
+      "type": "build-catalog",
+      "description": "Scan, rank and extract the top storms of one month of AORC (needs the AORC archive).",
+      "attributes": {
+        "catalog_source": "aorc-archive",
+        "catalog_name": "trinity",
+        "record_years": "1",
+        "first_window_start": "2022-11-01T00",
+        "last_window_start": "2022-11-28T00",
+        "storm_count": "2",
+        "confirm_archive_download": "true"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

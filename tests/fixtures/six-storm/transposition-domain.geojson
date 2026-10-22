@@ -1,0 +1,13 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {"name": "six-storm fixture transposition domain", "coordinate_reference_system": "TEST"},
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[-500.0, 250.0], [-488.0, 250.0], [-488.0, 263.8], [-500.0, 263.8], [-500.0, 250.0]]]
+      }
+    }
+  ]
+}

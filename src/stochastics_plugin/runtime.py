@@ -1,0 +1,400 @@
+"""Run one action: validate, fetch inputs, skip or resume, compute, commit outputs, write the marker.
+
+``run_action`` is the single path every action takes, whether the cloud-compute SDK loop or ``run-local``
+invoked it:
+
+1. The action's attributes (the payload's attributes fill any the action omits) are parsed and validated with
+   its data sources against its schema; a violation is a ``ConfigurationError`` (exit code 2).
+2. Every declared input is fetched into the action's work directory and hashed; a required input that is absent
+   is an ``InputError`` (exit code 3); an optional one that is absent is reported and skipped (STD-PLG-006).
+3. The run key is computed (``stochastics_plugin.checkpoint``). A marker of the same run key with every listed
+   object present means the outputs are complete: the action is skipped. Local outputs already staged complete
+   for the same run key (an earlier attempt that failed while publishing) are published without recomputing.
+4. The action computes into its staging directory, inside ``refusals`` and ``reading_input`` blocks that turn
+   engine refusals into configuration errors and unreadable inputs into input errors.
+5. The outputs are committed through temporary keys and the marker is written last.
+
+The work directory of a successful run is removed; a failed run keeps it for diagnosis (STD-PLG-004).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import os
+import shutil
+import tempfile
+import time
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from stochastics_plugin import checkpoint
+from stochastics_plugin.errors import ConfigurationError, InputError, PluginError
+from stochastics_plugin.logging_setup import LOG_CONTEXT
+from stochastics_plugin.storage import DataSourceResolver, ObjectStore, join_key
+from stochastics_plugin.validation import action_document, coerce_attributes, load_schema, validate_document
+from stochastics_plugin.versions import engine_identity
+from stochastics_plugin.worker_sizing import WorkerSizing, resolve_workers
+
+__all__ = ["ActionContext", "ActionOutcome", "ActionSpec", "default_work_root", "reading_input", "refusals",
+           "run_action", "validate_action"]
+
+log = logging.getLogger("stochastics_plugin.runtime")
+
+_STAGED_COMPLETE = ".staged-complete"
+
+
+@dataclass(frozen=True)
+class ActionSpec:
+    """An action of the registry.
+
+    Parameters
+    ----------
+    name : str
+        The action name, as payloads write it.
+    summary : str
+        One line describing the action.
+    issue : str
+        The HYDRO issue that tracks the action.
+    run : callable
+        ``run(context)``: computes the outputs into the staging paths.
+    precheck : callable, optional
+        ``precheck(attributes)``: refuses a request the engine cannot serve (a stub) from the validated attributes
+        alone, so the payload fails before any input is fetched or any action runs.
+    """
+
+    name: str
+    summary: str
+    issue: str
+    run: Callable[[ActionContext], None]
+    precheck: Callable[[dict[str, Any]], None] | None = None
+
+
+@dataclass
+class ActionContext:
+    """What an action computes from and where it writes.
+
+    Parameters
+    ----------
+    action : str
+        The action name.
+    attributes : dict
+        The validated attributes, defaults included.
+    environment : mapping
+        The process environment.
+    work_directory : pathlib.Path
+        The action's private scratch directory.
+    inputs : dict
+        Data source name to path key to the local copy of the input (a file or a directory).
+    outputs : dict
+        Data source name to path key to the local staging path (a file to write, or a directory to fill).
+    output_keys : dict
+        Data source name to path key to the final store key (for provenance written into outputs).
+    workers : WorkerSizing
+        The worker count the container affords.
+    summary : dict
+        Fields the action reports; logged and returned with the outcome.
+    """
+
+    action: str
+    attributes: dict[str, Any]
+    environment: Mapping[str, str]
+    work_directory: Path
+    inputs: dict[str, dict[str, Path]]
+    outputs: dict[str, dict[str, Path]]
+    output_keys: dict[str, dict[str, str]]
+    workers: WorkerSizing
+    summary: dict[str, Any] = field(default_factory=dict)
+
+    def input(self, name: str, path_key: str = "default") -> Path:
+        """Return the local copy of a required input."""
+        try:
+            return self.inputs[name][path_key]
+        except KeyError:
+            raise ConfigurationError(f"The {self.action} action needs input {name!r} path {path_key!r}.",
+                                     data_source=name) from None
+
+    def optional_input(self, name: str, path_key: str = "default") -> Path | None:
+        """Return the local copy of an optional input, or None when it was not supplied."""
+        return self.inputs.get(name, {}).get(path_key)
+
+    def output(self, name: str, path_key: str = "default") -> Path:
+        """Return the staging path of an output (create the file, or fill the directory)."""
+        try:
+            return self.outputs[name][path_key]
+        except KeyError:
+            raise ConfigurationError(f"The {self.action} action needs output {name!r} path {path_key!r}.",
+                                     data_source=name) from None
+
+    def has_output(self, name: str, path_key: str = "default") -> bool:
+        """Whether the payload declared an output."""
+        return path_key in self.outputs.get(name, {})
+
+
+@dataclass(frozen=True)
+class ActionOutcome:
+    """The result of one action run.
+
+    Parameters
+    ----------
+    action : str
+        The action name.
+    status : str
+        ``"computed"``, ``"skipped"`` (complete outputs found) or ``"republished"`` (staged outputs published).
+    run_key : str
+        The run key.
+    marker : dict or None
+        The marker written (None when skipped).
+    summary : dict
+        The action's reported fields.
+    """
+
+    action: str
+    status: str
+    run_key: str
+    marker: dict[str, Any] | None
+    summary: dict[str, Any]
+
+
+def default_work_root() -> Path:
+    """Return the default root of action work directories: ``<temporary directory>/stochastics-plugin``."""
+    return Path(tempfile.gettempdir()) / "stochastics-plugin"
+
+
+@contextlib.contextmanager
+def refusals(what: str) -> Iterator[None]:
+    """Turn an engine refusal of the configuration (``ValueError``, ``TypeError``) into a configuration error.
+
+    The engine validates its arguments at entry and raises ``ValueError`` or ``TypeError`` naming the offending
+    argument (and ``RecipeValidationError`` / ``KnowledgeError``, both ``ValueError``, with a stable code); with a
+    validated payload such a refusal means the configuration does not fit the inputs, exit code 2.
+    """
+    try:
+        yield
+    except PluginError:
+        raise
+    except (ValueError, TypeError) as error:
+        raise ConfigurationError(f"The engine refused {what}: {type(error).__name__}: {error}") from error
+
+
+@contextlib.contextmanager
+def reading_input(name: str) -> Iterator[None]:
+    """Turn a failure to read or validate an input (``OSError``, ``ValueError``, ``KeyError``) into an input error."""
+    try:
+        yield
+    except PluginError:
+        raise
+    except (OSError, ValueError, KeyError, EOFError) as error:
+        raise InputError(f"Input {name!r} cannot be read: {type(error).__name__}: {error}", data_source=name) from error
+
+
+def _kinds(schema: Mapping[str, Any], section: str) -> tuple[dict[str, dict[str, str]], list[str]]:
+    """Return data source name to path key to kind (``file`` or ``directory``), and the required names."""
+    block = schema.get("properties", {}).get(section, {})
+    kinds: dict[str, dict[str, str]] = {}
+    for name, source in block.get("properties", {}).items():
+        kinds[name] = {key: prop.get("x-kind", "file") for key, prop in source.get("properties", {}).items()}
+    return kinds, list(block.get("required", []))
+
+
+def _merged_attributes(payload: Any, action: Any, schema: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the action's attributes, filled from the payload's attributes for any declared one it omits."""
+    declared = schema.get("properties", {}).get("attributes", {}).get("properties", {})
+    own = dict(getattr(action, "attributes", None) or {})
+    shared = dict(getattr(payload, "attributes", None) or {})
+    for name in declared:
+        if name not in own and name in shared:
+            own[name] = shared[name]
+    return own
+
+
+def _basename(key: str) -> str:
+    return PurePosixPath(key).name or "object"
+
+
+def validate_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSourceResolver) -> dict[str, Any]:
+    """Validate an action's attributes and data sources against its schema, without touching a store.
+
+    Returns
+    -------
+    dict
+        The validated action document (``attributes`` with defaults, ``inputs`` and ``outputs`` path maps).
+
+    Raises
+    ------
+    ConfigurationError
+        Listing every violation with its JSON pointer, or the stub of a request the engine cannot serve.
+    """
+    schema = load_schema(spec.name)
+    input_kinds, _ = _kinds(schema, "inputs")
+    output_kinds, _ = _kinds(schema, "outputs")
+    declared_inputs = {k: v for k, v in resolver.declared("inputs").items() if k in input_kinds}
+    declared_outputs = {k: v for k, v in resolver.declared("outputs").items() if k in output_kinds}
+    attributes = coerce_attributes(_merged_attributes(payload, action, schema), schema)
+    document = validate_document(spec.name, action_document(attributes, declared_inputs, declared_outputs))
+    if spec.precheck is not None:
+        spec.precheck(document["attributes"])
+    return document
+
+
+def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSourceResolver, *,
+               work_root: Path | None = None, environment: Mapping[str, str] | None = None,
+               cgroup_root: Path | str = "/sys/fs/cgroup", keep_work_directory: bool = False) -> ActionOutcome:
+    """Run one action of a payload end to end.
+
+    Parameters
+    ----------
+    spec : ActionSpec
+        The registered action.
+    payload : cc.plugin_manager.Payload
+        The payload (attributes and data sources shared by the actions).
+    action : cc.plugin_manager.Action
+        The action entry.
+    resolver : DataSourceResolver
+        Finds data sources and stores.
+    work_root : pathlib.Path, optional
+        The root of work directories (``default_work_root()`` by default).
+    environment : mapping, optional
+        The environment; the process environment by default.
+    cgroup_root : pathlib.Path or str
+        The cgroup mount point (worker sizing).
+    keep_work_directory : bool, default False
+        Keep the work directory after a successful run.
+
+    Returns
+    -------
+    ActionOutcome
+        What happened.
+    """
+    env = dict(os.environ if environment is None else environment)
+    started = time.monotonic()
+    LOG_CONTEXT["action"] = spec.name
+    LOG_CONTEXT.pop("run", None)
+    schema = load_schema(spec.name)
+    input_kinds, required_inputs = _kinds(schema, "inputs")
+    output_kinds, _ = _kinds(schema, "outputs")
+    document = validate_action(spec, payload, action, resolver)
+    declared_inputs, declared_outputs = document["inputs"], document["outputs"]
+    attributes = document["attributes"]
+    workers = resolve_workers(attributes, env, cgroup_root)
+    log.info("validated %s: %d inputs, %d outputs, %d workers (%s)", spec.name, len(declared_inputs),
+             len(declared_outputs), workers.workers, workers.source)
+
+    # Output keys first: they are part of the run identity.
+    output_keys: dict[str, dict[str, str]] = {}
+    stores: dict[str, ObjectStore] = {}
+    commit_order: list[tuple[str, str, str, ObjectStore]] = []
+    for name in output_kinds:
+        if name not in declared_outputs:
+            continue
+        source = resolver.resolve("outputs", name)
+        stores[source.store.name] = source.store
+        for path_key in output_kinds[name]:
+            if path_key in declared_outputs[name]:
+                key = source.key(path_key)
+                output_keys.setdefault(name, {})[path_key] = key
+                commit_order.append((name, path_key, key, source.store))
+    if not commit_order:
+        raise ConfigurationError(f"The {spec.name} action declares no output.")
+
+    root = Path(work_root) if work_root is not None else default_work_root()
+    attempt = root / f"{spec.name}-{os.getpid()}-{time.time_ns()}"
+    inputs_dir = attempt / "inputs"
+    local_inputs: dict[str, dict[str, Path]] = {}
+    input_identity: dict[str, str] = {}
+    for name, keys in input_kinds.items():
+        if name not in declared_inputs:
+            continue
+        source = resolver.resolve("inputs", name)
+        stores.setdefault(source.store.name, source.store)
+        for path_key, kind in keys.items():
+            if path_key not in declared_inputs[name]:
+                continue
+            key = source.key(path_key)
+            try:
+                if kind == "directory":
+                    target = inputs_dir / name / path_key
+                    digest = checkpoint.fetch_directory(source.store, key, target, name)
+                else:
+                    target = inputs_dir / name / path_key / _basename(key)
+                    source.store.download(key, target)
+                    digest = checkpoint.sha256_file(target)
+            except InputError:
+                if name in required_inputs:
+                    raise
+                # An optional input that is declared but absent is reported and skipped (STD-PLG-006).
+                log.warning("optional input %s/%s is absent (%s); continuing without it", name, path_key, key)
+                input_identity[f"{name}/{path_key}"] = "absent"
+                continue
+            local_inputs.setdefault(name, {})[path_key] = target
+            input_identity[f"{name}/{path_key}"] = digest
+            log.info("fetched input %s/%s (%s, sha256 %s)", name, path_key, kind, digest)
+
+    identity = {"action": spec.name, "attributes": attributes, "inputs": input_identity,
+                "outputs": {f"{n}/{k}": key for n, keys in output_keys.items() for k, key in keys.items()},
+                "engine": engine_identity()}
+    key = checkpoint.run_key(identity)
+    LOG_CONTEXT["run"] = key[:12]
+    primary_store = commit_order[0][3]
+    marker = checkpoint.marker_key(commit_order[0][2])
+    if checkpoint.is_complete(primary_store, marker, key, stores):
+        log.info("outputs of run %s are complete (marker %s): skipping %s", key, marker, spec.name)
+        shutil.rmtree(attempt, ignore_errors=True)
+        return ActionOutcome(spec.name, "skipped", key, None, {})
+
+    staged_root = root / f"{spec.name}-{key[:16]}"
+    staged = staged_root / "staged"
+    local_outputs: dict[str, dict[str, Path]] = {}
+    for name, path_key, out_key, _ in commit_order:
+        kind = output_kinds[name][path_key]
+        local = staged / name / path_key
+        local_outputs.setdefault(name, {})[path_key] = local if kind == "directory" else local / _basename(out_key)
+
+    context = ActionContext(spec.name, attributes, env, attempt, local_inputs, local_outputs, output_keys, workers)
+    status = "computed"
+    if (staged_root / _STAGED_COMPLETE).is_file():
+        status = "republished"
+        log.info("outputs of run %s are staged complete in %s: publishing without recomputing", key, staged)
+    else:
+        shutil.rmtree(staged_root, ignore_errors=True)
+        for name, keys in local_outputs.items():
+            for path_key, local in keys.items():
+                if output_kinds[name][path_key] == "directory":
+                    local.mkdir(parents=True, exist_ok=True)
+                else:
+                    local.parent.mkdir(parents=True, exist_ok=True)
+        attempt.mkdir(parents=True, exist_ok=True)
+        spec.run(context)
+        for name, path_key, _, _ in commit_order:
+            local = local_outputs[name][path_key]
+            empty = (not any(local.iterdir())) if local.is_dir() else not local.is_file()
+            if empty:
+                raise PluginError(f"The {spec.name} action wrote nothing to output {name}/{path_key}.",
+                                  data_source=name)
+        (staged_root / _STAGED_COMPLETE).write_text(key + "\n", encoding="ascii")
+
+    objects: list[checkpoint.CommitObject] = []
+    for name, path_key, out_key, store in commit_order:
+        local = local_outputs[name][path_key]
+        if output_kinds[name][path_key] == "directory":
+            index = checkpoint.directory_index(local)
+            index_path = local / checkpoint.DIRECTORY_INDEX
+            index_path.write_bytes(checkpoint.canonical_json(index))
+            for entry in index["files"]:
+                objects.append(checkpoint.CommitObject(store, join_key(out_key, entry["path"]),
+                                                       local.joinpath(*entry["path"].split("/")), name))
+            objects.append(checkpoint.CommitObject(store, join_key(out_key, checkpoint.DIRECTORY_INDEX),
+                                                   index_path, name))
+        else:
+            objects.append(checkpoint.CommitObject(store, out_key, local, name))
+    document_written = checkpoint.commit(objects, primary_store, marker, key, identity, spec.name)
+    elapsed = time.monotonic() - started
+    log.info("%s %s: %d objects committed, marker %s, %.1f s", spec.name, status, len(objects), marker, elapsed)
+    if context.summary:
+        log.info("%s summary: %s", spec.name, context.summary)
+    if not keep_work_directory:
+        shutil.rmtree(attempt, ignore_errors=True)
+        shutil.rmtree(staged_root, ignore_errors=True)
+    return ActionOutcome(spec.name, status, key, document_written, dict(context.summary))

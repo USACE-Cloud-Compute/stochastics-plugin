@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/export-event.schema.json",
+  "title": "export-event",
+  "description": "Write the runner inputs of one event (or one realization) of a recipe: the event-manifest view (contract pyhydrologics.forcing.event-manifest 1.0) of a realization or of one event, and, once the engine provides them, the HEC-HMS products: storms.csv and the HMS .grid (HYDRO-2362), the mutated .met (HYDRO-2363), DSS precipitation and temperature (HYDRO-2361) and NetCDF (HYDRO-2364).",
+  "type": "object",
+  "required": ["attributes", "inputs", "outputs"],
+  "properties": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["export_formats"],
+      "properties": {
+        "export_formats": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "enum": ["event-manifest", "event-manifest-row", "storms-csv", "hms-grid", "hms-met", "dss-precipitation", "netcdf"]},
+          "description": "event-manifest: the realization's manifest; event-manifest-row: the manifest row of event_index; the others are the December HEC formats (stubs until the engine modules exist)."
+        },
+        "event_index": {"type": "integer", "minimum": 0, "description": "The recipe event_index to export (every format but event-manifest); usually derived from {ENV::CC_EVENT_NUMBER}."},
+        "realization": {"type": "integer", "minimum": 0, "default": 0, "description": "The realization whose event-manifest view is written."},
+        "output_stem": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", "default": "event", "description": "The stem of the files written (<stem>.events.parquet and .csv)."},
+        "export_options": {"type": "object", "default": {}, "description": "Format-specific options passed to the engine export modules (keyed by format)."},
+        "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (reported only)."},
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "required": ["recipe", "catalog"],
+      "properties": {
+        "recipe": {"type": "object", "description": "The sample-events recipe directory.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "catalog": {"type": "object", "description": "The catalog blob the recipe was decided on (storm dates, grid, storm blocks).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["event_products"],
+      "properties": {
+        "event_products": {"type": "object", "description": "The directory of the exported files.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}}
+      }
+    }
+  }
+}

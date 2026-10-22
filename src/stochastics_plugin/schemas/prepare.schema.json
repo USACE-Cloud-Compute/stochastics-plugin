@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/prepare.schema.json",
+  "title": "prepare",
+  "description": "Bind a storm catalog to a watershed and transposition domain: rasterize the polygons on the catalog grid (stochastics.geometry.spatial), compute the valid placements, prepare the response kernels and write the prepared-kernels cache (contract hydroforcing.transposition.prepared-kernels 1.2), with the enumeration and the enumerated-depth design's strata and weights when that design is given.",
+  "type": "object",
+  "required": ["attributes", "inputs", "outputs"],
+  "properties": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "polygon_coordinate_reference_system": {
+          "type": "string",
+          "default": "EPSG:4326",
+          "description": "CRS of the GeoJSON positions; reprojected to the catalog grid's CRS when it differs."
+        },
+        "coverage_tolerance": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1e-12,
+          "description": "Cover-rule tolerance of the valid placements (stochastics.geometry.valid_placements)."
+        },
+        "restrict_domain_to_observed_cells": {
+          "type": "boolean",
+          "default": true,
+          "description": "Remove the catalog's cells without observations from the domain before computing placements."
+        },
+        "transposition_design": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {"type": {"type": "string", "enum": ["UniformTranspositionDesign", "EnumeratedDepthDesign", "ParametricTranspositionDesign"]}},
+          "description": "A transposition sampling design dictionary (TranspositionSamplingDesign.from_dict). An EnumeratedDepthDesign is prepared and stored with its enumeration; the stratum masses of any design are reported."
+        },
+        "include_enumeration": {
+          "type": "boolean",
+          "default": false,
+          "description": "Store the whole-block enumeration even without an enumerated-depth design."
+        },
+        "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (reported only; the preparation is single-threaded)."},
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "required": ["catalog", "watershed", "transposition_domain"],
+      "properties": {
+        "catalog": {"type": "object", "description": "The catalog blob.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "watershed": {"type": "object", "description": "GeoJSON polygon of the watershed.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "transposition_domain": {"type": "object", "description": "GeoJSON polygon of the transposition domain.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["prepared"],
+      "properties": {
+        "prepared": {
+          "type": "object",
+          "description": "default: the prepared-kernels cache (.npz); summary: a JSON summary of the binding, placements and design weights.",
+          "required": ["default"],
+          "properties": {
+            "default": {"type": "string", "x-kind": "file"},
+            "summary": {"type": "string", "x-kind": "file"}
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,106 @@
+"""Engine calls shared by the actions: load a catalog blob, bind it to the watershed and domain polygons.
+
+Everything here is a Stochastics call; the module only routes the fetched files into them and turns their
+failures into the plugin's exit classes (an unreadable file is an input error, a binding the engine refuses is a
+configuration error).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from stochastics_plugin.errors import ConfigurationError
+from stochastics_plugin.runtime import ActionContext, reading_input, refusals
+
+__all__ = ["Binding", "bind_geometry", "load_catalog", "storm_dates"]
+
+
+def load_catalog(path: Path) -> tuple[Any, Any, Any]:
+    """Load a catalog blob with its content fingerprint checked (``stochastics.catalog.blob.load_blob``).
+
+    Returns
+    -------
+    tuple
+        ``(catalog, header storms, data-validity grid)``.
+    """
+    from stochastics.catalog.blob import load_blob
+
+    with reading_input("catalog"):
+        return load_blob(path)
+
+
+def storm_dates(catalog: Any) -> list[str]:
+    """Return the ``YYYY-MM-DDTHH:MM:SS`` storm dates by catalog index (the event-manifest view needs them)."""
+    return [storm.storm_date.strftime("%Y-%m-%dT%H:%M:%S") for storm in catalog.storms]
+
+
+@dataclass(frozen=True)
+class Binding:
+    """A catalog bound to its watershed and placement region.
+
+    Parameters
+    ----------
+    catalog : stochastics.catalog.StormCatalog
+        The catalog.
+    watershed : stochastics.geometry.CellWeightMask
+        The watershed mask on the catalog grid.
+    domain : stochastics.geometry.CellWeightMask
+        The transposition-domain mask (restricted to observed cells when asked).
+    region : stochastics.geometry.ValidPlacementRegion
+        The valid placements.
+    """
+
+    catalog: Any
+    watershed: Any
+    domain: Any
+    region: Any
+
+    def summary(self) -> dict[str, Any]:
+        """Return the binding's identity for the run log and summaries."""
+        return {"catalog_content_fingerprint": self.catalog.content_fingerprint,
+                "storm_count": len(self.catalog.storms), "grid_crs": self.catalog.grid.crs,
+                "watershed_cells": int(len(self.watershed.cell_indices)),
+                "domain_cells": int(len(self.domain.cell_indices)),
+                "valid_placements": int(len(self.region.placement_indices))}
+
+
+def _polygon(path: Path, name: str, source_crs: str, target_crs: str) -> Any:
+    from stochastics.catalog.readers import read_geojson_polygon
+
+    with reading_input(name):
+        polygon = read_geojson_polygon(path, source_crs=source_crs, target_crs=target_crs)
+    valid, messages = polygon.validate()
+    if not valid:
+        raise ConfigurationError(f"The {name} polygon is invalid: {'; '.join(messages)}", data_source=name)
+    return polygon
+
+
+def bind_geometry(context: ActionContext) -> Binding:
+    """Load the catalog and bind it to the watershed and transposition-domain polygons of an action's inputs.
+
+    The polygons are read from GeoJSON in ``polygon_coordinate_reference_system`` and reprojected to the catalog
+    grid's CRS (``read_geojson_polygon``), rasterized to exact cell fractions (``rasterize``), the domain is
+    restricted to observed cells when ``restrict_domain_to_observed_cells`` (``CellWeightMask.restrict`` with the
+    blob's validity grid), and the valid placements are computed (``valid_placements``).
+    """
+    from stochastics.geometry.spatial import rasterize, valid_placements
+
+    catalog, _, data_valid = load_catalog(context.input("catalog"))
+    source_crs = context.attributes["polygon_coordinate_reference_system"]
+    target_crs = catalog.grid.crs
+    watershed_polygon = _polygon(context.input("watershed"), "watershed", source_crs, target_crs)
+    domain_polygon = _polygon(context.input("transposition_domain"), "transposition_domain", source_crs, target_crs)
+    with refusals("the watershed and domain binding"):
+        watershed = rasterize(watershed_polygon, catalog.grid)
+        domain = rasterize(domain_polygon, catalog.grid)
+        if context.attributes["restrict_domain_to_observed_cells"]:
+            domain = domain.restrict(data_valid)
+        region = valid_placements(watershed, domain, coverage_tolerance=context.attributes["coverage_tolerance"])
+    if len(watershed.cell_indices) == 0:
+        raise ConfigurationError("The watershed polygon covers no cell of the catalog grid.", data_source="watershed")
+    if len(region.placement_indices) == 0:
+        raise ConfigurationError("The watershed has no valid placement inside the transposition domain.",
+                                 data_source="transposition_domain")
+    return Binding(catalog, watershed, domain, region)

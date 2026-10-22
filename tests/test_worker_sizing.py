@@ -1,0 +1,97 @@
+"""Worker sizing from fake cgroup v1 and v2 filesystems, with payload and environment overrides."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from stochastics_plugin.errors import ConfigurationError
+from stochastics_plugin.worker_sizing import read_cgroup_limits, resolve_workers
+
+GIB = 1024**3
+
+
+def _v2(root: Path, memory: str, cpu: str) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "cgroup.controllers").write_text("cpuset cpu io memory pids\n")
+    (root / "memory.max").write_text(memory + "\n")
+    (root / "cpu.max").write_text(cpu + "\n")
+    return root
+
+
+def _v1(root: Path, memory: str | None, quota: str | None, period: str = "100000",
+        cpu_directory: str = "cpu,cpuacct") -> Path:
+    if memory is not None:
+        (root / "memory").mkdir(parents=True)
+        (root / "memory" / "memory.limit_in_bytes").write_text(memory + "\n")
+    if quota is not None:
+        (root / cpu_directory).mkdir(parents=True)
+        (root / cpu_directory / "cpu.cfs_quota_us").write_text(quota + "\n")
+        (root / cpu_directory / "cpu.cfs_period_us").write_text(period + "\n")
+    return root
+
+
+def test_v2_limits_take_the_smaller_of_cpu_and_memory(tmp_path: Path) -> None:
+    root = _v2(tmp_path / "v2", str(16 * GIB), "400000 100000")
+    limits = read_cgroup_limits(root)
+    assert (limits.version, limits.memory_bytes, limits.cpus) == (2, 16 * GIB, 4.0)
+    sizing = resolve_workers({}, {}, root)
+    assert (sizing.workers, sizing.source) == (4, "cgroup v2")
+    memory_bound = resolve_workers({"memory_per_worker_megabytes": 8192}, {}, root)
+    assert memory_bound.workers == 2
+
+
+def test_v2_fractional_cpu_rounds_down_but_never_below_one(tmp_path: Path) -> None:
+    root = _v2(tmp_path / "v2", str(GIB), "50000 100000")
+    assert resolve_workers({}, {}, root).workers == 1
+
+
+def test_v2_unlimited_falls_back_to_the_processor_count(tmp_path: Path) -> None:
+    root = _v2(tmp_path / "v2", "max", "max 100000")
+    limits = read_cgroup_limits(root)
+    assert (limits.memory_bytes, limits.cpus) == (None, None)
+    sizing = resolve_workers({}, {}, root, cpu_count=12)
+    assert (sizing.workers, sizing.source) == (12, "processor count")
+
+
+def test_v2_memory_only(tmp_path: Path) -> None:
+    root = _v2(tmp_path / "v2", str(10 * GIB), "max 100000")
+    assert resolve_workers({}, {}, root, cpu_count=64).workers == 3  # 10240 MiB // 3072 MiB
+
+
+def test_v1_limits(tmp_path: Path) -> None:
+    root = _v1(tmp_path / "v1", str(4 * GIB), "800000")
+    limits = read_cgroup_limits(root)
+    assert (limits.version, limits.memory_bytes, limits.cpus) == (1, 4 * GIB, 8.0)
+    assert resolve_workers({}, {}, root).workers == 1  # 4096 MiB // 3072 MiB
+
+
+def test_v1_unlimited_sentinels(tmp_path: Path) -> None:
+    root = _v1(tmp_path / "v1", "9223372036854771712", "-1", cpu_directory="cpu")
+    limits = read_cgroup_limits(root)
+    assert (limits.version, limits.memory_bytes, limits.cpus) == (1, None, None)
+    assert resolve_workers({}, {}, root, cpu_count=3).source == "processor count"
+
+
+def test_no_cgroup_filesystem(tmp_path: Path) -> None:
+    limits = read_cgroup_limits(tmp_path / "absent")
+    assert limits.version is None
+    assert resolve_workers({}, {}, tmp_path / "absent", cpu_count=5).workers == 5
+
+
+def test_payload_override_wins_over_environment_and_cgroup(tmp_path: Path) -> None:
+    root = _v2(tmp_path / "v2", str(GIB), "100000 100000")
+    sizing = resolve_workers({"worker_count": 6}, {"CC_NUM_WORKERS": "3"}, root)
+    assert (sizing.workers, sizing.source) == (6, "payload attribute worker_count")
+    sizing = resolve_workers({}, {"CC_NUM_WORKERS": "3"}, root)
+    assert (sizing.workers, sizing.source) == (3, "environment CC_NUM_WORKERS")
+    assert sizing.as_dict()["memory_limit_bytes"] == GIB
+
+
+@pytest.mark.parametrize("value", ["0", "-2", "many"])
+def test_invalid_overrides_are_configuration_errors(tmp_path: Path, value: str) -> None:
+    with pytest.raises(ConfigurationError):
+        resolve_workers({}, {"CC_NUM_WORKERS": value}, tmp_path)
+    with pytest.raises(ConfigurationError):
+        resolve_workers({"worker_count": value}, {}, tmp_path)

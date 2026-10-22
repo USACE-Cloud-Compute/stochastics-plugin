@@ -1,0 +1,70 @@
+{
+  "name": "stochastics-plugin-local",
+  "image_and_tag": "stochastics-plugin:local",
+  "description": "Stochastics cloud-compute plugin against the local MinIO of local-loop/docker-compose.yaml",
+  "command": [
+    "stochastics-plugin",
+    "run"
+  ],
+  "compute_environment": {
+    "vcpu": "2",
+    "memory": "4096",
+    "extraHosts": [
+      "host.docker.internal:host-gateway"
+    ]
+  },
+  "environment": [
+    {
+      "name": "CC_ROOT",
+      "value": "/cc_store"
+    },
+    {
+      "name": "CC_AWS_DEFAULT_REGION",
+      "value": "us-east-1"
+    },
+    {
+      "name": "CC_AWS_S3_BUCKET",
+      "value": "cc-store"
+    },
+    {
+      "name": "FFRD_AWS_DEFAULT_REGION",
+      "value": "us-east-1"
+    },
+    {
+      "name": "FFRD_AWS_S3_BUCKET",
+      "value": "ffrd-model-library"
+    },
+    {
+      "name": "CC_LOGGING_LEVEL",
+      "value": "INFO"
+    },
+    {
+      "name": "CC_AWS_ENDPOINT",
+      "value": "http://host.docker.internal:9000"
+    },
+    {
+      "name": "FFRD_AWS_ENDPOINT",
+      "value": "http://host.docker.internal:9000"
+    }
+  ],
+  "credentials": [
+    {
+      "name": "CC_AWS_ACCESS_KEY_ID",
+      "value": "CC_AWS_ACCESS_KEY_ID"
+    },
+    {
+      "name": "CC_AWS_SECRET_ACCESS_KEY",
+      "value": "CC_AWS_SECRET_ACCESS_KEY"
+    },
+    {
+      "name": "FFRD_AWS_ACCESS_KEY_ID",
+      "value": "FFRD_AWS_ACCESS_KEY_ID"
+    },
+    {
+      "name": "FFRD_AWS_SECRET_ACCESS_KEY",
+      "value": "FFRD_AWS_SECRET_ACCESS_KEY"
+    }
+  ],
+  "retry_attempts": 0,
+  "execution_timeout": 1800
+}

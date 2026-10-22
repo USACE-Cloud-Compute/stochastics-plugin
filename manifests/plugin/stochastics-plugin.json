@@ -1,0 +1,59 @@
+{
+  "name": "stochastics-plugin",
+  "image_and_tag": "ghcr.io/usace-cloud-compute/stochastics-plugin:0.1.0",
+  "description": "Stochastics cloud-compute plugin: build-domain, build-catalog, prepare, sample-events, export-event, resample-catalog",
+  "command": [
+    "stochastics-plugin",
+    "run"
+  ],
+  "compute_environment": {
+    "vcpu": "2",
+    "memory": "8192"
+  },
+  "environment": [
+    {
+      "name": "CC_ROOT",
+      "value": "/cc_store"
+    },
+    {
+      "name": "CC_AWS_DEFAULT_REGION",
+      "value": "us-east-1"
+    },
+    {
+      "name": "CC_AWS_S3_BUCKET",
+      "value": "cc-store"
+    },
+    {
+      "name": "FFRD_AWS_DEFAULT_REGION",
+      "value": "us-east-1"
+    },
+    {
+      "name": "FFRD_AWS_S3_BUCKET",
+      "value": "ffrd-model-library"
+    },
+    {
+      "name": "CC_LOGGING_LEVEL",
+      "value": "INFO"
+    }
+  ],
+  "credentials": [
+    {
+      "name": "CC_AWS_ACCESS_KEY_ID",
+      "value": "arn:aws:secretsmanager:us-east-1:000000000000:secret:cc-store:AWS_ACCESS_KEY_ID::"
+    },
+    {
+      "name": "CC_AWS_SECRET_ACCESS_KEY",
+      "value": "arn:aws:secretsmanager:us-east-1:000000000000:secret:cc-store:AWS_SECRET_ACCESS_KEY::"
+    },
+    {
+      "name": "FFRD_AWS_ACCESS_KEY_ID",
+      "value": "arn:aws:secretsmanager:us-east-1:000000000000:secret:ffrd:AWS_ACCESS_KEY_ID::"
+    },
+    {
+      "name": "FFRD_AWS_SECRET_ACCESS_KEY",
+      "value": "arn:aws:secretsmanager:us-east-1:000000000000:secret:ffrd:AWS_SECRET_ACCESS_KEY::"
+    }
+  ],
+  "retry_attempts": 2,
+  "execution_timeout": 7200
+}

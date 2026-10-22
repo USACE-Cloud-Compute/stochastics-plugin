@@ -1,0 +1,215 @@
+"""Checkpoint and resume: content-keyed outputs, temporary keys, atomic commit, and a completion marker.
+
+An action run is identified by its **run key**, the SHA-256 of the canonical JSON of
+
+- the action name and its validated attributes (defaults included),
+- the identity of every input (the SHA-256 of each fetched object; for a directory input, of its index),
+- the store key of every output,
+- the plugin, Stochastics (distribution and source commit), rmc-numerics and Numerics identities.
+
+Outputs are committed in three steps (cc-standards STD-PLG-014): every object is uploaded to a temporary key
+``<final key>.partial-<run key prefix>``; each temporary object is then promoted to its final key (an atomic
+rename on a local store, a server-side copy and delete on S3, where a single object write is atomic); finally the
+**marker** ``<primary output key>.checkpoint.json`` is written. The marker lists every committed object with its
+SHA-256 and size. An action that finds a marker with its own run key, every listed object present, skips; any
+other state (no marker, a marker of another run key, a missing object) runs the action again and overwrites,
+deleting the stale marker before promoting anything, so a reader never pairs a marker with another run's objects.
+
+A directory output is published as its files below the output key plus the index ``<key>/.files.json``
+(``DIRECTORY_INDEX_CONTRACT``: relative path, size and SHA-256 of every file), so a later action reads it without
+listing the store.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from stochastics_plugin.errors import InputError
+from stochastics_plugin.storage import ObjectStore, join_key, posix_relative
+
+__all__ = [
+    "CHECKPOINT_CONTRACT",
+    "CHECKPOINT_VERSION",
+    "DIRECTORY_INDEX",
+    "DIRECTORY_INDEX_CONTRACT",
+    "CommitObject",
+    "canonical_json",
+    "commit",
+    "directory_index",
+    "fetch_directory",
+    "is_complete",
+    "marker_key",
+    "run_key",
+    "sha256_bytes",
+    "sha256_file",
+]
+
+CHECKPOINT_CONTRACT = "stochastics.plugin.checkpoint"
+CHECKPOINT_VERSION = "1.0"
+DIRECTORY_INDEX_CONTRACT = "stochastics.plugin.directory-index"
+DIRECTORY_INDEX_VERSION = "1.0"
+DIRECTORY_INDEX = ".files.json"
+"""The index object of a directory output, below its key."""
+
+
+def canonical_json(value: Any) -> bytes:
+    """Return the canonical JSON bytes of a value: sorted keys, no spaces, UTF-8, a trailing newline."""
+    return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+            + "\n").encode("utf-8")
+
+
+def sha256_bytes(data: bytes) -> str:
+    """Return the lower-case SHA-256 of bytes."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    """Return the lower-case SHA-256 of a file, read in 1 MiB blocks."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def run_key(identity: Mapping[str, Any]) -> str:
+    """Return the run key: the SHA-256 of the canonical JSON of the run identity."""
+    return sha256_bytes(canonical_json(identity))
+
+
+def marker_key(primary_key: str) -> str:
+    """Return the marker key of an action whose first output is stored at ``primary_key``."""
+    return primary_key.rstrip("/") + ".checkpoint.json"
+
+
+def directory_index(directory: Path) -> dict[str, Any]:
+    """Return the index document of a local directory: every file, sorted by relative path."""
+    files = []
+    for path in sorted((p for p in directory.rglob("*") if p.is_file()), key=lambda p: posix_relative(p, directory)):
+        relative = posix_relative(path, directory)
+        if relative == DIRECTORY_INDEX:
+            continue
+        files.append({"path": relative, "bytes": path.stat().st_size, "sha256": sha256_file(path)})
+    return {"contract": DIRECTORY_INDEX_CONTRACT, "version": DIRECTORY_INDEX_VERSION, "files": files}
+
+
+def fetch_directory(store: ObjectStore, prefix: str, local: Path, data_source: str) -> str:
+    """Download a directory output of an earlier action (its index, then every file, each SHA-256 checked).
+
+    Returns
+    -------
+    str
+        The SHA-256 of the index bytes, the directory's identity.
+
+    Raises
+    ------
+    InputError
+        If the index is absent or malformed, or a file is absent or differs from its recorded digest.
+    """
+    data = store.read_bytes(join_key(prefix, DIRECTORY_INDEX))
+    if data is None:
+        raise InputError(f"Directory input {prefix!r} has no index {DIRECTORY_INDEX!r}; it was not written by "
+                         "a completed stochastics-plugin action.", data_source=data_source)
+    try:
+        index = json.loads(data.decode("utf-8"))
+        files = index["files"]
+        if index.get("contract") != DIRECTORY_INDEX_CONTRACT:
+            raise ValueError("unknown contract")
+    except (ValueError, KeyError, TypeError) as error:
+        raise InputError(f"Directory index of {prefix!r} is malformed: {error}", data_source=data_source) from error
+    local.mkdir(parents=True, exist_ok=True)
+    for entry in files:
+        relative = str(entry["path"])
+        target = local.joinpath(*join_key(relative).split("/"))
+        store.download(join_key(prefix, relative), target)
+        if sha256_file(target) != entry["sha256"]:
+            raise InputError(f"File {relative!r} of directory {prefix!r} differs from its index.",
+                             data_source=data_source)
+    return sha256_bytes(data)
+
+
+@dataclass(frozen=True)
+class CommitObject:
+    """One object to commit.
+
+    Parameters
+    ----------
+    store : ObjectStore
+        The store.
+    key : str
+        The final key.
+    local : pathlib.Path
+        The local file holding the bytes.
+    data_source : str
+        The output data source it belongs to.
+    """
+
+    store: ObjectStore
+    key: str
+    local: Path
+    data_source: str
+
+
+def _read_marker(store: ObjectStore, key: str) -> dict[str, Any] | None:
+    data = store.read_bytes(key)
+    if data is None:
+        return None
+    try:
+        marker = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return marker if isinstance(marker, dict) and marker.get("contract") == CHECKPOINT_CONTRACT else None
+
+
+def is_complete(marker_store: ObjectStore, marker: str, key: str, stores: Mapping[str, ObjectStore]) -> bool:
+    """Whether a completed run with run key ``key`` left its marker and every object it lists.
+
+    Parameters
+    ----------
+    marker_store : ObjectStore
+        The store of the marker.
+    marker : str
+        The marker key.
+    key : str
+        The run key of the run being considered.
+    stores : mapping
+        Store name to store, for the objects the marker lists.
+    """
+    document = _read_marker(marker_store, marker)
+    if document is None or document.get("run_key") != key:
+        return False
+    for entry in document.get("outputs", []):
+        store = stores.get(entry.get("store"))
+        if store is None or not store.exists(entry["key"]):
+            return False
+    return True
+
+
+def commit(objects: Iterable[CommitObject], marker_store: ObjectStore, marker: str, key: str,
+           identity: Mapping[str, Any], action: str) -> dict[str, Any]:
+    """Publish objects through temporary keys, promote them, and write the marker last.
+
+    Returns
+    -------
+    dict
+        The marker document written.
+    """
+    objects = list(objects)
+    suffix = f".partial-{key[:16]}"
+    entries = []
+    for item in objects:
+        item.store.upload(item.local, item.key + suffix)
+        entries.append({"data_source": item.data_source, "store": item.store.name, "key": item.key,
+                        "bytes": item.local.stat().st_size, "sha256": sha256_file(item.local)})
+    marker_store.delete(marker)
+    for item in objects:
+        item.store.promote(item.key + suffix, item.key)
+    document = {"contract": CHECKPOINT_CONTRACT, "version": CHECKPOINT_VERSION, "action": action, "run_key": key,
+                "identity": dict(identity), "outputs": sorted(entries, key=lambda e: (e["store"], e["key"]))}
+    marker_store.write_bytes(marker, canonical_json(document))
+    return document

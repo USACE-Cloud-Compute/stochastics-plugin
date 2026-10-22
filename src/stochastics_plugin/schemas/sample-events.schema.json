@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/sample-events.schema.json",
+  "title": "sample-events",
+  "description": "Make every sampling decision of a storm-transposition run and write it as an event recipe (contract stochastics.recipe 1.0) through stochastics.recipe.sst.generate_sst_fixed_quota, optionally with the event-manifest view (contract pyhydrologics.forcing.event-manifest 1.0) of every realization. The cc-per-event layout from seeds.json (HYDRO-1334) and the rainfall-frequency (Mode 2) generator's plugin inputs (HYDRO-4004) are stubs.",
+  "type": "object",
+  "required": ["attributes", "inputs", "outputs"],
+  "properties": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["transposition_design", "events_per_stratum", "time_step_hours", "window_steps", "critical_duration_hours"],
+      "properties": {
+        "recipe_design_family": {
+          "type": "string",
+          "enum": ["storm-transposition", "rainfall-frequency"],
+          "default": "storm-transposition",
+          "description": "storm-transposition: a fixed-quota transposition design; rainfall-frequency: Mode 2 (stub, HYDRO-4004)."
+        },
+        "transposition_design": {
+          "type": "object",
+          "required": ["type"],
+          "properties": {"type": {"type": "string", "enum": ["UniformTranspositionDesign", "EnumeratedDepthDesign", "ParametricTranspositionDesign"]}},
+          "description": "The design dictionary (TranspositionSamplingDesign.from_dict)."
+        },
+        "events_per_stratum": {"type": "integer", "minimum": 1, "description": "Events drawn in each stratum of each realization."},
+        "uncertainty_mode": {
+          "type": "string",
+          "enum": ["PointEstimate", "FullUncertainty", "Predictive"],
+          "default": "PointEstimate",
+          "description": "PointEstimate (layout engine-single-pass), FullUncertainty (engine-full-uncertainty) or Predictive with a knowledge source and knowledge_group_count."
+        },
+        "realization_count": {"type": "integer", "minimum": 1, "default": 1, "description": "Realizations R (1 in PointEstimate)."},
+        "catalog_uncertainty": {
+          "type": "string",
+          "enum": ["none", "year-block-bootstrap"],
+          "default": "none",
+          "description": "year-block-bootstrap: each realization draws a catalog variant (StormCatalogSource, stream Catalog.Uncertainty)."
+        },
+        "knowledge_group_count": {"type": "integer", "minimum": 1, "description": "Knowledge draws G of a Predictive recipe; events_per_stratum must be a multiple of it."},
+        "seed_source": {
+          "type": "string",
+          "enum": ["master-seed", "seeds-json"],
+          "default": "master-seed",
+          "description": "master-seed: the master_seed attribute under the engine layouts; seeds-json: this plugin's seeds from seeds.json under the cc-per-event layout (stub, HYDRO-1334)."
+        },
+        "master_seed": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The run's master seed (seed_source master-seed)."},
+        "seeds_plugin_name": {"type": "string", "minLength": 1, "default": "stochastics-plugin", "description": "The plugin name seed-generator-plugin wrote the seeds under."},
+        "event_number": {"type": "integer", "minimum": 0, "description": "The CC event number, usually {ENV::CC_EVENT_NUMBER} (seeds-json)."},
+        "first_event_number": {"type": "integer", "minimum": 0, "default": 1, "description": "The event number of the first element of a seeds.json array."},
+        "time_step_hours": {"type": "number", "exclusiveMinimum": 0, "description": "The model routing step, in hours; every storm's step must equal it."},
+        "window_steps": {"type": "integer", "minimum": 1, "description": "The event window length, in steps."},
+        "critical_duration_hours": {"type": "number", "exclusiveMinimum": 0, "description": "The critical duration, an integral multiple of the step."},
+        "antecedent_offset_steps": {"type": "integer", "minimum": 0, "default": 0, "description": "The storm offset within the window, in steps."},
+        "unit_system": {"type": "string", "enum": ["USCustomary", "Metric"], "default": "USCustomary", "description": "The model unit system (the depth unit of the recipe)."},
+        "minimum_basin_depth": {"type": "number", "minimum": 0, "default": 0, "description": "Events below this basin-average depth are sampled non-exceeding draws (status 2), in the catalog's depth unit."},
+        "basin_hit_probability": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 1, "description": "The probability that a catalog storm hits the basin; lambda_basin = p * operative arrival rate."},
+        "realizations_per_chunk": {"type": "integer", "minimum": 1, "description": "Realizations per recipe chunk (FullUncertainty; engine default 64)."},
+        "polygon_coordinate_reference_system": {"type": "string", "default": "EPSG:4326", "description": "CRS of the GeoJSON positions."},
+        "coverage_tolerance": {"type": "number", "minimum": 0, "default": 1e-12, "description": "Cover-rule tolerance of the valid placements."},
+        "restrict_domain_to_observed_cells": {"type": "boolean", "default": true, "description": "Remove the catalog's cells without observations from the domain."},
+        "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (reported only)."},
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
+      },
+      "allOf": [
+        {"if": {"properties": {"seed_source": {"const": "master-seed"}}}, "then": {"required": ["master_seed"]}},
+        {"if": {"required": ["seed_source"], "properties": {"seed_source": {"const": "seeds-json"}}}, "then": {"required": ["event_number"]}}
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "required": ["catalog", "watershed", "transposition_domain"],
+      "properties": {
+        "catalog": {"type": "object", "description": "The catalog blob.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "watershed": {"type": "object", "description": "GeoJSON polygon of the watershed.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "transposition_domain": {"type": "object", "description": "GeoJSON polygon of the transposition domain.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "prepared": {"type": "object", "description": "The prepare action's cache of the same binding (optional; restored instead of re-preparing).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "seeds": {"type": "object", "description": "seeds.json from seed-generator-plugin (seed_source seeds-json).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["recipe"],
+      "properties": {
+        "recipe": {"type": "object", "description": "The recipe directory (recipe.json and its Parquet members).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "event_manifest": {"type": "object", "description": "The event-manifest view of every realization: realization-<r>.events.parquet and .csv.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}}
+      }
+    }
+  }
+}

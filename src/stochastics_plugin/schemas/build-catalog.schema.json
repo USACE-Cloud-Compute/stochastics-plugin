@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/build-catalog.schema.json",
+  "title": "build-catalog",
+  "description": "Build a storm catalog blob (contract pyhydrologics.forcing.catalog-blob): from the AORC archive over a scan geometry (stochastics archive fetch, stats, rank and catalog), or from a stormhub event tree (stochastics.catalog.readers.read_stormhub_catalog and write_catalog_blob).",
+  "type": "object",
+  "required": ["attributes", "inputs", "outputs"],
+  "properties": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["record_years"],
+      "properties": {
+        "catalog_source": {
+          "type": "string",
+          "enum": ["aorc-archive", "stormhub-tree"],
+          "default": "aorc-archive",
+          "description": "aorc-archive: scan, rank and extract storms from AORC; stormhub-tree: read a stormhub event tree (a zip archive of its rank directories)."
+        },
+        "catalog_name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
+          "default": "catalog",
+          "description": "The catalog blob is written as <name>.catalog."
+        },
+        "record_years": {"type": "number", "exclusiveMinimum": 0, "description": "Length of the precipitation record the storms were identified in, in years."},
+        "storm_duration_hours": {"type": "integer", "minimum": 1, "maximum": 720, "default": 72, "description": "Storm duration, in hours."},
+        "first_window_start": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}$", "description": "First window start, YYYY-MM-DDTHH (aorc-archive)."},
+        "last_window_start": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}$", "description": "Last window start, YYYY-MM-DDTHH (aorc-archive)."},
+        "check_every_hours": {"type": "integer", "minimum": 1, "default": 24, "description": "Hours between candidate window starts (aorc-archive)."},
+        "storm_count": {"type": "integer", "minimum": 1, "description": "Number of top-ranked storms to keep (aorc-archive)."},
+        "ranking_minimum_mean_inches": {"type": "number", "exclusiveMinimum": 0, "default": 1.0, "description": "Smallest window mean, in inches, a ranked window may have (aorc-archive)."},
+        "ranking_buffer_hours": {"type": "integer", "minimum": 0, "default": 24, "description": "Hours blocked beyond each kept window's duration (aorc-archive)."},
+        "ranking_profile": {"type": "string", "enum": ["stormhub", "strict"], "default": "stormhub", "description": "stormhub reproduces stormhub; strict refuses shortened storms and resolves ties by time."},
+        "confirm_archive_download": {"type": "boolean", "default": false, "description": "Download the AORC chunks the windows read (aorc-archive); false refuses the download (exit code 2)."},
+        "archive_base_url": {"type": "string", "pattern": "^https://", "description": "Root URL of the yearly AORC stores (default: the engine's public bucket)."},
+        "time_separation_hours": {"type": "number", "exclusiveMinimum": 0, "description": "Separation that keeps identified storms distinct, in hours (stormhub-tree; default the duration)."},
+        "depth_unit": {"type": "string", "enum": ["in", "mm"], "default": "in", "description": "Depth unit of the catalog (stormhub-tree)."},
+        "coordinate_reference_system": {"type": "string", "default": "EPSG:5070", "description": "CRS token of the stormhub grids (stormhub-tree)."},
+        "selection_description": {"type": "string", "default": "every ranked storm of a stormhub event tree", "description": "How the storms were chosen, recorded in the blob provenance (stormhub-tree)."},
+        "worker_count": {"type": "integer", "minimum": 1, "description": "Concurrent downloads and year workers; overrides CC_NUM_WORKERS and the cgroup sizing."},
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"catalog_source": {"const": "aorc-archive"}}},
+          "then": {"required": ["first_window_start", "last_window_start", "storm_count"]}
+        }
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "domain": {
+          "type": "object",
+          "description": "The build-domain output: geometry (<name>.geometry) and sampling_map (<name>.shg4k) directories (aorc-archive).",
+          "required": ["geometry", "sampling_map"],
+          "properties": {
+            "geometry": {"type": "string", "x-kind": "directory"},
+            "sampling_map": {"type": "string", "x-kind": "directory"}
+          }
+        },
+        "stormhub_events": {
+          "type": "object",
+          "description": "A zip archive of a stormhub event tree: one numbered directory per ranked storm with its STAC item and DSS file (stormhub-tree).",
+          "required": ["default"],
+          "properties": {"default": {"type": "string", "x-kind": "file"}}
+        }
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["catalog"],
+      "properties": {
+        "catalog": {
+          "type": "object",
+          "description": "default: the catalog blob; reports: the statistics, ranking and flag tables beside it.",
+          "required": ["default"],
+          "properties": {
+            "default": {"type": "string", "x-kind": "file"},
+            "reports": {"type": "string", "x-kind": "directory"}
+          }
+        }
+      }
+    }
+  }
+}

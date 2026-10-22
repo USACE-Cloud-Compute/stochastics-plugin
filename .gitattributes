@@ -1,0 +1,9 @@
+# Text is stored and checked out with LF on every platform, so fixture bytes (and the run keys hashed from them)
+# are identical on Linux and Windows.
+* text=auto eol=lf
+*.pyhcatlg binary
+*.catalog binary
+*.npz binary
+*.parquet binary
+*.dss binary
+*.zip binary

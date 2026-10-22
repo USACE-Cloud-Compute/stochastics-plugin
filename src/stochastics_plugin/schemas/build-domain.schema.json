@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/build-domain.schema.json",
+  "title": "build-domain",
+  "description": "Build the transposition domain artifacts of a watershed: the AORC scan geometry (stochastics archive geometry) and its 4-km SHG sampling map (stochastics archive sampling-map). The SLAM domain builder is not available yet (HYDRO-2368).",
+  "type": "object",
+  "required": ["attributes", "inputs", "outputs"],
+  "properties": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "domain_method": {
+          "type": "string",
+          "enum": ["scan-geometry", "slam"],
+          "default": "scan-geometry",
+          "description": "scan-geometry: the Stochastics AORC scan geometry; slam: the SLAM domain builder (stub, HYDRO-2368)."
+        },
+        "geometry_name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
+          "default": "domain",
+          "description": "The artifact name: the geometry is written as <name>.geometry and the sampling map as <name>.shg4k."
+        },
+        "build_sampling_map": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also build the 4-km SHG sampling map that build-catalog extracts storms through."
+        },
+        "storm_duration_hours": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 720,
+          "default": 72,
+          "description": "The storm duration the sampling map is built for, in hours."
+        },
+        "confirm_archive_download": {
+          "type": "boolean",
+          "default": false,
+          "description": "Download the AORC probe objects the geometry reads. The budget report is logged either way; false refuses the download (exit code 2)."
+        },
+        "archive_base_url": {
+          "type": "string",
+          "pattern": "^https://",
+          "description": "Root URL of the yearly AORC stores (default: the public NOAA bucket the engine names)."
+        },
+        "worker_count": {"type": "integer", "minimum": 1, "description": "Concurrent downloads; overrides CC_NUM_WORKERS and the cgroup sizing."},
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "required": ["transposition_domain", "watershed"],
+      "properties": {
+        "transposition_domain": {
+          "type": "object",
+          "description": "GeoJSON polygon of the transposition domain (WGS 84 longitude and latitude).",
+          "required": ["default"],
+          "properties": {"default": {"type": "string", "x-kind": "file"}}
+        },
+        "watershed": {
+          "type": "object",
+          "description": "GeoJSON polygon of the watershed (WGS 84 longitude and latitude).",
+          "required": ["default"],
+          "properties": {"default": {"type": "string", "x-kind": "file"}}
+        }
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["domain"],
+      "properties": {
+        "domain": {
+          "type": "object",
+          "description": "geometry: the <name>.geometry directory; sampling_map: the <name>.shg4k directory (when build_sampling_map).",
+          "required": ["geometry"],
+          "properties": {
+            "geometry": {"type": "string", "x-kind": "directory"},
+            "sampling_map": {"type": "string", "x-kind": "directory"}
+          }
+        }
+      }
+    }
+  }
+}
