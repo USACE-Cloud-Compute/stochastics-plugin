@@ -37,6 +37,39 @@
       "scale_factor": 0.10000000149011612,
       "units": "kg/m^2"
     },
+    "TMP_2maboveground/.zarray": {
+      "chunks": [
+        12,
+        4,
+        5
+      ],
+      "compressor": {
+        "checksum": false,
+        "id": "zstd",
+        "level": 9
+      },
+      "dimension_separator": ".",
+      "dtype": "<i2",
+      "fill_value": -32767,
+      "filters": null,
+      "order": "C",
+      "shape": [
+        72,
+        10,
+        12
+      ],
+      "zarr_format": 2
+    },
+    "TMP_2maboveground/.zattrs": {
+      "_ARRAY_DIMENSIONS": [
+        "time",
+        "latitude",
+        "longitude"
+      ],
+      "missing_value": -32767,
+      "scale_factor": 0.10000000149011612,
+      "units": "K"
+    },
     "latitude/.zarray": {
       "chunks": [
         10

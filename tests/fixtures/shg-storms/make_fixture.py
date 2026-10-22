@@ -3,14 +3,16 @@
 Run once from the repository root with the plugin's virtual environment (hydrostochastics of the recorded commit
 installed) and a Stochastics checkout holding that commit:
 
-    .venv/Scripts/python tests/fixtures/shg-storms/make_fixture.py --stochastics C:/GIT/HydroForcing --commit 6c5691d
+    .venv/Scripts/python tests/fixtures/shg-storms/make_fixture.py --stochastics C:/GIT/HydroForcing --commit 5d07dc2
 
-The synthetic Zarr store is written with ``build_synthetic_store`` and ``put_synthetic_store`` of the Stochastics
-test suite (``tests/archive/conftest.py`` of that commit, read with ``git show``, 0BSD); everything else is written
-through the public Stochastics API: the scan geometry (``write_geometry``), the sampling map
-(``write_sampling_map``), the storm blocks (``StormExtractor``) and the catalog blobs (``covering_grid``,
-``combine_observed``, ``write_blob_stream``), the way ``stochastics archive catalog`` writes a blob. The values are
-synthetic; only the layout and the arithmetic of the engine matter. Every output is deterministic.
+The synthetic Zarr store (precipitation and 2-m temperature) is written with ``build_synthetic_store`` and
+``put_synthetic_store`` of the Stochastics test suite (``tests/archive/conftest.py`` of that commit, read with
+``git show``, 0BSD); everything else is written through the public Stochastics API: the scan geometry
+(``write_geometry``), the sampling map (``write_sampling_map``), the storm blocks (``StormExtractor``) and the
+catalog blobs (``covering_grid``, ``combine_observed``, ``write_blob_stream``), the way ``stochastics archive
+catalog`` writes a blob. The values are synthetic; only the layout and the arithmetic of the engine matter. The
+normal grid ``normal-grid.tif`` (an Atlas 14 stand-in for the isopercentile tests) is a GeoTIFF on the catalog grid
+written with rasterio. Every output is deterministic.
 """
 
 from __future__ import annotations
@@ -43,6 +45,9 @@ STARTS = ("1980-05-01T03", "1980-05-01T20", "1980-05-02T10")
 SOURCE_CELLS = ((1, 2), (2, 1), (1, 3))
 RECORD_YEARS = 1.0
 SEED = 20261022
+TEMPERATURE_SEED = 20261023
+TEMPERATURE_COUNTS = (2700, 3000)
+"""Temperature counts are drawn from [2700, 3000): 270.0 K to 300.0 K at the AORC scale of 0.1 K."""
 
 
 def _conftest(repository: Path, commit: str, scratch: Path):
@@ -63,10 +68,24 @@ def _polygon(name: str, x0: float, y0: float, x1: float, y1: float) -> dict:
         "geometry": {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}}]}
 
 
+def _normal_grid(grid) -> None:
+    """Write ``normal-grid.tif``: a positive field on the catalog grid (row 0 of the GeoTIFF is the north row)."""
+    import rasterio
+    from rasterio.transform import from_origin
+
+    rows, columns = grid.rows, grid.columns
+    values = 10.0 + 0.75 * np.arange(rows, dtype=np.float64)[:, None] + 0.5 * np.arange(columns)[None, :]
+    transform = from_origin(grid.origin_x, grid.origin_y + rows * grid.cell_height, grid.cell_width,
+                            grid.cell_height)
+    with rasterio.open(HERE / "normal-grid.tif", "w", driver="GTiff", width=columns, height=rows, count=1,
+                       dtype="float64", crs=grid.crs_token, transform=transform, nodata=-9999.0) as raster:
+        raster.write(values[::-1], 1)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--stochastics", type=Path, required=True, help="a Stochastics checkout")
-    parser.add_argument("--commit", default="6c5691d", help="the commit whose test helpers write the store")
+    parser.add_argument("--commit", default="5d07dc2", help="the commit whose test helpers write the store")
     arguments = parser.parse_args(argv)
 
     from pyproj import Transformer
@@ -95,10 +114,13 @@ def main(argv: list[str] | None = None) -> int:
     latitudes = LATITUDE_FIRST + np.arange(DOMAIN_ROWS) * RESOLUTION
     longitudes = LONGITUDE_FIRST + np.arange(DOMAIN_COLUMNS) * RESOLUTION
     counts = np.random.default_rng(SEED).integers(0, 80, size=(STAMPS, DOMAIN_ROWS, DOMAIN_COLUMNS)).astype(np.int16)
+    temperature = np.random.default_rng(TEMPERATURE_SEED).integers(
+        *TEMPERATURE_COUNTS, size=(STAMPS, DOMAIN_ROWS, DOMAIN_COLUMNS)).astype(np.int16)
 
     with tempfile.TemporaryDirectory() as scratch:
         helpers = _conftest(arguments.stochastics, arguments.commit, Path(scratch))
-        objects = helpers.build_synthetic_store(YEAR, FIRST_STAMP, counts, latitudes, longitudes)
+        objects = helpers.build_synthetic_store(YEAR, FIRST_STAMP, counts, latitudes, longitudes,
+                                                temperature_counts=temperature)
         cache = ChunkCache(HERE / "aorc-cache")
         cache.write_snapshot({YEAR: helpers.put_synthetic_store(cache, YEAR, objects)})
 
@@ -158,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
                                    data_valid=combine_observed(catalog_grid, footprints,
                                                                [storm.observed for storm in storms]))
         print(f"{name}: content fingerprint {header.content_fingerprint}")
+    _normal_grid(catalog_grid)
     for lock in (HERE / "aorc-cache").rglob("*.lock"):
         lock.unlink()  # the cache's lock files are recreated on use
 
