@@ -5,7 +5,7 @@
 #   rmcnumerics  a python/rmc-numerics checkout whose src/rmc_numerics/_bin/Numerics.dll is staged
 #   stochastics  the Stochastics source of one recorded commit, staged by scripts/stage_stochastics.py
 #
-#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit dacd4ba
+#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 6c5691d
 #   docker build --build-context rmcnumerics=<numerics>/python/rmc-numerics \
 #                --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 #   docker run --rm stochastics-plugin --self-check                      # the smoke test
@@ -29,7 +29,7 @@ COPY --from=stochastics . /tmp/stochastics-src
 # The pip cache is a BuildKit cache mount: it speeds rebuilds and never enters an image layer.
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install -c /tmp/constraints.txt /tmp/rmc-numerics \
- && pip install -c /tmp/constraints.txt "/tmp/stochastics-src[archive,catalogs,geo]"
+ && pip install -c /tmp/constraints.txt "/tmp/stochastics-src[archive,catalogs,geo,netcdf]"
 COPY pyproject.toml README.md LICENSE /tmp/plugin/
 COPY src /tmp/plugin/src
 RUN --mount=type=cache,target=/root/.cache/pip \

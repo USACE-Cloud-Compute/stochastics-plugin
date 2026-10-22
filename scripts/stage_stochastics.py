@@ -8,7 +8,7 @@ exported (``PACKAGE_PATHS``: the project file, its readme and licence, and ``src
 documentation and goldens stay out of the image. The Docker build reads the directory as the
 named build context ``stochastics``:
 
-    python scripts/stage_stochastics.py --repository C:/GIT/HydroForcing --commit dacd4ba
+    python scripts/stage_stochastics.py --repository C:/GIT/HydroForcing --commit 6c5691d
     docker build --build-context rmcnumerics=C:/GIT/numerics/python/rmc-numerics \
                  --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 
@@ -25,8 +25,8 @@ import sys
 import tarfile
 from pathlib import Path
 
-DEFAULT_COMMIT = "dacd4ba"
-"""The Stochastics commit the plugin is built and tested against (local main, 2026-10-22)."""
+DEFAULT_COMMIT = "6c5691d"
+"""The Stochastics commit the plugin is built and tested against (main with the December export writers, 2026-10-22)."""
 
 PACKAGE_PATHS: tuple[str, ...] = ("pyproject.toml", "README.md", "LICENSE", "src")
 """The paths of the commit that building the hydrostochastics distribution reads."""

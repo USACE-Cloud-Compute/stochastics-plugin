@@ -37,10 +37,10 @@ Rules:
 Commands:
 
 ```
-python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit dacd4ba
+python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 6c5691d
 py -3.12 -m venv .venv
 .venv/Scripts/python -m pip install -e <numerics>/python/rmc-numerics
-.venv/Scripts/python -m pip install "./build/stochastics-src[archive,catalogs,geo]"
+.venv/Scripts/python -m pip install "./build/stochastics-src[archive,catalogs,geo,netcdf]"
 .venv/Scripts/python -m pip install -e ".[test]"
 .venv/Scripts/python -m ruff check src tests scripts
 .venv/Scripts/python -m pytest -q
