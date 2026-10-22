@@ -66,5 +66,9 @@
     }
   ],
   "retry_attempts": 1,
-  "job_timeout": 1800
+  "job_timeout": 1800,
+  "tags": {
+    "plugin": "stochastics-plugin",
+    "action": "build-domain"
+  }
 }

@@ -67,5 +67,9 @@
   "job_timeout": 1800,
   "depends-on": [
     "build-domain.json"
-  ]
+  ],
+  "tags": {
+    "plugin": "stochastics-plugin",
+    "action": "build-catalog"
+  }
 }

@@ -68,5 +68,9 @@
   "job_timeout": 1800,
   "depends-on": [
     "sample-events.json"
-  ]
+  ],
+  "tags": {
+    "plugin": "stochastics-plugin",
+    "action": "export-event"
+  }
 }

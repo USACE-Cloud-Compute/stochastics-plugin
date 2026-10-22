@@ -98,5 +98,9 @@
   "job_timeout": 1800,
   "depends-on": [
     "prepare.json"
-  ]
+  ],
+  "tags": {
+    "plugin": "stochastics-plugin",
+    "action": "sample-events"
+  }
 }
