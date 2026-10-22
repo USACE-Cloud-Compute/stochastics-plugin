@@ -1,0 +1,9 @@
+.git
+.venv
+build
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+local-loop/minio-data
+local-loop/.env

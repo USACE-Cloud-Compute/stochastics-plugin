@@ -53,7 +53,7 @@ stochastics_plugin = ["schemas/*.schema.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-ra"
 markers = [
     "engine: runs Stochastics on the committed fixture (needs the .NET 10 runtime and Numerics)",
 ]

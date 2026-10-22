@@ -1,0 +1,28 @@
+{
+  "name": "stochastics-plugin local loop",
+  "provider": {
+    "type": "docker",
+    "concurrency": 1,
+    "queue": "docker-local"
+  },
+  "plugins": [
+    "../plugin/stochastics-plugin.local.json"
+  ],
+  "event": {
+    "compute-manifests": [
+      "prepare.json",
+      "sample-events.json",
+      "export-event.json",
+      "resample-catalog.json"
+    ]
+  },
+  "secrets-manager": {
+    "type": "env",
+    "secrets": {
+      "CC_AWS_ACCESS_KEY_ID": "CC_AWS_ACCESS_KEY_ID",
+      "CC_AWS_SECRET_ACCESS_KEY": "CC_AWS_SECRET_ACCESS_KEY",
+      "FFRD_AWS_ACCESS_KEY_ID": "FFRD_AWS_ACCESS_KEY_ID",
+      "FFRD_AWS_SECRET_ACCESS_KEY": "FFRD_AWS_SECRET_ACCESS_KEY"
+    }
+  }
+}

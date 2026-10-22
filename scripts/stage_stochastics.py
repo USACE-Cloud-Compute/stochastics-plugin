@@ -3,7 +3,9 @@
 Until hydrostochastics 0.3.0 is released, the plugin installs the package from one recorded commit of the
 Stochastics repository instead of an index. This script exports exactly that commit with ``git archive`` (no
 working-tree changes, no ignored files) into ``build/stochastics-src`` beside this repository and writes the full
-commit identifier to ``build/stochastics-src/STOCHASTICS_COMMIT``. The Docker build reads the directory as the
+commit identifier to ``build/stochastics-src/STOCHASTICS_COMMIT``. Only the files the package build reads are
+exported (``PACKAGE_PATHS``: the project file, its readme and licence, and ``src``); the Stochastics test suite,
+documentation and goldens stay out of the image. The Docker build reads the directory as the
 named build context ``stochastics``:
 
     python scripts/stage_stochastics.py --repository C:/GIT/HydroForcing --commit dacd4ba
@@ -25,6 +27,9 @@ from pathlib import Path
 
 DEFAULT_COMMIT = "dacd4ba"
 """The Stochastics commit the plugin is built and tested against (local main, 2026-10-22)."""
+
+PACKAGE_PATHS: tuple[str, ...] = ("pyproject.toml", "README.md", "LICENSE", "src")
+"""The paths of the commit that building the hydrostochastics distribution reads."""
 
 COMMIT_FILE = "STOCHASTICS_COMMIT"
 """The file in the staging directory that records the full commit identifier."""
@@ -53,7 +58,7 @@ def stage(repository: Path, commit: str, target: Path) -> str:
         The full commit identifier written to ``target / COMMIT_FILE``.
     """
     full = resolve_commit(repository, commit)
-    archive = _git(repository, "archive", "--format=tar", full)
+    archive = _git(repository, "archive", "--format=tar", full, "--", *PACKAGE_PATHS)
     if target.exists():
         shutil.rmtree(target)
     target.mkdir(parents=True)

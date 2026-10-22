@@ -1,0 +1,35 @@
+# The object store of the local cccli loop (docs/local-loop.md) and its seeding.
+#
+#   docker compose -f local-loop/docker-compose.yaml up -d s3            # moto's S3 API on localhost:9000
+#   docker compose -f local-loop/docker-compose.yaml --profile minio up -d minio   # or MinIO, where it can be pulled
+#   docker compose -f local-loop/docker-compose.yaml run --rm seed        # buckets + the six-storm fixture
+#   docker compose -f local-loop/docker-compose.yaml down -v              # cleanup
+#
+# MinIO is the reference store, but its images could not be pulled from Docker Hub here (2026-10-22: "pull access
+# denied for minio/minio"); moto's S3 server is the default and speaks the same API. Both listen on host port 9000,
+# so the plugin manifest and local.env are the same for either.
+services:
+  s3:
+    image: motoserver/moto:5.0.28
+    ports:
+      - "9000:5000"
+  minio:
+    profiles: ["minio"]
+    image: ${MINIO_IMAGE:-minio/minio:RELEASE.2025-04-22T22-12-26Z}
+    command: ["server", "/data", "--console-address", ":9001"]
+    env_file: local.env
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - ./minio-data:/data
+  seed:
+    profiles: ["seed"]
+    image: stochastics-plugin:local
+    entrypoint: ["python", "/local-loop/seed_store.py"]
+    env_file: local.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./:/local-loop:ro
+      - ../tests/fixtures/six-storm:/fixture:ro

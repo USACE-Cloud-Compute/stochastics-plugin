@@ -1,0 +1,98 @@
+# stochastics-plugin: the cloud-compute plugin image (Linux, CPython 3.12, the .NET 10 runtime for RMC.Numerics).
+#
+# Three build contexts:
+#   .            this repository
+#   rmcnumerics  a python/rmc-numerics checkout whose src/rmc_numerics/_bin/Numerics.dll is staged
+#   stochastics  the Stochastics source of one recorded commit, staged by scripts/stage_stochastics.py
+#
+#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit dacd4ba
+#   docker build --build-context rmcnumerics=<numerics>/python/rmc-numerics \
+#                --build-context stochastics=build/stochastics-src -t stochastics-plugin .
+#   docker run --rm stochastics-plugin --self-check                      # the smoke test
+#   docker build ... --target test -t stochastics-plugin-test . && docker run --rm stochastics-plugin-test
+#
+# Base images are pinned by tag; upgrade them together with constraints/linux-py312.txt (STD-PLG-033).
+
+ARG PYTHON_IMAGE=python:3.12-slim
+
+# --- builder: one virtual environment with every dependency ---------------------------------------------------
+FROM ${PYTHON_IMAGE} AS builder
+# git fetches cc-py-sdk at its pinned commit; it stays in this stage only.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/*
+RUN python -m venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH PIP_DISABLE_PIP_VERSION_CHECK=1
+COPY constraints/linux-py312.txt /tmp/constraints.txt
+COPY --from=rmcnumerics . /tmp/rmc-numerics
+COPY --from=stochastics . /tmp/stochastics-src
+# The pip cache is a BuildKit cache mount: it speeds rebuilds and never enters an image layer.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install -c /tmp/constraints.txt /tmp/rmc-numerics \
+ && pip install -c /tmp/constraints.txt "/tmp/stochastics-src[archive,catalogs,geo]"
+COPY pyproject.toml README.md LICENSE /tmp/plugin/
+COPY src /tmp/plugin/src
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install -c /tmp/constraints.txt /tmp/plugin \
+ && mkdir -p /opt/stochastics-plugin \
+ && cp /tmp/stochastics-src/STOCHASTICS_COMMIT /opt/stochastics-plugin/STOCHASTICS_COMMIT
+
+# --- base: the runtime contents -------------------------------------------------------------------------------
+FROM ${PYTHON_IMAGE} AS base
+# The .NET runtime the Stochastics image uses (10.0.11, the runtime only); the install script verifies the
+# download's hash. libicu (the version the base image's Debian release carries) is its globalization library;
+# curl is removed after the install.
+ARG DOTNET_RUNTIME_VERSION=10.0.11
+ENV DOTNET_ROOT=/usr/share/dotnet \
+    DOTNET_NOLOGO=1 \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates \
+      "$(apt-cache search --names-only '^libicu[0-9]+$' | cut -d ' ' -f 1 | head -n 1)" \
+ && curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
+ && bash /tmp/dotnet-install.sh --runtime dotnet --version "$DOTNET_RUNTIME_VERSION" --install-dir "$DOTNET_ROOT" \
+ && ln -s "$DOTNET_ROOT/dotnet" /usr/local/bin/dotnet \
+ && rm /tmp/dotnet-install.sh \
+ && apt-get purge -y curl && apt-get autoremove -y \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /opt/venv /opt/venv
+COPY --from=builder /opt/stochastics-plugin /opt/stochastics-plugin
+COPY payloads /opt/stochastics-plugin/payloads
+
+# The plugin needs no root: it writes only below /tmp (work directories, the numba cache) (STD-PLG-032).
+RUN useradd --create-home --uid 1000 --shell /usr/sbin/nologin stochastics
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    NUMBA_CACHE_DIR=/tmp/numba-cache \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1
+WORKDIR /home/stochastics
+
+# --- test: the plugin test suite in the image ----------------------------------------------------------------
+FROM base AS test
+COPY --from=builder /tmp/constraints.txt /tmp/constraints.txt
+RUN --mount=type=cache,target=/root/.cache/pip pip install -c /tmp/constraints.txt pytest==9.1.1
+COPY --chown=stochastics:stochastics pyproject.toml /home/stochastics/plugin/pyproject.toml
+COPY --chown=stochastics:stochastics tests /home/stochastics/plugin/tests
+COPY --chown=stochastics:stochastics payloads /home/stochastics/plugin/payloads
+COPY --chown=stochastics:stochastics manifests /home/stochastics/plugin/manifests
+USER stochastics
+WORKDIR /home/stochastics/plugin
+ENV PY_COLORS=0
+CMD ["python", "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"]
+
+# --- runtime: the registered image (the default target) ------------------------------------------------------
+FROM base AS runtime
+ARG REVISION=unknown
+ARG CREATED=unknown
+LABEL org.opencontainers.image.title="stochastics-plugin" \
+      org.opencontainers.image.description="The cloud-compute plugin around the Stochastics package" \
+      org.opencontainers.image.source="https://github.com/USACE-Cloud-Compute/hydroforcing-plugin" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${CREATED}" \
+      org.opencontainers.image.licenses="0BSD"
+USER stochastics
+ENTRYPOINT ["stochastics-plugin"]
+CMD ["run"]
