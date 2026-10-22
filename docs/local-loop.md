@@ -121,24 +121,24 @@ docker compose -f local-loop/docker-compose.yaml -p stochastics-local-loop run -
 
 ## Receipt (2026-10-22)
 
-Image `stochastics-plugin:local` built from commit `c67c228` of this branch (the plugin source is unchanged since) with Stochastics `dacd4ba` and
+Image `stochastics-plugin:local` built from commit `2829b63` of this branch with Stochastics `dacd4ba` and
 rmc-numerics 2.3.0.dev1 (`Numerics.dll` SHA-256 `0820a509…05f2c1`); cccli built from cloudcompute-cli `b7cca2a`
 (cloudcompute `523cd82`, cc-go-sdk `16e5039`); store `motoserver/moto:5.0.28`; Docker Desktop 29.3.1 on Windows 11.
 
-First run, compute `96670e45-f0bd-479d-af2e-f1a0a4c7bcd0`, one event (`CC_EVENT_NUMBER=1`), four jobs, cccli
-exit 0, every plugin container exit 0:
+First run, compute `060387ca-49ec-410a-b6b8-87a0b9988b1d`, one event (`CC_EVENT_NUMBER=1`), four jobs in dependency
+order, cccli exit 0, every plugin container exit 0:
 
-| Job | Action | Status | Run key | Time |
-|---|---|---|---|---|
-| `f60eb6aa` | `prepare` | computed, 2 objects | `7ea47a9e4b93…` | 24.5 s |
-| `3797c8e5` | `sample-events` | computed, 12 objects | `457584d912c0…` | 27.0 s |
-| `cc41b91e` | `resample-catalog` | computed, 4 objects | `f4b14bdf8fc3…` | 6.0 s |
-| `b2191c85` | `export-event` | computed, 5 objects | `a557a0f61f14…` | 6.8 s |
+| Action | Status | Run key | Time |
+|---|---|---|---|
+| `prepare` | computed, 2 objects | `7ea47a9e4b93…` | 26.4 s |
+| `resample-catalog` | computed, 4 objects | `f4b14bdf8fc3…` | 8.5 s |
+| `sample-events` | computed, 12 objects | `457584d912c0…` | 28.7 s |
+| `export-event` | computed, 5 objects | `031431b6ccd6…` | 11.1 s |
 
 The plugin sized itself at 1 worker from the container's cgroup (v1, 4096 MiB over 3072 MiB per worker). The
-recipe index `.files.json` is `bc0d81bd7b47…`, the prepared cache `f4bcda9f1568…`, and all 18 data files of the
-`prepare`, `sample-events` and `resample-catalog` outputs are byte-identical to the same payloads run on Windows
-with `stochastics-plugin run-local` (the run keys are equal too).
+prepared cache is `f4bcda9f1568…` and the recipe index `.files.json` `28cdc3c518de…`. All 23 output files (data and
+indexes) are byte-identical to the same payloads run on Windows with `stochastics-plugin run-local`, and the run keys
+are equal on both platforms.
 
-Second run, compute with new payload identifiers and the same manifests: all four jobs logged "outputs of run …
-are complete" and skipped; cccli exit 0.
+Second run, compute `26281f3d-6571-4c4e-9788-5aabb6a9a337`, new payload identifiers and the same manifests: all
+four jobs logged "outputs of run … are complete" and skipped; cccli exit 0.
