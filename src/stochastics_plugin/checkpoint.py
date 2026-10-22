@@ -49,9 +49,9 @@ __all__ = [
     "sha256_file",
 ]
 
-CHECKPOINT_CONTRACT = "stochastics-plugin.checkpoint"
+CHECKPOINT_CONTRACT = "stochastics.plugin.checkpoint"
 CHECKPOINT_VERSION = "1.0"
-DIRECTORY_INDEX_CONTRACT = "stochastics-plugin.directory-index"
+DIRECTORY_INDEX_CONTRACT = "stochastics.plugin.directory-index"
 DIRECTORY_INDEX_VERSION = "1.0"
 DIRECTORY_INDEX = ".files.json"
 """The index object of a directory output, below its key."""
