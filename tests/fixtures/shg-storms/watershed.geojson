@@ -1,0 +1,39 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "shg-storms watershed",
+        "coordinate_reference_system": "EPSG:5070"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -876000.0,
+              1600000.0
+            ],
+            [
+              -868000.0,
+              1600000.0
+            ],
+            [
+              -868000.0,
+              1608000.0
+            ],
+            [
+              -876000.0,
+              1608000.0
+            ],
+            [
+              -876000.0,
+              1600000.0
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

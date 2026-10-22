@@ -166,47 +166,6 @@ def test_engine_refusal_is_a_configuration_error(tmp_path: Path) -> None:
         _run(write_payload(document, tmp_path), store_root, tmp_path / "work")
 
 
-def test_hec_formats_are_stubs_until_the_engine_modules_exist(tmp_path: Path) -> None:
-    from stochastics_plugin.actions.export_event import engine_exporter
-
-    for export_format, issue in (("storms-csv", "HYDRO-2362"), ("hms-grid", "HYDRO-2362"),
-                                 ("hms-met", "HYDRO-2363"), ("dss-precipitation", "HYDRO-2361"),
-                                 ("netcdf", "HYDRO-2364")):
-        with pytest.raises(UnsupportedRequestError, match=issue) as caught:
-            engine_exporter(export_format)
-        assert caught.value.exit_code == 2
-    store_root = tmp_path / "stores"
-    seed_store(store_root)
-    document = payload_document("export-event")
-    document["actions"][0]["attributes"]["export_formats"] = '["event-manifest", "storms-csv"]'
-    with pytest.raises(UnsupportedRequestError, match="HYDRO-2362"):
-        _run(write_payload(document, tmp_path), store_root, tmp_path / "work")
-
-
-def test_present_engine_exporter_is_called(tmp_path: Path, monkeypatch, chain) -> None:
-    import sys
-    import types
-
-    calls: list[dict[str, Any]] = []
-
-    def export_event(*, recipe, event_index, catalog, output_directory, options):
-        calls.append({"event_index": event_index, "options": options})
-        (output_directory / "storms.csv").write_text("event_number,storm_path,x,y,storm_type,storm_date,basin_path\n")
-
-    module = types.ModuleType("stochastics.exports.storms_csv")
-    module.export_event = export_event
-    monkeypatch.setitem(sys.modules, "stochastics.exports", types.ModuleType("stochastics.exports"))
-    monkeypatch.setitem(sys.modules, "stochastics.exports.storms_csv", module)
-    document = payload_document("export-event")
-    attributes = document["actions"][0]["attributes"]
-    attributes["export_formats"] = '["storms-csv"]'
-    attributes["export_options"] = '{"storms-csv": {"basin_path": "Trinity.basin"}}'
-    document["outputs"][0]["paths"]["default"] = "{ATTR::scenario}/{ATTR::output_root}/events/event-3-hms"
-    _run(write_payload(document, tmp_path), chain["store_root"], tmp_path / "work")
-    assert calls == [{"event_index": 3, "options": {"basin_path": "Trinity.basin"}}]
-    assert (chain["out"] / "events" / "event-3-hms" / "storms-csv" / "storms.csv").is_file()
-
-
 @pytest.mark.parametrize(("name", "attributes", "issue"), [
     ("build-domain", {"domain_method": "slam"}, "HYDRO-2368"),
     ("sample-events", {"recipe_design_family": "rainfall-frequency"}, "HYDRO-4004"),

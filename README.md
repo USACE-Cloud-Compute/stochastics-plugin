@@ -17,15 +17,16 @@ Status: scaffold for the December 2026 cloud test. Stubs: [docs/stubs.md](docs/s
 ## Runtime
 
 - Python 3.12 on `python:3.12-slim` (Linux), with the **.NET 10 runtime** (RMC.Numerics through `rmc-numerics`).
-- `hydrostochastics` 0.2.0 from Stochastics commit `dacd4ba` (staged by `scripts/stage_stochastics.py`, recorded
-  in the image as `/opt/stochastics-plugin/STOCHASTICS_COMMIT`) until 0.3.0 is released; `rmc-numerics`
+- `hydrostochastics` 0.2.0 from Stochastics commit `6c5691d` (staged by `scripts/stage_stochastics.py`, recorded
+  in the image as `/opt/stochastics-plugin/STOCHASTICS_COMMIT`) until 0.3.0 is released, with the `archive`,
+  `catalogs`, `geo` and `netcdf` extras (`hecdss` for DSS, `netCDF4` for the RainyDay archive); `rmc-numerics`
   2.3.0.dev1 (the interim Numerics build); `cc-py-sdk` at commit `05aa719`; transitive pins in
   `constraints/linux-py312.txt`.
 - Image: `ghcr.io/usace-cloud-compute/stochastics-plugin:<version>` (local: `stochastics-plugin:local`); it runs as
   the non-root user `stochastics` and writes only below `/tmp`. Plugin manifests: `manifests/plugin/`; compute
   manifests: `manifests/compute/`.
-- Network egress: the payload's S3 stores; `build-domain` and `build-catalog` also read the AORC archive at
-  `archive_base_url` (the public NOAA bucket by default).
+- Network egress: the payload's S3 stores; `build-domain`, `build-catalog` and `export-event` (with
+  `aorc_chunk_source: archive`) also read the AORC archive at `archive_base_url` (the public NOAA bucket by default).
 - Scaling: one CC event per job; the actions are single-process except the archive commands of `build-domain` and
   `build-catalog`, whose worker count comes from the cgroup limits (`worker_count`, `CC_NUM_WORKERS` override).
   The compute environment of the manifests (2 vCPU, 8 GiB) is a placeholder until measured (STD-PLG-030).
@@ -41,7 +42,7 @@ before any action runs. Set each action's `type` to its name (see the SDK note b
 | `build-catalog` | `stochastics archive fetch`, `stats`, `rank`, `catalog`; or `read_stormhub_catalog` and `write_catalog_blob` | `domain` (aorc-archive) or `stormhub_events` (zip) | `catalog/default` (blob), `catalog/reports` |
 | `prepare` | `rasterize`, `valid_placements`, `ResponseKernels`, the design's `prepare`, `save_prepared` | `catalog`, `watershed`, `transposition_domain` | `prepared/default` (cache), `prepared/summary` |
 | `sample-events` | `generate_sst_fixed_quota`, `write_recipe`, `to_event_manifest` | `catalog`, `watershed`, `transposition_domain`, optional `prepared` and `seeds` | `recipe` (directory), optional `event_manifest` |
-| `export-event` | `read_recipe`, `to_event_manifest`, `write_event_manifest`, the December export modules | `recipe`, `catalog` | `event_products` (directory) |
+| `export-event` | `read_recipe`, `to_event_manifest`, `write_event_manifest`; `stochastics.exports` (`storms_csv`, `hms_grid`, `hms_met`, `dss`, `rainyday`) and `StormExtractor` | `recipe`, `catalog`; per format `meteorologic_model`, `control_specification`, `domain`, `aorc_cache`, `sub_basin_hyetographs` | `event_products` (directory) |
 | `resample-catalog` | `StormCatalogSource`, `draw_knowledge`, `realization_table`, `chain_table` | `catalog`, optional `seeds` | `catalog_realizations` (directory) |
 
 Every attribute (name, type, default, whether required) is in the schemas under `src/stochastics_plugin/schemas/`.

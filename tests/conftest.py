@@ -34,6 +34,41 @@ def seed_store(store_root: Path) -> Path:
     return store
 
 
+SHG_FIXTURE = ROOT / "tests" / "fixtures" / "shg-storms"
+SHG_STUDY_ROOT = "model-library/shg-storms-fixture"
+"""The store key root of the HEC export payloads (``payloads/hec-exports.payload.json``)."""
+
+SHG_DATA = f"{SHG_STUDY_ROOT}/baseline/data"
+SHG_OUTPUT = f"{SHG_STUDY_ROOT}/baseline/simulations"
+
+
+def _seed_directory(source: Path, target: Path) -> None:
+    """Copy a fixture directory into a store with the directory index a plugin output carries."""
+    from stochastics_plugin.checkpoint import DIRECTORY_INDEX, canonical_json, directory_index
+
+    shutil.copytree(source, target)
+    (target / DIRECTORY_INDEX).write_bytes(canonical_json(directory_index(target)))
+
+
+def seed_shg_store(store_root: Path) -> Path:
+    """Copy the shg-storms fixture into ``<store_root>/FFRD`` at the keys the HEC payload reads; return the store."""
+    store = store_root / "FFRD"
+    data = store / SHG_DATA
+    for directory in ("catalog", "geometry", "domain", "hms"):
+        (data / directory).mkdir(parents=True, exist_ok=True)
+    for name in ("shg-storms.pyhcatlg", "shg-storms-mm.pyhcatlg"):
+        shutil.copyfile(SHG_FIXTURE / name, data / "catalog" / name)
+    for name in ("watershed.geojson", "transposition-domain.geojson"):
+        shutil.copyfile(SHG_FIXTURE / name, data / "geometry" / name)
+    for name in ("SST.met", "SST.control"):
+        shutil.copyfile(SHG_FIXTURE / "hms" / name, data / "hms" / name)
+    for name in ("shg.geometry", "shg.shg4k"):
+        _seed_directory(SHG_FIXTURE / name, data / "domain" / name)
+    _seed_directory(SHG_FIXTURE / "aorc-cache", data / "aorc-cache")
+    (store / SHG_OUTPUT).mkdir(parents=True, exist_ok=True)
+    return store
+
+
 def payload_document(name: str) -> dict[str, Any]:
     """Return a sample payload as a dictionary (to edit before writing it to a file)."""
     return json.loads((PAYLOADS / f"{name}.payload.json").read_text(encoding="utf-8"))

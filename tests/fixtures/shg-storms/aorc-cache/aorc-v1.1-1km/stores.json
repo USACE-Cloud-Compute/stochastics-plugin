@@ -1,0 +1,11 @@
+{
+  "contract": "pyhydrologics.forcing.chunk-cache",
+  "version": "1.0",
+  "stores": {
+    "1980": {
+      "zmetadata_sha256": "0e0f4eed41798141d53bb42c7f68fd20784dd32ae13ba1860601b244cc10257a",
+      "etag": "",
+      "last_modified": ""
+    }
+  }
+}

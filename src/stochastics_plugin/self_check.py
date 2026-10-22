@@ -26,11 +26,19 @@ from stochastics_plugin.versions import engine_identity, numerics_runtime_identi
 __all__ = ["ENGINE_MODULES", "PAYLOAD_LOCATIONS", "run_self_check"]
 
 ENGINE_MODULES: tuple[str, ...] = (
+    "stochastics.archive.cache",
     "stochastics.archive.manifest",
+    "stochastics.archive.mirror.extract",
+    "stochastics.archive.scan_geometry",
     "stochastics.catalog.blob",
     "stochastics.catalog.bootstrap",
     "stochastics.catalog.readers",
     "stochastics.cli.archive",
+    "stochastics.exports.dss",
+    "stochastics.exports.hms_grid",
+    "stochastics.exports.hms_met",
+    "stochastics.exports.rainyday",
+    "stochastics.exports.storms_csv",
     "stochastics.geometry.spatial",
     "stochastics.knowledge.outer_loop",
     "stochastics.random",
@@ -41,8 +49,11 @@ ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.transposition.enumeration",
     "stochastics.transposition.kernels",
     "stochastics.transposition.prepared",
+    # The format libraries the export writers load on first use: HEC-DSS (its bundled libhecdss) and netCDF-C.
+    "hecdss",
+    "netCDF4",
 )
-"""Every engine module an action imports."""
+"""Every engine module an action imports, and the libraries the export writers load lazily."""
 
 PAYLOAD_LOCATIONS: tuple[Path, ...] = (
     Path("/opt/stochastics-plugin/payloads"),
