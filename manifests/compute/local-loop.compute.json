@@ -13,7 +13,9 @@
       "prepare.json",
       "sample-events.json",
       "export-event.json",
-      "resample-catalog.json"
+      "resample-catalog.json",
+      "sample-events-shg.json",
+      "export-event-hec.json"
     ]
   },
   "secrets-manager": {

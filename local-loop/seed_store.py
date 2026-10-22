@@ -1,4 +1,4 @@
-"""Create the local loop's buckets and upload the six-storm fixture at the keys the compute manifests read.
+"""Create the local loop's buckets and upload the six-storm and shg-storms fixtures at the keys the manifests read.
 
 Runs inside the plugin image (it carries boto3) from ``docker compose ... run --rm seed``. Development tooling
 only: the plugin itself reaches stores through the cloud-compute SDK.
@@ -12,12 +12,27 @@ from pathlib import Path
 import boto3
 
 FIXTURE = Path("/fixture")
+SHG_FIXTURE = Path("/fixture-shg")
 DATA = "model-library/six-storm-fixture/baseline/data"
+SHG_DATA = "model-library/shg-storms-fixture/baseline/data"
 OBJECTS = {
     f"{DATA}/catalog/synthetic-six-storm.pyhcatlg": "synthetic-six-storm.pyhcatlg",
     f"{DATA}/geometry/watershed.geojson": "watershed.geojson",
     f"{DATA}/geometry/transposition-domain.geojson": "transposition-domain.geojson",
 }
+SHG_OBJECTS = {
+    f"{SHG_DATA}/catalog/shg-storms.pyhcatlg": "shg-storms.pyhcatlg",
+    f"{SHG_DATA}/geometry/watershed.geojson": "watershed.geojson",
+    f"{SHG_DATA}/geometry/transposition-domain.geojson": "transposition-domain.geojson",
+    f"{SHG_DATA}/hms/SST.met": "hms/SST.met",
+    f"{SHG_DATA}/hms/SST.control": "hms/SST.control",
+}
+SHG_DIRECTORIES = {
+    f"{SHG_DATA}/domain/shg.geometry": "shg.geometry",
+    f"{SHG_DATA}/domain/shg.shg4k": "shg.shg4k",
+    f"{SHG_DATA}/aorc-cache": "aorc-cache",
+}
+"""Directory inputs: uploaded with the index (``.files.json``) a plugin output carries."""
 
 
 def client(profile: str):
@@ -42,9 +57,18 @@ def main() -> None:
     s3 = client("FFRD")
     bucket = os.environ["FFRD_AWS_S3_BUCKET"]
     ensure_bucket(s3, bucket)
-    for key, name in OBJECTS.items():
-        s3.upload_file(str(FIXTURE / name), bucket, key)
-        print(f"uploaded s3://{bucket}/{key}")
+    for root, objects in ((FIXTURE, OBJECTS), (SHG_FIXTURE, SHG_OBJECTS)):
+        for key, name in objects.items():
+            s3.upload_file(str(root / name), bucket, key)
+            print(f"uploaded s3://{bucket}/{key}")
+    from stochastics_plugin.checkpoint import DIRECTORY_INDEX, canonical_json, directory_index
+
+    for prefix, name in SHG_DIRECTORIES.items():
+        index = directory_index(SHG_FIXTURE / name)
+        for entry in index["files"]:
+            s3.upload_file(str(SHG_FIXTURE / name / entry["path"]), bucket, f"{prefix}/{entry['path']}")
+        s3.put_object(Bucket=bucket, Key=f"{prefix}/{DIRECTORY_INDEX}", Body=canonical_json(index))
+        print(f"uploaded s3://{bucket}/{prefix}/ ({len(index['files'])} files and {DIRECTORY_INDEX})")
 
 
 if __name__ == "__main__":
