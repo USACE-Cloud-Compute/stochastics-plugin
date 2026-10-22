@@ -54,7 +54,7 @@ def seed_shg_store(store_root: Path) -> Path:
     """Copy the shg-storms fixture into ``<store_root>/FFRD`` at the keys the HEC payload reads; return the store."""
     store = store_root / "FFRD"
     data = store / SHG_DATA
-    for directory in ("catalog", "geometry", "domain", "hms"):
+    for directory in ("catalog", "geometry", "domain", "hms", "normal"):
         (data / directory).mkdir(parents=True, exist_ok=True)
     for name in ("shg-storms.pyhcatlg", "shg-storms-mm.pyhcatlg"):
         shutil.copyfile(SHG_FIXTURE / name, data / "catalog" / name)
@@ -62,6 +62,7 @@ def seed_shg_store(store_root: Path) -> Path:
         shutil.copyfile(SHG_FIXTURE / name, data / "geometry" / name)
     for name in ("SST.met", "SST.control"):
         shutil.copyfile(SHG_FIXTURE / "hms" / name, data / "hms" / name)
+    shutil.copyfile(SHG_FIXTURE / "normal-grid.tif", data / "normal" / "normal-grid.tif")
     for name in ("shg.geometry", "shg.shg4k"):
         _seed_directory(SHG_FIXTURE / name, data / "domain" / name)
     _seed_directory(SHG_FIXTURE / "aorc-cache", data / "aorc-cache")

@@ -66,7 +66,7 @@
       {
         "name": "aorc_cache",
         "paths": {
-          "default": "{ATTR::scenario}/data/aorc-cache"
+          "default": "{ATTR::scenario}/{ATTR::output_root}/catalog/aorc-cache"
         },
         "data_paths": {},
         "store_name": "FFRD"
@@ -87,7 +87,7 @@
     {
       "name": "export-event",
       "type": "export-event",
-      "description": "Write storms.csv, the .grid, the .met and .control, the DSS grids and the RainyDay days of this CC event.",
+      "description": "Write storms.csv, the .grid, the .met and .control (at the storm's own date), the DSS precipitation and temperature grids and the RainyDay days of this CC event from the chunk cache build-catalog published.",
       "attributes": {
         "export_formats": "[\"storms-csv\", \"hms-grid\", \"hms-met\", \"dss-precipitation\", \"netcdf\"]",
         "event_index": "{ENV::CC_EVENT_NUMBER}",
@@ -96,7 +96,7 @@
         "grid_manager_name": "shg-storms",
         "grid_modified_time": "2026-10-22T09:00:00",
         "dss_area_name": "shg storms",
-        "aorc_chunk_source": "cache-input"
+        "dss_include_temperature": "true"
       },
       "stores": [],
       "inputs": [],

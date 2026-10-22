@@ -25,8 +25,9 @@ Status: scaffold for the December 2026 cloud test. Stubs: [docs/stubs.md](docs/s
 - Image: `ghcr.io/usace-cloud-compute/stochastics-plugin:<version>` (local: `stochastics-plugin:local`); it runs as
   the non-root user `stochastics` and writes only below `/tmp`. Plugin manifests: `manifests/plugin/`; compute
   manifests: `manifests/compute/`.
-- Network egress: the payload's S3 stores; `build-domain`, `build-catalog` and `export-event` (with
-  `aorc_chunk_source: archive`) also read the AORC archive at `archive_base_url` (the public NOAA bucket by default).
+- Network egress: the payload's S3 stores; `build-domain` and `build-catalog` also read the AORC archive at
+  `archive_base_url` (the public NOAA bucket by default). `export-event` reads the chunk cache `build-catalog`
+  published, and the archive only with the fallback `aorc_chunk_source: archive`.
 - Scaling: one CC event per job; the actions are single-process except the archive commands of `build-domain` and
   `build-catalog`, whose worker count comes from the cgroup limits (`worker_count`, `CC_NUM_WORKERS` override).
   The compute environment of the manifests (2 vCPU, 8 GiB) is a placeholder until measured (STD-PLG-030).
@@ -39,11 +40,16 @@ before any action runs. Set each action's `type` to its name (see the SDK note b
 | Action | Engine calls | Inputs | Outputs |
 |---|---|---|---|
 | `build-domain` | `stochastics archive geometry`, `sampling-map` | `transposition_domain`, `watershed` (GeoJSON) | `domain/geometry`, `domain/sampling_map` (directories) |
-| `build-catalog` | `stochastics archive fetch`, `stats`, `rank`, `catalog`; or `read_stormhub_catalog` and `write_catalog_blob` | `domain` (aorc-archive) or `stormhub_events` (zip) | `catalog/default` (blob), `catalog/reports` |
-| `prepare` | `rasterize`, `valid_placements`, `ResponseKernels`, the design's `prepare`, `save_prepared` | `catalog`, `watershed`, `transposition_domain` | `prepared/default` (cache), `prepared/summary` |
+| `build-catalog` | `stochastics archive fetch`, `stats`, `rank`, `catalog` (with `--forced-dates`); `TemperatureExtractor.required_chunks` and `StoreFetcher` for temperature chunks; or `read_stormhub_catalog` and `write_catalog_blob` | `domain` (aorc-archive) or `stormhub_events` (zip) | `catalog/default` (blob), `catalog/reports`, `catalog/forced_storms` (the forced-storms record), `catalog/aorc_cache` (the chunk cache, published once) |
+| `prepare` | optional `read_normal_grid` and `normalize_catalog` (isopercentile); `rasterize`, `valid_placements`, `ResponseKernels`, the design's `prepare`, `save_prepared`; `write_catalog_blob` | `catalog`, `watershed`, `transposition_domain`, optional `normal_grid` | `prepared/default` (cache), `prepared/summary`, `normalized_catalog/default` and `/record` |
 | `sample-events` | `generate_sst_fixed_quota`, `write_recipe`, `to_event_manifest` | `catalog`, `watershed`, `transposition_domain`, optional `prepared` and `seeds` | `recipe` (directory), optional `event_manifest` |
-| `export-event` | `read_recipe`, `to_event_manifest`, `write_event_manifest`; `stochastics.exports` (`storms_csv`, `hms_grid`, `hms_met`, `dss`, `rainyday`) and `StormExtractor` | `recipe`, `catalog`; per format `meteorologic_model`, `control_specification`, `domain`, `aorc_cache`, `sub_basin_hyetographs` | `event_products` (directory) |
+| `export-event` | `read_recipe`, `to_event_manifest`, `write_event_manifest`; `stochastics.exports` (`storms_csv`, `hms_grid`, `hms_met`, `dss`, `rainyday`), `StormExtractor`, `TemperatureExtractor`; `stochastics.normalization` for a normalized catalog | `recipe`, `catalog`; per format `meteorologic_model`, `control_specification`, `domain`, `aorc_cache` (the published cache), `sub_basin_hyetographs`, `normalization_record`, `normal_grid`, `source_catalog`, `watershed`, `transposition_domain` | `event_products` (directory) |
 | `resample-catalog` | `StormCatalogSource`, `draw_knowledge`, `realization_table`, `chain_table` | `catalog`, optional `seeds` | `catalog_realizations` (directory) |
+
+HEC-HMS runs each event at its storm's own date with no time shift (`control_start_rule: storm-start`); the `.grid`
+time is the required `grid_modified_time`. Isopercentile normalization, forced storm dates and the cached-chunk DSS
+route are described in [docs/stubs.md](docs/stubs.md); `payloads/isopercentile.payload.json` and
+`payloads/hec-exports.payload.json` are worked examples.
 
 Every attribute (name, type, default, whether required) is in the schemas under `src/stochastics_plugin/schemas/`.
 Compute manifests carry attributes as strings; the plugin parses them into the declared types (JSON for objects

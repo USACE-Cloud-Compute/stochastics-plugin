@@ -12,10 +12,12 @@ inputs into them and turns their refusals into the plugin's exit classes.
   ``write_grid_file``, with ``stochastics.exports.dss.grid_pathname``;
 - ``hms-met`` (an event): ``stochastics.exports.hms_met.rewrite_met``, ``rewrite_control``, ``read_control_start``
   and ``time_shift_minutes``;
-- ``dss-precipitation`` (an event): ``stochastics.exports.dss.grids_from_extracted_storm``, ``export_storm`` and
-  ``write_gage_series``;
+- ``dss-precipitation`` (an event): ``stochastics.exports.dss.grids_from_extracted_storm``, optionally
+  ``grids_from_extracted_temperature`` (``dss_include_temperature``), ``export_storm`` and ``write_gage_series``;
 - ``netcdf`` (the days of an event's storm, or a day range):
-  ``stochastics.exports.rainyday.export_rainyday_archive``.
+  ``stochastics.exports.rainyday.export_rainyday_archive``;
+- ``hms-bias-grid`` (the catalog): the normal grid HEC-HMS applies as its bias grid, staged unchanged after
+  ``stochastics.normalization.require_bias_grid_file`` proves it is the file the catalog was normalized with.
 
 Names and coordinates are shared, so the files of one event agree with each other: a storm's DSS file is
 ``hms_grid.storm_file_name(storm_date, duration_hours, source_rank)`` (storm-cloud's
@@ -28,13 +30,29 @@ transformation ``storms_rows_from_recipe`` uses.
 The SHG grids of a storm are built with ``grids_from_extracted_storm`` from an ``ExtractedStorm`` in millimetres:
 re-extracted from the AORC chunks through the domain's sampling map (``dss_grid_source`` ``aorc-cache``, the
 default, which also serves the inch catalogs ``stochastics archive catalog`` writes), or wrapped around the catalog
-block when the catalog itself holds millimetres on the 4-km SHG grid (``catalog``). The AORC chunks come from the
-archive (``stochastics archive fetch`` into the work directory, as ``build-catalog`` does) or from a declared
-``aorc_cache`` directory input.
+block when the catalog itself holds millimetres on the 4-km SHG grid (``catalog``). The storm's AORC 2-m
+temperature (``dss_include_temperature``) is extracted through the same sampling map (``TemperatureExtractor``)
+and written in the same file. The AORC chunks come from the chunk cache ``build-catalog`` published (the
+``aorc_cache`` input, ``aorc_chunk_source`` ``cache-input``, the default) or, as a fallback, from the archive
+(``stochastics archive fetch`` into the work directory, and the engine's ``StoreFetcher`` for temperature).
+
+The HEC-HMS clock: the ``.control`` starts at the catalog storm's own date and the ``.met`` time shift is zero
+(``control_start_rule`` ``storm-start``, the default); the recipe's month anchor stays in ``storms.csv`` as
+provenance. ``event-start`` (the recipe's ``event_start``) and ``unchanged`` remain explicit options.
+
+Isopercentile normalization: an event sampled from a catalog that ``prepare`` normalized declares that catalog's
+``normalization_record``. With ``applied_by`` ``stochastics`` the DSS storm is scaled cell by cell by the
+isopercentile ratio of the event's placement (the engine's ``isopercentile_ratio`` over the storm's footprint, the
+cells ``normalized_storm_block`` scales) and HEC-HMS must apply no bias grid; with ``hec_hms`` the raw
+storm is written and ``hms-bias-grid`` stages the normal grid unscaled. ``require_single_application`` refuses a
+run whose ``hms_applies_bias_grid`` would apply the ratio twice or never, and a normalized catalog without its
+record is refused for DSS.
 
 The plugin's own arithmetic is limited to unit conversions and lookups: .NET ticks of the recipe's
-``event_start`` to a datetime, a window's hours to its stamps and calendar days, and the SHG cell indices of a
-catalog grid (``origin / 4000``). An engine module or function that this Stochastics build lacks is the
+``event_start`` to a datetime, a window's hours to its stamps and calendar days, the SHG cell indices of a
+catalog grid (``origin / 4000``), the flat catalog-grid cells of a storm's footprint and the product of its SHG
+grid values with the engine's isopercentile ratio (the operation ``normalized_storm_block`` performs on blocks).
+An engine module or function that this Stochastics build lacks is the
 documented stub of its HYDRO issue (exit code 2), checked for every requested format before anything is fetched.
 The per-event HEC formats of an event the recipe does not route (status other than 0) are not written; the summary
 records them, and a notice file stands in when nothing else was written.
@@ -48,14 +66,15 @@ import io
 import json
 import logging
 import math
+import shutil
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from stochastics_plugin.actions._archive import copy_tree, run_archive
-from stochastics_plugin.actions._engine import load_catalog, storm_dates
+from stochastics_plugin.actions._archive import copy_tree, fetch_temperature_chunks, run_archive
+from stochastics_plugin.actions._engine import bind_geometry, load_catalog, storm_dates
 from stochastics_plugin.errors import ConfigurationError, InputError, UnsupportedRequestError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
@@ -70,9 +89,12 @@ ENGINE_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
                                                   "STORM_CENTER_UNITS"), "HYDRO-2362"),
     "hms-met": ("stochastics.exports.hms_met", ("rewrite_met", "rewrite_control", "read_control_start",
                                                 "time_shift_minutes"), "HYDRO-2363"),
-    "dss-precipitation": ("stochastics.exports.dss", ("grids_from_extracted_storm", "export_storm",
-                                                      "write_gage_series", "grid_pathname"), "HYDRO-2361"),
+    "dss-precipitation": ("stochastics.exports.dss", ("grids_from_extracted_storm", "grids_from_extracted_temperature",
+                                                      "ShgGrids", "export_storm", "write_gage_series",
+                                                      "grid_pathname"), "HYDRO-2361"),
     "netcdf": ("stochastics.exports.rainyday", ("export_rainyday_archive",), "HYDRO-2364"),
+    "hms-bias-grid": ("stochastics.normalization", ("require_bias_grid_file", "require_single_application",
+                                                    "IsopercentileNormalization"), "HYDRO-2360"),
 }
 """Export format to (Stochastics module, the public names the plugin calls, HYDRO issue)."""
 
@@ -131,10 +153,6 @@ def precheck(attributes: dict[str, Any]) -> None:
     per_event = [f for f in formats if f == "event-manifest-row"] + _event_scoped(attributes)
     if per_event and "event_index" not in attributes:
         raise ConfigurationError(f"Formats {per_event} export one event; set event_index.")
-    if "dss-precipitation" in formats and attributes["dss_include_temperature"]:
-        raise UnsupportedRequestError("dss-precipitation with dss_include_temperature writes the event's gridded "
-                                      "AORC temperature.", issue="HYDRO-2361",
-                                      missing="a gridded AORC temperature extractor (branch o3/temperature-grids)")
 
 
 # -- the recipe event, the catalog and the shared names ----------------------------------------------------------
@@ -150,6 +168,7 @@ class _Event:
     draw_id: Any
     storm_index: int | None
     event_start: datetime | None
+    placement_index: int | None = None
 
 
 def _ticks_datetime(ticks: int) -> datetime:
@@ -169,9 +188,10 @@ def _event(recipe: Any, event_index: int) -> _Event:
     row = int(found[0])
     storm = int(columns["storm_index"][row]) if "storm_index" in columns else None
     start = int(columns["event_start"][row]) if "event_start" in columns else 0
+    placement = int(columns["placement_index"][row]) if "placement_index" in columns else None
     return _Event(event_index, int(columns["realization_id"][row]), int(columns["status"][row]),
                   columns["draw_id"][row] if "draw_id" in columns else None, storm,
-                  _ticks_datetime(start) if start > 0 else None)
+                  _ticks_datetime(start) if start > 0 else None, placement)
 
 
 def _required_input(context: ActionContext, name: str, path_key: str = "default") -> Path:
@@ -192,8 +212,10 @@ class _Study:
     header: list[Any]
     data_valid: Any
     blob_path: Path
+    normalization: Any = None
     _names: list[str] | None = None
     _artifacts: dict[str, Path] = field(default_factory=dict)
+    _loaded: dict[str, Any] = field(default_factory=dict)
 
     @property
     def attributes(self) -> dict[str, Any]:
@@ -268,12 +290,19 @@ class _Study:
             self._artifacts[path_key] = target
         return self._artifacts[path_key]
 
-    def chunk_cache(self, windows: list[tuple[datetime, int]]) -> Path:
-        """Return a cache holding the AORC chunks of the windows (start, hours): fetched, or the declared input."""
+    def chunk_cache(self, windows: list[tuple[datetime, int]], temperature: bool = False) -> Path:
+        """Return a cache holding the AORC chunks of the windows (start, hours): the declared input, or fetched.
+
+        With ``temperature`` the windows' AORC 2-m temperature chunks are fetched too (the archive fallback); a
+        published cache must already hold them (``build-catalog`` ``include_temperature_chunks``).
+        """
         context, a = self.context, self.attributes
         if a["aorc_chunk_source"] == "cache-input":
             return _required_input(context, "aorc_cache")
         root = context.work_directory / "aorc-cache"
+        fetched = self._loaded.setdefault("fetched", set())
+        if (tuple(windows), temperature) in fetched or (temperature is False and (tuple(windows), True) in fetched):
+            return root
         for start, hours in windows:
             text = start.strftime("%Y-%m-%dT%H")
             fetch = ["fetch", "--geometry", str(self.domain_artifact("geometry", ".geometry")), "--first-start", text,
@@ -287,7 +316,75 @@ class _Study:
                 raise ConfigurationError("export-event needs the AORC chunks of the event: set "
                                          "confirm_archive_download to true to accept the budget logged above, or "
                                          "declare an aorc_cache input with aorc_chunk_source cache-input.")
+        if temperature:
+            context.summary["temperature_chunks"] = fetch_temperature_chunks(
+                root, self.sampling_map(), [start for start, _ in windows], self.duration_hours,
+                workers=context.workers.workers, confirm=bool(a["confirm_archive_download"]),
+                base_url=a.get("archive_base_url"))
+        fetched.add((tuple(windows), temperature))
         return root
+
+    def sampling_map(self) -> Any:
+        """The domain's sampling map, checked against the scan geometry the catalog was extracted over."""
+        if "sampling_map" not in self._loaded:
+            from stochastics.archive.mirror.extract import read_sampling_map
+            from stochastics.catalog.blob import read_blob_header
+
+            with reading_input("domain"):
+                sampling_map = read_sampling_map(self.domain_artifact("sampling_map", ".shg4k"))
+            with reading_input("catalog"):
+                recorded = read_blob_header(self.blob_path).provenance.get("geometry_fingerprint")
+            if recorded is not None and recorded != sampling_map.geometry_fingerprint:
+                raise InputError(f"The sampling map was built for scan geometry {sampling_map.geometry_fingerprint}, "
+                                 f"but the catalog was extracted over scan geometry {recorded}.", data_source="domain")
+            self._loaded["sampling_map"] = sampling_map
+        return self._loaded["sampling_map"]
+
+    def source_catalog(self) -> tuple[Any, Any]:
+        """The unadjusted catalog a normalized catalog was produced from: the ``source_catalog`` input, checked."""
+        if "source_catalog" not in self._loaded:
+            catalog, _, data_valid = load_catalog(_required_input(self.context, "source_catalog"))
+            expected = self.normalization.source_catalog_fingerprint
+            if catalog.content_fingerprint != expected:
+                raise InputError(f"source_catalog (content fingerprint {catalog.content_fingerprint}) is not the "
+                                 f"unadjusted catalog the normalization record names ({expected}).",
+                                 data_source="source_catalog")
+            self._loaded["source_catalog"] = (catalog, data_valid)
+        return self._loaded["source_catalog"]
+
+    def normal_grid(self) -> Any:
+        """The record's normal grid, read from the ``normal_grid`` raster onto the catalog grid and checked."""
+        if "normal_grid" not in self._loaded:
+            from stochastics.normalization import read_normal_grid
+
+            record, a = self.normalization, self.attributes
+            with reading_input("normal_grid"):
+                normal = read_normal_grid(_required_input(self.context, "normal_grid"), self.catalog.grid,
+                                          duration_hours=record.duration_hours,
+                                          annual_exceedance_probability=record.annual_exceedance_probability,
+                                          units=record.normal_grid_units, resampling=a["normal_grid_resampling"],
+                                          band=int(a["normal_grid_band"]))
+            if normal.fingerprint != record.normal_grid_fingerprint:
+                raise InputError("The normal_grid raster, read with normal_grid_resampling and normal_grid_band, is "
+                                 "not the normal grid the normalization record names.", data_source="normal_grid")
+            self._loaded["normal_grid"] = normal
+        return self._loaded["normal_grid"]
+
+    def displacement(self, event: _Event) -> tuple[int, int]:
+        """How far the event's placement moves its storm (``storm_displacement`` over the bound placement region)."""
+        from stochastics.normalization import storm_displacement
+
+        if event.placement_index is None:
+            raise ConfigurationError("The recipe events carry no placement_index; the isopercentile ratio needs the "
+                                     "event's placement.")
+        if "region" not in self._loaded:
+            self._loaded["region"] = bind_geometry(self.context, (self.catalog, self.data_valid)).region
+        region = self._loaded["region"]
+        if event.placement_index not in {int(value) for value in region.placement_indices}:
+            raise InputError(f"Event {event.index} is placed at {event.placement_index}, not a valid placement of the "
+                             "watershed and transposition_domain inputs.", data_source="watershed")
+        with refusals("the storm displacement"):
+            return storm_displacement(region, event.placement_index)
 
 
 # -- formats -----------------------------------------------------------------------------------------------------
@@ -347,14 +444,15 @@ def _storms_csv(study: _Study, target: Path) -> list[str]:
 
 
 def _modified_time(context: ActionContext) -> datetime:
-    """The ``.grid`` modified time: ``grid_modified_time`` (converted to UTC), else the job's start time."""
+    """The ``.grid`` modified time: the required ``grid_modified_time``, converted to UTC, in whole seconds.
+
+    The time is an attribute, never the clock, so the ``.grid`` of a rerun is byte-identical (cc-standards
+    STD-DET-008).
+    """
     text = context.attributes.get("grid_modified_time")
     if text is None:
-        if context.started_at is None:
-            raise ConfigurationError("Set grid_modified_time: the run has no recorded start time.")
-        log.info("hms-grid: no grid_modified_time given; the .grid carries the job's start time %s (UTC)",
-                 context.started_at.isoformat())
-        return context.started_at
+        raise ConfigurationError("hms-grid needs grid_modified_time (the .grid is byte-stable only with a given "
+                                 "time).")
     try:
         value = datetime.fromisoformat(text)
     except ValueError:
@@ -443,13 +541,14 @@ def _hms_met(study: _Study, target: Path, event: _Event) -> list[str]:
     return written
 
 
-def _extracted_from_catalog(study: _Study, storm_index: int) -> Any:
-    """Wrap a millimetre catalog block on the 4-km SHG grid as an ``ExtractedStorm``."""
+def _extracted_from_catalog(study: _Study, storm_index: int, catalog: Any, data_valid: Any,
+                            depths: Any = None) -> Any:
+    """Wrap a millimetre catalog block on the 4-km SHG grid (or ``depths`` on its footprint) as an extraction."""
     import numpy as np
     from stochastics.archive.mirror.extract import SHG_CELL_SIZE, ExtractedStorm
 
-    grid = study.catalog.grid
-    storm = study.catalog.storms[storm_index]
+    grid = catalog.grid
+    storm = catalog.storms[storm_index]
     indices = (grid.origin_x / SHG_CELL_SIZE, grid.origin_y / SHG_CELL_SIZE)
     if grid.cell_width != SHG_CELL_SIZE or grid.cell_height != SHG_CELL_SIZE or any(v != int(v) for v in indices):
         raise ConfigurationError(f"dss_grid_source 'catalog' needs a catalog on the 4-km SHG grid (cells of "
@@ -457,10 +556,11 @@ def _extracted_from_catalog(study: _Study, storm_index: int) -> Any:
                                  f"{grid.cell_width:g} by {grid.cell_height:g} from ({grid.origin_x!r}, "
                                  f"{grid.origin_y!r}). Use dss_grid_source 'aorc-cache'.", data_source="catalog")
     steps, rows, columns = storm.shape
-    observed = np.asarray(study.data_valid[storm.footprint_row:storm.footprint_row + rows,
-                                           storm.footprint_column:storm.footprint_column + columns], dtype=bool)
+    observed = np.asarray(data_valid[storm.footprint_row:storm.footprint_row + rows,
+                                     storm.footprint_column:storm.footprint_column + columns], dtype=bool)
     with refusals("the catalog storm block"):
-        return ExtractedStorm(start=np.datetime64(storm.storm_date, "s"), depths=storm.block,
+        return ExtractedStorm(start=np.datetime64(storm.storm_date, "s"),
+                              depths=storm.block if depths is None else depths,
                               lower_left_x=int(indices[0]) + storm.footprint_column,
                               lower_left_y=int(indices[1]) + storm.footprint_row, observed=observed,
                               fill_cells=steps * int(np.count_nonzero(~observed)), depth_unit="mm")
@@ -470,25 +570,19 @@ def _extracted_from_cache(study: _Study, storm_index: int) -> Any:
     """Re-extract a storm in millimetres from the AORC chunks through the domain's sampling map."""
     import numpy as np
     from stochastics.archive.cache import ChunkCache
-    from stochastics.archive.mirror.extract import SHG_CELL_SIZE, StormExtractor, read_sampling_map
-    from stochastics.catalog.blob import read_blob_header
+    from stochastics.archive.mirror.extract import SHG_CELL_SIZE, StormExtractor
 
     storm = study.catalog.storms[storm_index]
-    with reading_input("domain"):
-        sampling_map = read_sampling_map(study.domain_artifact("sampling_map", ".shg4k"))
-    with reading_input("catalog"):
-        recorded = read_blob_header(study.blob_path).provenance.get("geometry_fingerprint")
-    if recorded is not None and recorded != sampling_map.geometry_fingerprint:
-        raise InputError(f"The sampling map was built for scan geometry {sampling_map.geometry_fingerprint}, but the "
-                         f"catalog was extracted over scan geometry {recorded}.", data_source="domain")
-    root = study.chunk_cache([(storm.storm_date, study.duration_hours)])
-    with refusals("the storm extraction"):
+    sampling_map = study.sampling_map()
+    root = study.chunk_cache([(storm.storm_date, study.duration_hours)],
+                             temperature=study.attributes["dss_include_temperature"])
+    with reading_input("aorc_cache"), refusals("the storm extraction"):
         with StormExtractor(ChunkCache(root), sampling_map, duration_hours=study.duration_hours, depth_unit="mm",
                             workers=study.context.workers.workers) as extractor:
             extracted = extractor.extract(np.datetime64(storm.storm_date, "s"))
     grid = study.catalog.grid
     footprint = extracted.footprint(round(grid.origin_x / SHG_CELL_SIZE), round(grid.origin_y / SHG_CELL_SIZE))
-    if footprint != (storm.footprint_row, storm.footprint_column) or extracted.steps != storm.steps:
+    if footprint != (storm.footprint_row, storm.footprint_column) or extracted.depths.shape != storm.shape:
         expected = (storm.footprint_row, storm.footprint_column)
         raise InputError(f"The storm extracted at {storm.storm_date} (footprint {footprint}, {extracted.steps} steps) "
                          f"is not catalog storm {storm_index} (footprint {expected}, {storm.steps} steps).",
@@ -512,6 +606,91 @@ def _hyetographs(path: Path) -> tuple[list[str], Any]:
     return names, values.T
 
 
+def _isopercentile_ratio(study: _Study, storm_index: int, event: _Event) -> Any:
+    """The isopercentile ratio of every cell of a storm's footprint for the event's move (``applied_by`` stochastics).
+
+    The ratio is the engine's ``isopercentile_ratio`` of the normal grid at the moved cells over the observed cells
+    of the storm's catalog footprint, the cells ``normalized_storm_block`` scales; a cell moved off the grid is
+    refused or keeps a unit ratio by ``normalization_outside_grid`` (the engine's ``outside_grid`` policies).
+    """
+    import numpy as np
+    from stochastics.normalization import isopercentile_ratio
+
+    record, grid = study.normalization, study.catalog.grid
+    storm = study.catalog.storms[storm_index]
+    move_rows, move_columns = study.displacement(event)
+    rows = np.arange(storm.footprint_row, storm.footprint_row + storm.footprint_rows, dtype=np.int64)[:, None]
+    columns = np.arange(storm.footprint_column, storm.footprint_column + storm.footprint_columns,
+                        dtype=np.int64)[None, :]
+    source = rows * grid.columns + columns
+    rows, columns = rows + move_rows, columns + move_columns
+    inside = (rows >= 0) & (rows < grid.rows) & (columns >= 0) & (columns < grid.columns)
+    if study.attributes["normalization_outside_grid"] == "refuse" and not bool(inside.all()):
+        raise ConfigurationError(f"{int((~inside).sum())} cells of catalog storm {storm_index} move outside the grid; "
+                                 "set normalization_outside_grid to unit_ratio to leave them unscaled.")
+    ratio = np.ones(source.shape, dtype=np.float64)
+    with refusals("the isopercentile ratio"):
+        ratio[inside] = isopercentile_ratio(study.normal_grid(), (rows * grid.columns + columns)[inside],
+                                            source[inside], record.ratio_direction)
+    return ratio
+
+
+def _extracted(study: _Study, storm_index: int) -> Any:
+    """The event storm's unadjusted depths in millimetres on its SHG cells (re-extracted, or a catalog block)."""
+    record = study.normalization
+    if record is None and study.catalog.climatology_adjustment is not None:
+        raise ConfigurationError("The catalog carries a climatology adjustment (a normalized catalog); declare its "
+                                 "normalization_record so the exported storm is normalized exactly once.",
+                                 data_source="normalization_record")
+    if study.attributes["dss_grid_source"] != "catalog":
+        return _extracted_from_cache(study, storm_index)
+    if record is None:
+        return _extracted_from_catalog(study, storm_index, study.catalog, study.data_valid)
+    # A normalized catalog holds blocks divided by the normal grid: the storm comes from the unadjusted source.
+    source, data_valid = study.source_catalog()
+    return _extracted_from_catalog(study, storm_index, source, data_valid)
+
+
+def _precipitation(study: _Study, storm_index: int, event: _Event) -> Any:
+    """The storm's precipitation grids, scaled by the isopercentile ratio when this package applies it.
+
+    ``grids_from_extracted_storm`` rebuilds the binary64 AORC values of the unadjusted storm (it accepts only depths
+    on the AORC count lattice, so the ratio cannot be applied to the extraction); the scaled grids are those values
+    times the ratio of their cell, the product ``normalized_storm_block`` forms, before the writer's binary32 cast.
+    """
+    dss = engine_module("dss-precipitation")
+    extracted = _extracted(study, storm_index)
+    with refusals("the SHG grids of the storm"):
+        grids = dss.grids_from_extracted_storm(extracted)
+    record = study.normalization
+    if record is None or record.applied_by != "stochastics":
+        return grids
+    ratio = _isopercentile_ratio(study, storm_index, event)
+    if ratio.shape != (grids.rows, grids.columns):
+        raise InputError(f"The SHG grids of storm {storm_index} ({grids.rows} x {grids.columns}) do not cover its "
+                         f"catalog footprint {ratio.shape}.", data_source="catalog")
+    with refusals("the normalized SHG grids"):
+        return dss.ShgGrids(variable=grids.variable, window_start=grids.window_start,
+                            values=grids.values * ratio[None, :, :], lower_left_x=grids.lower_left_x,
+                            lower_left_y=grids.lower_left_y)
+
+
+def _temperature(study: _Study, storm_index: int) -> Any:
+    """The event storm's AORC 2-m temperature grids, extracted through the domain's sampling map."""
+    import numpy as np
+    from stochastics.archive.cache import ChunkCache
+    from stochastics.archive.mirror.extract import TemperatureExtractor
+
+    dss = engine_module("dss-precipitation")
+    storm = study.catalog.storms[storm_index]
+    root = study.chunk_cache([(storm.storm_date, study.duration_hours)], temperature=True)
+    with reading_input("aorc_cache"), refusals("the storm temperature extraction"):
+        with TemperatureExtractor(ChunkCache(root), study.sampling_map(), duration_hours=study.duration_hours,
+                                  workers=study.context.workers.workers) as extractor:
+            field = extractor.extract(np.datetime64(storm.storm_date, "s"))
+        return dss.grids_from_extracted_temperature(field)
+
+
 def _dss(study: _Study, target: Path, event: _Event) -> list[str]:
     """Write the event storm's SHG grids as DSS, and the sub-basin gage series when hyetographs are given."""
     dss = engine_module("dss-precipitation")
@@ -523,15 +702,12 @@ def _dss(study: _Study, target: Path, event: _Event) -> list[str]:
     if layout == "storm-cloud" and rank is None:
         raise ConfigurationError("The storm-cloud layout names files by source rank; the catalog records none.",
                                  data_source="catalog")
-    if a["dss_grid_source"] == "catalog":
-        extracted = _extracted_from_catalog(study, storm_index)
-    else:
-        extracted = _extracted_from_cache(study, storm_index)
+    grids = _precipitation(study, storm_index, event)
+    temperature = _temperature(study, storm_index) if a["dss_include_temperature"] else None
     numbers = {"rank": int(rank), "duration_hours": study.duration_hours} if layout == "storm-cloud" else {}
     with refusals("the SHG grids of the storm"):
-        grids = dss.grids_from_extracted_storm(extracted)
-        path = dss.export_storm(target, area_name=a["dss_area_name"], precipitation=grids, layout=layout,
-                                version=a["dss_version"], **numbers)
+        path = dss.export_storm(target, area_name=a["dss_area_name"], precipitation=grids, temperature=temperature,
+                                layout=layout, version=a["dss_version"], **numbers)
     written = [path.name]
     hyetographs = context.optional_input("sub_basin_hyetographs")
     if hyetographs is not None:
@@ -544,8 +720,46 @@ def _dss(study: _Study, target: Path, event: _Event) -> list[str]:
                                   version=a["gage_version"], interval_hours=int(a["gage_interval_hours"]))
         written.append(gages.name)
     context.summary["dss"] = {"storm_index": storm_index, "file": path.name, "steps": int(grids.steps),
-                              "grid_source": a["dss_grid_source"]}
+                              "grid_source": a["dss_grid_source"], "temperature": temperature is not None,
+                              "normalized_by": None if study.normalization is None else
+                              study.normalization.applied_by}
     return written
+
+
+def _bias_grid(study: _Study, target: Path) -> list[str]:
+    """Stage the normal grid HEC-HMS applies as its bias grid: the very file the catalog was normalized with."""
+    normalization = engine_module("hms-bias-grid")
+    if study.normalization is None:
+        raise ConfigurationError("hms-bias-grid stages the normal grid of a normalized catalog; declare its "
+                                 "normalization_record.", data_source="normalization_record")
+    path = _required_input(study.context, "normal_grid")
+    with reading_input("normal_grid"), refusals("the HEC-HMS bias grid"):
+        normalization.require_bias_grid_file(study.normalization, path)
+    shutil.copyfile(path, target / path.name)
+    study.context.summary["hms_bias_grid"] = {"file": path.name,
+                                              "sha256": study.normalization.normal_grid_file_sha256}
+    return [path.name]
+
+
+def _normalization(context: ActionContext, catalog: Any) -> Any:
+    """Read the normalization record, check it names the catalog and that the ratio is applied exactly once."""
+    path = context.optional_input("normalization_record")
+    if path is None:
+        return None
+    from stochastics.normalization import IsopercentileNormalization, NormalizedCatalog, require_single_application
+
+    with reading_input("normalization_record"):
+        record = IsopercentileNormalization.from_dict(json.loads(path.read_bytes().decode("utf-8")))
+    try:
+        NormalizedCatalog(catalog, record)
+    except ValueError as error:
+        raise InputError(f"The catalog (content fingerprint {catalog.content_fingerprint}) is not the normalized "
+                         f"catalog the normalization record names: {error}", data_source="catalog") from None
+    with refusals("the normalization of the HEC-HMS run"):
+        require_single_application(record, hms_applies_bias=bool(context.attributes["hms_applies_bias_grid"]))
+    context.summary["normalization"] = {"applied_by": record.applied_by,
+                                        "hms_applies_bias_grid": context.attributes["hms_applies_bias_grid"]}
+    return record
 
 
 def _days(first: datetime, last: datetime) -> list[datetime]:
@@ -611,7 +825,8 @@ def run(context: ActionContext) -> None:
     if recorded is not None and recorded != catalog.content_fingerprint:
         raise InputError(f"The catalog (content fingerprint {catalog.content_fingerprint}) is not the catalog the "
                          f"recipe was decided on ({recorded}).", data_source="catalog")
-    study = _Study(context, recipe, catalog, header, data_valid, context.input("catalog"))
+    study = _Study(context, recipe, catalog, header, data_valid, context.input("catalog"),
+                   _normalization(context, catalog))
     directory = context.output("event_products")
     written = _event_manifests(study, directory, formats)
 
@@ -629,6 +844,8 @@ def run(context: ActionContext) -> None:
             names = _hms_met(study, target, event)
         elif export_format == "dss-precipitation":
             names = _dss(study, target, event)
+        elif export_format == "hms-bias-grid":
+            names = _bias_grid(study, target)
         else:
             names = _netcdf(study, target, event if "netcdf" in scoped else None)
         written.extend(f"{export_format}/{name}" for name in names)

@@ -77,17 +77,22 @@ def _polygon(path: Path, name: str, source_crs: str, target_crs: str) -> Any:
     return polygon
 
 
-def bind_geometry(context: ActionContext) -> Binding:
+def bind_geometry(context: ActionContext, loaded: tuple[Any, Any] | None = None) -> Binding:
     """Load the catalog and bind it to the watershed and transposition-domain polygons of an action's inputs.
 
     The polygons are read from GeoJSON in ``polygon_coordinate_reference_system`` and reprojected to the catalog
     grid's CRS (``read_geojson_polygon``), rasterized to exact cell fractions (``rasterize``), the domain is
     restricted to observed cells when ``restrict_domain_to_observed_cells`` (``CellWeightMask.restrict`` with the
-    blob's validity grid), and the valid placements are computed (``valid_placements``).
+    blob's validity grid), and the valid placements are computed (``valid_placements``). ``loaded`` gives the
+    ``(catalog, data-validity grid)`` to bind instead of the ``catalog`` input (the normalized catalog of
+    ``prepare``).
     """
     from stochastics.geometry.spatial import rasterize, valid_placements
 
-    catalog, _, data_valid = load_catalog(context.input("catalog"))
+    if loaded is None:
+        catalog, _, data_valid = load_catalog(context.input("catalog"))
+    else:
+        catalog, data_valid = loaded
     source_crs = context.attributes["polygon_coordinate_reference_system"]
     target_crs = catalog.grid.crs
     watershed_polygon = _polygon(context.input("watershed"), "watershed", source_crs, target_crs)

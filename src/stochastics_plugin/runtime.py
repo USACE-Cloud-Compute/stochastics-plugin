@@ -27,7 +27,6 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -97,10 +96,6 @@ class ActionContext:
         The worker count the container affords.
     summary : dict
         Fields the action reports; logged and returned with the outcome.
-    started_at : datetime.datetime, optional
-        The UTC time (naive, whole seconds) the action run started: the job's start time, which a writer that
-        stamps a modification time uses when the payload gives none. Read once by ``run_action``; no writer reads
-        the clock itself.
     """
 
     action: str
@@ -112,7 +107,6 @@ class ActionContext:
     output_keys: dict[str, dict[str, str]]
     workers: WorkerSizing
     summary: dict[str, Any] = field(default_factory=dict)
-    started_at: datetime | None = None
 
     def input(self, name: str, path_key: str = "default") -> Path:
         """Return the local copy of a required input."""
@@ -276,7 +270,6 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
     """
     env = dict(os.environ if environment is None else environment)
     started = time.monotonic()
-    started_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
     LOG_CONTEXT["action"] = spec.name
     LOG_CONTEXT.pop("run", None)
     schema = load_schema(spec.name)
@@ -359,8 +352,7 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
         local = staged / name / path_key
         local_outputs.setdefault(name, {})[path_key] = local if kind == "directory" else local / _basename(out_key)
 
-    context = ActionContext(spec.name, attributes, env, attempt, local_inputs, local_outputs, output_keys, workers,
-                            started_at=started_at)
+    context = ActionContext(spec.name, attributes, env, attempt, local_inputs, local_outputs, output_keys, workers)
     status = "computed"
     if (staged_root / _STAGED_COMPLETE).is_file():
         status = "republished"

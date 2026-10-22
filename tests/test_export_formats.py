@@ -1,9 +1,10 @@
 """The HEC export formats of ``export-event`` on the shg-storms fixture, through the plugin runtime and the engine.
 
 The module runs ``payloads/hec-exports.payload.json`` once (sample-events on the inch catalog, then export-event
-with storms-csv, hms-grid, hms-met, dss-precipitation and netcdf from the committed AORC chunk cache) and compares
-every file with the direct Stochastics calls on the same inputs: the plugin must add nothing but routing. The
-other tests rerun export-event alone with changed attributes against the recipe of that chain.
+with storms-csv, hms-grid, hms-met, dss-precipitation with temperature and netcdf from the committed AORC chunk
+cache, the route of a cache build-catalog published) and compares every file with the direct Stochastics calls on
+the same inputs: the plugin must add nothing but routing. The other tests rerun export-event alone with changed
+attributes against the recipe of that chain.
 """
 
 from __future__ import annotations
@@ -145,7 +146,8 @@ def test_hms_grid_names_every_catalog_storm(chain) -> None:
     assert "Last Modified Date: 22 October 2026" in text and "\r" not in text
 
 
-def test_hms_met_points_at_the_event_storm_and_centre(chain) -> None:
+def _expected_met(chain, start: datetime) -> tuple[str, str, int, str, Any]:
+    """The engine's .met and .control of the event for a control start, its time shift and grid name."""
     from stochastics.exports.hms_met import rewrite_control, rewrite_met, time_shift_minutes
     from stochastics.exports.storms_csv import read_storms_csv
 
@@ -153,7 +155,6 @@ def test_hms_met_points_at_the_event_storm_and_centre(chain) -> None:
     storm = engine["catalog"].storms[engine["storm"]]
     row = next(r for r in read_storms_csv((chain["products"] / "storms-csv" / "storms.csv").read_text("utf-8"))
                if r.event_number == EVENT_INDEX + 1)
-    start = datetime(1, 1, 1) + timedelta(microseconds=engine["event_start"] // 10)
     grid_name = engine["names"][engine["storm"]].removesuffix(".dss")
     assert row.storm_path == f"{grid_name}.dss"
     met_source = (SHG_FIXTURE / "hms" / "SST.met").read_bytes().decode("utf-8")
@@ -162,14 +163,42 @@ def test_hms_met_points_at_the_event_storm_and_centre(chain) -> None:
     expected_met = rewrite_met(met_source, precipitation_grid_name=grid_name, storm_center_x=row.x,
                                storm_center_y=row.y, normalize_time_shift=True, time_shift_minutes=shift)
     expected_control = rewrite_control(control_source, start=start, end=start + timedelta(hours=6))
+    return expected_met, expected_control, shift, grid_name, row
+
+
+def test_hms_met_runs_at_the_storm_date_without_a_time_shift(chain) -> None:
+    """The default clock: the .control starts at the storm's own date and the .met shifts it by zero minutes."""
+    engine = _engine(chain)
+    storm = engine["catalog"].storms[engine["storm"]]
+    expected_met, expected_control, shift, grid_name, row = _expected_met(chain, storm.storm_date)
+    assert shift == 0
     met = (chain["products"] / "hms-met" / "SST.met").read_bytes()
     assert met == expected_met.encode("utf-8")
     assert (chain["products"] / "hms-met" / "SST.control").read_bytes() == expected_control.encode("utf-8")
+    summary = chain["outcomes"][1].summary["hms_met"]
+    assert summary["time_shift_minutes"] == 0 and summary["control_start"] == storm.storm_date.isoformat()
+    # The recipe's month anchor stays in storms.csv as provenance (storm_date), not in the HEC-HMS clock.
+    assert row.storm_date == f"{datetime(1, 1, 1) + timedelta(microseconds=engine['event_start'] // 10):%Y%m%d}"
+    assert row.storm_date != f"{storm.storm_date:%Y%m%d}"
     text = met.decode("utf-8")
     assert f"     Precip Grid Name: {grid_name}\r\n" in text and f"     Temperature Grid Name: {grid_name}\r\n" in text
     assert f"     Storm Center X-coordinate: {row.x:.6f}\r\n" in text
     grid = (chain["products"] / "hms-grid" / "shg.grid").read_text(encoding="utf-8")
     assert f"Grid: {grid_name}\n" in grid
+
+
+def test_hms_met_event_start_is_an_explicit_option(chain, tmp_path: Path) -> None:
+    """control_start_rule event-start moves HEC-HMS to the recipe's month anchor, shifting the storm onto it."""
+    engine = _engine(chain)
+    start = datetime(1, 1, 1) + timedelta(microseconds=engine["event_start"] // 10)
+    expected_met, expected_control, shift, _, _ = _expected_met(chain, start)
+    document = _export_document(export_formats='["hms-met"]', control_start_rule="event-start")
+    _set_output(document, "event-start")
+    outcome, = _run(document, chain["store_root"], tmp_path / "work")
+    folder = chain["store"] / SHG_OUTPUT / "events" / "event-start" / "hms-met"
+    assert (folder / "SST.met").read_bytes() == expected_met.encode("utf-8")
+    assert (folder / "SST.control").read_bytes() == expected_control.encode("utf-8")
+    assert outcome.summary["hms_met"]["time_shift_minutes"] == shift != 0
 
 
 def _dss_cells(path: Path) -> dict[str, np.ndarray]:
@@ -182,28 +211,67 @@ def _dss_cells(path: Path) -> dict[str, np.ndarray]:
         dss.close()
 
 
-def _expected_dss_cells(storm_start: datetime) -> dict[str, np.ndarray]:
-    """The SHG grids the engine writes for a storm, from its own extraction in millimetres."""
+def _expected_dss_cells(storm_start: datetime, temperature: bool = False) -> dict[str, np.ndarray]:
+    """The SHG grids the engine writes for a storm, from its own extraction in millimetres (and its temperature)."""
     from stochastics.archive.cache import ChunkCache
-    from stochastics.archive.mirror.extract import StormExtractor, read_sampling_map
-    from stochastics.exports.dss import DSS_UNDEFINED, grid_pathname, grids_from_extracted_storm
+    from stochastics.archive.mirror.extract import StormExtractor, TemperatureExtractor, read_sampling_map
+    from stochastics.exports.dss import (
+        DSS_UNDEFINED,
+        grid_pathname,
+        grids_from_extracted_storm,
+        grids_from_extracted_temperature,
+    )
 
     sampling_map = read_sampling_map(SHG_FIXTURE / "shg.shg4k")
     with StormExtractor(ChunkCache(SHG_FIXTURE / "aorc-cache"), sampling_map, duration_hours=6,
                         depth_unit="mm") as extractor:
         grids = grids_from_extracted_storm(extractor.extract(np.datetime64(storm_start, "s")))
-    return {grid_pathname("precipitation", stamp, "shg storms"):
-            np.where(np.isnan(grids.values[step]), DSS_UNDEFINED, grids.values[step]).astype(np.float32)
-            for step, stamp in enumerate(grids.stamps)}
+    expected = {grid_pathname("precipitation", stamp, "shg storms"):
+                np.where(np.isnan(grids.values[step]), DSS_UNDEFINED, grids.values[step]).astype(np.float32)
+                for step, stamp in enumerate(grids.stamps)}
+    if temperature:
+        with TemperatureExtractor(ChunkCache(SHG_FIXTURE / "aorc-cache"), sampling_map, duration_hours=6) as extractor:
+            field = grids_from_extracted_temperature(extractor.extract(np.datetime64(storm_start, "s")))
+        for step, stamp in enumerate(field.stamps[:grids.steps]):
+            celsius = np.where(np.isnan(field.values[step]), DSS_UNDEFINED, field.values[step] - 273.15)
+            expected[grid_pathname("temperature", stamp, "shg storms")] = celsius.astype(np.float32)
+    return expected
 
 
-def test_dss_holds_the_event_storm_grids(chain) -> None:
+def test_dss_holds_the_event_storm_grids_and_temperature(chain) -> None:
+    """Precipitation and temperature records equal the engine's extraction of the published chunk cache."""
     engine = _engine(chain)
     storm = engine["catalog"].storms[engine["storm"]]
     cells = _dss_cells(chain["products"] / "dss-precipitation" / engine["names"][engine["storm"]])
-    expected = _expected_dss_cells(storm.storm_date)
-    assert sorted(cells) == sorted(expected) and len(cells) == 6
+    expected = _expected_dss_cells(storm.storm_date, temperature=True)
+    assert sorted(cells) == sorted(expected) and len(cells) == 12
+    assert sum("/TEMPERATURE/" in name for name in cells) == 6
     for pathname, values in expected.items():
+        assert np.array_equal(cells[pathname].view(np.uint32), values.view(np.uint32)), pathname
+    assert chain["outcomes"][1].summary["dss"]["temperature"] is True
+
+
+def test_dss_temperature_equals_the_engine_file(chain, tmp_path: Path) -> None:
+    """The plugin's DSS file holds the records export_storm writes for the same extractions."""
+    from stochastics.archive.cache import ChunkCache
+    from stochastics.archive.mirror.extract import StormExtractor, TemperatureExtractor, read_sampling_map
+    from stochastics.exports.dss import export_storm, grids_from_extracted_storm, grids_from_extracted_temperature
+
+    engine = _engine(chain)
+    storm = engine["catalog"].storms[engine["storm"]]
+    start = np.datetime64(storm.storm_date, "s")
+    sampling_map = read_sampling_map(SHG_FIXTURE / "shg.shg4k")
+    cache = ChunkCache(SHG_FIXTURE / "aorc-cache")
+    with StormExtractor(cache, sampling_map, duration_hours=6, depth_unit="mm") as extractor:
+        precipitation = grids_from_extracted_storm(extractor.extract(start))
+    with TemperatureExtractor(cache, sampling_map, duration_hours=6) as extractor:
+        temperature = grids_from_extracted_temperature(extractor.extract(start))
+    path = export_storm(tmp_path, area_name="shg storms", precipitation=precipitation, temperature=temperature,
+                        rank=int(engine["header"][engine["storm"]].source_rank), duration_hours=6)
+    direct = _dss_cells(path)
+    cells = _dss_cells(chain["products"] / "dss-precipitation" / path.name)
+    assert sorted(direct) == sorted(cells)
+    for pathname, values in direct.items():
         assert np.array_equal(cells[pathname].view(np.uint32), values.view(np.uint32)), pathname
 
 
@@ -217,7 +285,7 @@ def test_dss_from_a_millimetre_catalog_equals_the_reextraction(chain, tmp_path: 
     sample["actions"][0]["attributes"]["unit_system"] = "Metric"
     _run(sample, store_root, tmp_path / "work")
     document = _export_document(export_formats='["dss-precipitation"]', dss_grid_source="catalog",
-                                aorc_chunk_source=None)
+                                aorc_chunk_source=None, dss_include_temperature=None)
     action = document["actions"][0]
     action["inputs"] = [s for s in action["inputs"] if s["name"] in ("recipe", "catalog")]
     action["inputs"][1]["paths"]["default"] = "{ATTR::scenario}/data/catalog/shg-storms-mm.pyhcatlg"
@@ -236,7 +304,8 @@ def test_dss_from_a_millimetre_catalog_equals_the_reextraction(chain, tmp_path: 
 
 
 def test_dss_catalog_source_refuses_an_inch_catalog(chain, tmp_path: Path) -> None:
-    document = _export_document(export_formats='["dss-precipitation"]', dss_grid_source="catalog")
+    document = _export_document(export_formats='["dss-precipitation"]', dss_grid_source="catalog",
+                                dss_include_temperature=None)
     _set_output(document, "inch-catalog")
     with pytest.raises(ConfigurationError, match="binary32|float32"):
         _run(document, chain["store_root"], tmp_path / "work")
@@ -284,7 +353,7 @@ def test_archive_chunks_are_fetched_for_the_event_windows(chain, tmp_path: Path,
 
     recorder = FetchRecorder()
     monkeypatch.setattr(archive, "run_command", recorder)
-    document = _export_document(export_formats='["dss-precipitation", "netcdf"]', aorc_chunk_source=None,
+    document = _export_document(export_formats='["dss-precipitation", "netcdf"]', aorc_chunk_source="archive",
                                 confirm_archive_download="true")
     action = document["actions"][0]
     action["inputs"] = [s for s in action["inputs"] if s["name"] != "aorc_cache"]
@@ -300,6 +369,10 @@ def test_archive_chunks_are_fetched_for_the_event_windows(chain, tmp_path: Path,
     name = outcome.summary["dss"]["file"]
     assert _dss_cells(folder / "dss-precipitation" / name).keys() == \
         _dss_cells(chain["products"] / "dss-precipitation" / name).keys()
+    # The temperature chunks were planned by the engine and found in the fetched cache: nothing downloaded.
+    temperature = outcome.summary["temperature_chunks"]
+    assert temperature["objects_fetched"] == 0 and temperature["objects_required"] > 0
+    assert temperature["objects_already_cached"] == temperature["objects_required"]
 
 
 def test_unconfirmed_archive_download_is_a_configuration_error(chain, tmp_path: Path, monkeypatch) -> None:
@@ -307,7 +380,7 @@ def test_unconfirmed_archive_download_is_a_configuration_error(chain, tmp_path: 
 
     recorder = FetchRecorder()
     monkeypatch.setattr(archive, "run_command", recorder)
-    document = _export_document(export_formats='["netcdf"]', aorc_chunk_source=None)
+    document = _export_document(export_formats='["netcdf"]', aorc_chunk_source="archive")
     _set_output(document, "unconfirmed")
     with pytest.raises(ConfigurationError, match="confirm_archive_download"):
         _run(document, chain["store_root"], tmp_path / "work")
@@ -324,7 +397,8 @@ def test_gage_series_from_supplied_hyetographs(chain, tmp_path: Path) -> None:
     writer.writerow(["Upper", "Lower"])
     writer.writerows(values.tolist())
     (data / "hyetographs.csv").write_text(text.getvalue(), encoding="utf-8", newline="\n")
-    document = _export_document(export_formats='["dss-precipitation"]', gage_basin_name="SHG",
+    document = _export_document(export_formats='["dss-precipitation"]', dss_include_temperature=None,
+                                gage_basin_name="SHG",
                                 gage_version="EVENT 3", gage_output_unit="IN")
     action = document["actions"][0]
     action["inputs"].append({"name": "sub_basin_hyetographs", "paths": {"default": "{ATTR::scenario}/data/hms/"
@@ -374,6 +448,7 @@ def test_hms_grid_413_metres_and_offset_rule(chain, tmp_path: Path) -> None:
     ({"basin_path_template": None}, "basin_path_template"),
     ({"grid_manager_name": None}, "grid_manager_name"),
     ({"dss_area_name": None}, "dss_area_name"),
+    ({"grid_modified_time": None}, "grid_modified_time"),
 ])
 def test_conditionally_required_attributes(chain, tmp_path: Path, attributes: dict, pointer: str) -> None:
     document = _export_document(**attributes)
@@ -390,10 +465,25 @@ def test_conditionally_required_inputs(chain, tmp_path: Path) -> None:
     assert "control_specification" in str(caught.value) and "aorc_cache" in str(caught.value)
 
 
+def test_the_published_cache_is_the_default_chunk_source(chain, tmp_path: Path) -> None:
+    """Without aorc_chunk_source the DSS and NetCDF formats need the aorc_cache input (no per-event download)."""
+    document = _export_document(export_formats='["netcdf"]', aorc_chunk_source=None)
+    action = document["actions"][0]
+    action["inputs"] = [s for s in action["inputs"] if s["name"] != "aorc_cache"]
+    with pytest.raises(ConfigurationError, match="aorc_cache"):
+        _run(document, chain["store_root"], tmp_path / "work")
+    # Temperature reads the cache even when the precipitation comes from the catalog.
+    document = _export_document(export_formats='["dss-precipitation"]', dss_grid_source="catalog",
+                                aorc_chunk_source=None)
+    action = document["actions"][0]
+    action["inputs"] = [s for s in action["inputs"] if s["name"] != "aorc_cache"]
+    with pytest.raises(ConfigurationError, match="aorc_cache"):
+        _run(document, chain["store_root"], tmp_path / "work")
+
+
 @pytest.mark.parametrize(("attributes", "error", "match"), [
     ({"event_index": None}, ConfigurationError, "set event_index"),
     ({"export_formats": '["netcdf"]', "rainyday_first_day": "1980-05-01"}, ConfigurationError, "both"),
-    ({"dss_include_temperature": "true"}, UnsupportedRequestError, "HYDRO-2361"),
 ])
 def test_refusals_before_any_input(chain, tmp_path: Path, attributes: dict, error: type, match: str) -> None:
     document = _export_document(**attributes)
@@ -435,14 +525,27 @@ def test_recipe_of_another_catalog_is_an_input_error(chain, tmp_path: Path) -> N
         _run(document, chain["store_root"], tmp_path / "work")
 
 
-def test_modified_time_falls_back_to_the_job_start() -> None:
+def test_modified_time_is_required_and_converted_to_utc() -> None:
     from types import SimpleNamespace
 
     from stochastics_plugin.actions.export_event import _modified_time
 
-    started = datetime(2026, 10, 22, 17, 30, 5)
-    assert _modified_time(SimpleNamespace(attributes={}, started_at=started)) == started
-    given = SimpleNamespace(attributes={"grid_modified_time": "2026-10-22T04:00:00.250-05:00"}, started_at=started)
+    with pytest.raises(ConfigurationError, match="grid_modified_time"):
+        _modified_time(SimpleNamespace(attributes={}))
+    given = SimpleNamespace(attributes={"grid_modified_time": "2026-10-22T04:00:00.250-05:00"})
     assert _modified_time(given) == datetime(2026, 10, 22, 9, 0, 0)
     with pytest.raises(ConfigurationError, match="ISO 8601"):
-        _modified_time(SimpleNamespace(attributes={"grid_modified_time": "yesterday"}, started_at=started))
+        _modified_time(SimpleNamespace(attributes={"grid_modified_time": "yesterday"}))
+
+
+def test_the_grid_is_byte_stable_across_runs(chain, tmp_path: Path) -> None:
+    """Two runs of hms-grid (different work roots, different clocks) write the same .grid bytes."""
+    texts = []
+    for name in ("grid-a", "grid-b"):
+        document = _export_document(export_formats='["hms-grid"]', event_index=None)
+        action = document["actions"][0]
+        action["inputs"] = [s for s in action["inputs"] if s["name"] in ("recipe", "catalog")]
+        _set_output(document, name)
+        _run(document, chain["store_root"], tmp_path / name)
+        texts.append((chain["store"] / SHG_OUTPUT / "events" / name / "hms-grid" / "shg.grid").read_bytes())
+    assert texts[0] == texts[1] == (chain["products"] / "hms-grid" / "shg.grid").read_bytes()

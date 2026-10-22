@@ -72,7 +72,7 @@
     {
       "name": "export-event",
       "type": "export-event",
-      "description": "Write storms.csv, the .grid, the event's .met and .control, its DSS grids and the RainyDay days of event 2.",
+      "description": "Write storms.csv, the .grid, the event's .met and .control (at the storm's own date), its DSS precipitation and temperature grids and the RainyDay days of event 2, reading the published AORC chunk cache.",
       "attributes": {
         "export_formats": "[\"storms-csv\", \"hms-grid\", \"hms-met\", \"dss-precipitation\", \"netcdf\"]",
         "event_index": "2",
@@ -81,7 +81,7 @@
         "grid_manager_name": "shg-storms",
         "grid_modified_time": "2026-10-22T09:00:00",
         "dss_area_name": "shg storms",
-        "aorc_chunk_source": "cache-input"
+        "dss_include_temperature": "true"
       },
       "stores": [],
       "inputs": [

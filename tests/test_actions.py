@@ -195,6 +195,9 @@ class ArchiveRecorder:
         if self.status:
             return self.status
         option = dict(zip(argv[1::2], argv[2::2], strict=False))
+        if argv[0] == "fetch" and "--yes" in argv:
+            Path(option["--cache-dir"]).mkdir(parents=True, exist_ok=True)
+            (Path(option["--cache-dir"]) / "stores.json").write_text("{}")
         if argv[0] in ("geometry", "sampling-map"):
             Path(option["--out"]).mkdir(parents=True)
             (Path(option["--out"]) / f"{argv[0]}.json").write_text("{}")
@@ -216,7 +219,10 @@ def test_build_domain_and_build_catalog_issue_the_archive_commands(tmp_path: Pat
     shutil.copyfile(data / "watershed.geojson", data / "watershed-wgs84.geojson")
     shutil.copyfile(data / "transposition-domain.geojson", data / "transposition-domain-wgs84.geojson")
     _run(PAYLOADS / "build-domain.payload.json", store_root, tmp_path / "work")
-    _run(PAYLOADS / "build-catalog.payload.json", store_root, tmp_path / "work")
+    # The temperature chunks need a real chunk cache: tests/test_catalog_outputs.py covers them.
+    document = payload_document("build-catalog")
+    document["actions"][0]["attributes"]["include_temperature_chunks"] = "false"
+    _run(write_payload(document, tmp_path, "build-catalog.json"), store_root, tmp_path / "work")
     assert [c[0] for c in recorder.commands] == ["geometry", "sampling-map", "fetch", "stats", "rank", "catalog"]
     geometry, fetch, catalog = recorder.commands[0], recorder.commands[2], recorder.commands[5]
     assert "--yes" in geometry and geometry[geometry.index("--out") + 1].endswith("trinity.geometry")
@@ -227,6 +233,7 @@ def test_build_domain_and_build_catalog_issue_the_archive_commands(tmp_path: Pat
     assert (out / "catalog" / "trinity.catalog").read_bytes() == (FIXTURE / "synthetic-six-storm.pyhcatlg").read_bytes()
     assert sorted(p.name for p in (out / "catalog" / "reports").iterdir()) == [".files.json", "ranked-storms.csv",
                                                                               "storm-stats.csv"]
+    assert (out / "catalog" / "aorc-cache" / "stores.json").read_text() == "{}"
 
 
 def test_unconfirmed_download_is_a_configuration_error(tmp_path: Path, monkeypatch) -> None:

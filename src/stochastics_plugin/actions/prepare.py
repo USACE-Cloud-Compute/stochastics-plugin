@@ -4,6 +4,17 @@ Engine calls: ``ResponseKernels(...).prepare()``, ``TranspositionSamplingDesign.
 ``design.prepare``, ``TranspositionEnumeration.enumerate`` and ``save_prepared``
 (``stochastics.transposition``). The summary output reports the binding, the binding fingerprint, the design's
 stratum masses (the weights the fixed-quota designs assign per stratum) and the operative arrival rate.
+
+Isopercentile normalization (optional): with a ``normal_grid`` input (a precipitation-frequency raster such as
+the Atlas 14 72-hour 1-percent grid), the catalog is normalized first: ``read_normal_grid`` warps the raster onto
+the catalog grid and ``normalize_catalog`` divides the storm blocks by it and makes it the catalog's
+climatology-adjustment grid (``stochastics.normalization``). The kernels, the design and the cache are prepared on
+the normalized catalog, which is written as the ``normalized_catalog`` output (``write_catalog_blob``, with the
+source blob's provenance, source ranks and validity grid) together with its record (contract
+``stochastics.normalization.isopercentile`` 1.0, path ``record``): the catalog blob cannot carry the record yet, so
+it travels beside the blob. ``sample-events`` samples the normalized blob, and ``export-event`` reads the record
+to normalize the exported storms exactly once. A catalog that already carries a climatology adjustment is refused
+(the ratio would be applied twice).
 """
 
 from __future__ import annotations
@@ -11,10 +22,62 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from stochastics_plugin.actions._engine import bind_geometry
-from stochastics_plugin.runtime import ActionContext, ActionSpec, refusals
+from stochastics_plugin.actions._engine import bind_geometry, load_catalog
+from stochastics_plugin.errors import ConfigurationError
+from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
-__all__ = ["SPEC", "run"]
+__all__ = ["SPEC", "normalization_record_text", "run"]
+
+
+def normalization_record_text(record: Any) -> str:
+    """The record file's text: ``to_dict()`` in its field order, two-space indentation, a final line feed."""
+    return json.dumps(record.to_dict(), indent=2) + "\n"
+
+
+def _normalize(context: ActionContext) -> tuple[Any, Any] | None:
+    """Normalize the catalog by the normal grid and write the normalized blob and its record; None without one."""
+    normal_path = context.optional_input("normal_grid")
+    if normal_path is None:
+        if context.has_output("normalized_catalog"):
+            raise ConfigurationError("The normalized_catalog output needs the normal_grid input.",
+                                     data_source="normal_grid")
+        return None
+    if not context.has_output("normalized_catalog", "record"):
+        raise ConfigurationError("Normalizing the catalog writes the normalized_catalog output (default: the blob; "
+                                 "record: its normalization record).", data_source="normalized_catalog")
+    from stochastics.catalog.blob import BlobProvenance, read_blob_header, write_catalog_blob
+    from stochastics.normalization import normalize_catalog, read_normal_grid
+
+    a = context.attributes
+    catalog, header, data_valid = load_catalog(context.input("catalog"))
+    with reading_input("catalog"):
+        provenance = read_blob_header(context.input("catalog")).provenance
+    with reading_input("normal_grid"):
+        normal = read_normal_grid(normal_path, catalog.grid, duration_hours=float(a["normal_grid_duration_hours"]),
+                                  annual_exceedance_probability=float(a["normal_grid_annual_exceedance_probability"]),
+                                  units=a["normal_grid_units"], resampling=a["normal_grid_resampling"],
+                                  band=int(a["normal_grid_band"]))
+    with refusals("the isopercentile normalization"):
+        result = normalize_catalog(catalog, normal, applied_by=a["normalization_applied_by"],
+                                   ratio_direction=a["normalization_ratio_direction"])
+        record_name = context.output_keys["normalized_catalog"]["record"].rsplit("/", 1)[-1]
+        selection = f"{provenance['selection']}; isopercentile-normalized (record {record_name})"
+        # The source blob's provenance is kept; the writer records itself as the generator.
+        fields = {name: provenance[name] for name in ("decode", "resample", "inputs_fingerprint",
+                                                      "geometry_fingerprint") if name in provenance}
+        ranks = [entry.source_rank for entry in header]
+        write_catalog_blob(result.catalog, context.output("normalized_catalog"),
+                           provenance=BlobProvenance(selection=selection, **fields),
+                           source_ranks=None if any(rank is None for rank in ranks) else ranks, data_valid=data_valid)
+    record = result.record
+    context.output("normalized_catalog", "record").write_bytes(normalization_record_text(record).encode("utf-8"))
+    context.summary["normalization"] = {
+        "applied_by": record.applied_by, "ratio_direction": record.ratio_direction,
+        "normal_grid_fingerprint": record.normal_grid_fingerprint,
+        "normal_grid_file_sha256": record.normal_grid_file_sha256,
+        "source_catalog_fingerprint": record.source_catalog_fingerprint,
+        "normalized_catalog_fingerprint": record.normalized_catalog_fingerprint}
+    return result.catalog, data_valid
 
 
 def _floats(values: Any) -> list[float]:
@@ -28,7 +91,7 @@ def run(context: ActionContext) -> None:
     from stochastics.transposition.kernels import ResponseKernels
     from stochastics.transposition.prepared import binding_fingerprint, save_prepared
 
-    binding = bind_geometry(context)
+    binding = bind_geometry(context, _normalize(context))
     with refusals("the kernel preparation"):
         kernels = ResponseKernels(binding.catalog, binding.watershed, binding.region).prepare()
     design = None

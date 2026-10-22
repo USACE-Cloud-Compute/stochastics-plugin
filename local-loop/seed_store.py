@@ -15,6 +15,7 @@ FIXTURE = Path("/fixture")
 SHG_FIXTURE = Path("/fixture-shg")
 DATA = "model-library/six-storm-fixture/baseline/data"
 SHG_DATA = "model-library/shg-storms-fixture/baseline/data"
+SHG_OUTPUT = "model-library/shg-storms-fixture/baseline/simulations"
 OBJECTS = {
     f"{DATA}/catalog/synthetic-six-storm.pyhcatlg": "synthetic-six-storm.pyhcatlg",
     f"{DATA}/geometry/watershed.geojson": "watershed.geojson",
@@ -30,9 +31,11 @@ SHG_OBJECTS = {
 SHG_DIRECTORIES = {
     f"{SHG_DATA}/domain/shg.geometry": "shg.geometry",
     f"{SHG_DATA}/domain/shg.shg4k": "shg.shg4k",
-    f"{SHG_DATA}/aorc-cache": "aorc-cache",
+    f"{SHG_OUTPUT}/catalog/aorc-cache": "aorc-cache",
 }
-"""Directory inputs: uploaded with the index (``.files.json``) a plugin output carries."""
+"""Directory inputs: uploaded with the index (``.files.json``) a plugin output carries. The AORC chunk cache goes
+where ``build-catalog`` publishes its cache (the ``aorc_cache`` path of its ``catalog`` output), which the loop
+cannot run without the AORC archive."""
 
 
 def client(profile: str):

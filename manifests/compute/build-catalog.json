@@ -38,7 +38,8 @@
       "name": "catalog",
       "paths": {
         "default": "{ATTR::scenario}/{ATTR::output_root}/catalog/trinity.catalog",
-        "reports": "{ATTR::scenario}/{ATTR::output_root}/catalog/reports"
+        "reports": "{ATTR::scenario}/{ATTR::output_root}/catalog/reports",
+        "aorc_cache": "{ATTR::scenario}/{ATTR::output_root}/catalog/aorc-cache"
       },
       "data_paths": {},
       "store_name": "FFRD"
@@ -56,7 +57,8 @@
         "first_window_start": "2022-11-01T00",
         "last_window_start": "2022-11-28T00",
         "storm_count": "2",
-        "confirm_archive_download": "true"
+        "confirm_archive_download": "true",
+        "include_temperature_chunks": "true"
       },
       "stores": [],
       "inputs": [],
