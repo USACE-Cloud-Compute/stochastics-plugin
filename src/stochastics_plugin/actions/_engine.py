@@ -107,13 +107,11 @@ def watershed_anchor(context: ActionContext, catalog: Any) -> tuple[int, int]:
 
 
 def storm_reach(region: Any) -> int:
-    """The farthest any valid placement moves a storm, in whole cells: the largest ``|rows|`` or ``|columns|`` of
-    ``stochastics.normalization.storm_displacement`` over the region's placements (0 for the identity alone)."""
-    from stochastics.normalization import storm_displacement
+    """The farthest any valid placement moves a storm, in whole cells (``stochastics.normalization.storm_reach``)."""
+    from stochastics.normalization import storm_reach as reach_of
 
     with refusals("the storm displacements"):
-        return max((max(abs(r), abs(c)) for r, c in (storm_displacement(region, int(p))
-                                                      for p in region.placement_indices)), default=0)
+        return reach_of(region)
 
 
 def normal_grid_margin(attributes: dict[str, Any], region: Any) -> int:

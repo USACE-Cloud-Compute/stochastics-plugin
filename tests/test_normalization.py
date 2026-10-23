@@ -479,3 +479,16 @@ def test_a_covering_grid_catalog_runs_under_refuse_with_a_margin_widened_normal_
         assert sorted(cells) == sorted(expected)
         for pathname, values in expected.items():
             assert np.array_equal(cells[pathname].view(np.uint32), values.view(np.uint32)), pathname
+
+
+def test_the_default_normal_grid_margin_is_the_engines_storm_reach(spy) -> None:
+    from stochastics.catalog.blob import load_blob
+
+    from stochastics_plugin.actions._engine import normal_grid_margin
+
+    calls = spy("stochastics.normalization", "storm_reach")
+    catalog, _, data_valid = load_blob(SHG_FIXTURE / "shg-storms.pyhcatlg")
+    region = _region(catalog, data_valid)
+    margin = normal_grid_margin({}, region)
+    assert len(calls) == 1 and calls[0][0][0] is region and margin > 0
+    assert normal_grid_margin({"normal_grid_margin_cells": 2}, region) == 2 and len(calls) == 1
