@@ -17,6 +17,13 @@ realization's seed. Wherever the recipe reads the realization seed (knowledge-un
 is refused (exit 2) for every one of its events, at the precheck (``check_run_alignment``) and again when the seeds
 are read (``check_seed_generator_alignment``); elsewhere the alignment is recorded in the summary only.
 
+The supported seed-generator model is its ``RealizationModel`` (the ``realization-seed-generation`` action: one
+event's seeds from the CC event identifier, realization ``floor(identifier / events_per_realization)``), which the
+check above models. The ``BlockModel`` actions number events from 1 and size each realization by Poisson block
+counts, which the fixed ``E`` of the offset formula does not describe; their ``seeds.json`` arrays serve runs that
+read no realization seed (``first_event_number`` 1, the schema default, is the event number of the array's first
+element).
+
 The seeds come from ``seeds.json`` (``stochastics_plugin.seeds.read_seed_set``) through the engine's
 ``stochastics.random.CloudComputeSeeds.from_seed_set``; ``run_seed`` (one seed for every event of the run, the
 Latin-hypercube design) is a payload attribute. Stochastics composes every stream; the plugin passes the seeds and

@@ -144,7 +144,9 @@ seed-generator-plugin (bedc5f7, `seed-generator-model.go:29`) gives event n the 
 seed (`FullUncertainty` with `catalog_uncertainty` or Mode 2, `resample-catalog`) a misaligned run is refused (exit 2) for every one of its events, at
 the precheck before any input is fetched: number the CC events from 0 (`first_event_number: 0`) with
 seed-generator's `events_per_realization` equal to E (`seed_generator_events_per_realization` declares it when it
-differs). Elsewhere the alignment is recorded in the summary.
+differs). Elsewhere the alignment is recorded in the summary. The check models seed-generator's `RealizationModel`
+(the `realization-seed-generation` action), the supported model; its `BlockModel` actions number events from 1 and
+size realizations by Poisson block counts, so their `seeds.json` serves only runs that read no realization seed.
 
 Refused (exit 2): `Predictive` with `seeds-json` (whole-run only), `realization_count` other than 1 outside
 `FullUncertainty`, an event outside `[0, R x E)`, `run_seed` without `seeds-json`, a Latin hypercube with consumers
