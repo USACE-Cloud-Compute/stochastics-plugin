@@ -72,6 +72,11 @@ after a failed publish reuses the outputs staged in its work directory. Director
 6 numerical, 7 licence (`src/stochastics_plugin/exit_codes.py`). A failure ends with one terminal `ERROR` record on
 standard error naming the failure class, the data source and the exit code.
 
+The job's credentials need `s3:ListBucket` on each store's bucket besides `s3:GetObject`, `s3:PutObject` and
+`s3:DeleteObject` on its keys. Without `s3:ListBucket`, S3 answers a request for a missing object with 403
+AccessDenied instead of 404: the first run of an action finds no marker by a refusal (exit 2), and an absent
+optional input reads as a credentials error instead of being skipped.
+
 ## Environment variables
 
 | Variable | Meaning |
