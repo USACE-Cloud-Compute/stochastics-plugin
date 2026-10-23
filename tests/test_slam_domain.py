@@ -245,3 +245,14 @@ def test_record_days_no_store_holds_are_refused(tmp_path: Path, monkeypatch) -> 
     with pytest.raises(InputError, match="holds a stamp of the record days 1980-05-01, 1980-05-02") as caught:
         _run(_document(), store_root, tmp_path / "work")
     assert caught.value.exit_code == 3
+
+
+@pytest.mark.parametrize("attributes", [{"aorc_source": "signed-mirror"}, {"confirm_archive_download": "true"},
+                                        {"archive_base_url": "https://mirror.example/aorc"}],
+                         ids=["aorc_source", "confirm_archive_download", "archive_base_url"])
+def test_download_settings_with_the_cache_input_are_refused(tmp_path: Path, attributes: dict) -> None:
+    # The aorc_cache input serves the record, so a download setting would be ignored: refused (exit 2).
+    name = next(iter(attributes))
+    with pytest.raises(ConfigurationError, match=name) as caught:
+        cli.validate_payload(cli.load_payload_file(write_payload(_document(**attributes), tmp_path)))
+    assert caught.value.exit_code == 2

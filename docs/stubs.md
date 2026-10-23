@@ -123,7 +123,9 @@ study, so the seed is not a per-event seed. `slam-compatible` uses SLAM's fixed 
 Refused (exit 2): a seed missing (corrected) or given (slam-compatible), `domain_values` missing (SIM, SIG) or given
 (`none`), a season that ends before it starts or holds no day, `record_last_year` before `record_first_year`, the
 scan-geometry attributes (`geometry_name`, `build_sampling_map`) with `slam` and the SLAM attributes with
-`scan-geometry`, an unconfirmed download, a search window that misses the grid, every engine refusal. A cache that
+`scan-geometry`, an unconfirmed download, a download setting (`aorc_source: signed-mirror`, `archive_base_url`,
+`confirm_archive_download: true`) with `aorc_chunk_source: cache-input`, a search window that misses the grid, every
+engine refusal. A cache that
 lacks a needed chunk or store is an input error (exit 3); a record year without a store, or a record day of which
 no store holds a stamp (the 1979 store starts on 1979-02-01), is refused as one before any precipitation chunk is
 fetched.
