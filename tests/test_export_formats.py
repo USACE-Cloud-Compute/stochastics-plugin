@@ -695,3 +695,11 @@ def test_a_rainyday_day_with_a_utc_offset_is_refused(chain, tmp_path: Path) -> N
         _run(document, chain["store_root"], tmp_path / "work")
     assert caught.value.exit_code == 2
 
+
+def test_the_control_end_is_the_engines(chain, tmp_path: Path, spy) -> None:
+    calls = spy("stochastics.exports.hms_met", "control_end")
+    document = _export_document(export_formats='["hms-met"]', simulation_duration_hours="9")
+    _set_output(document, "control-end")
+    _run(document, chain["store_root"], tmp_path / "work")
+    engine = _engine(chain)
+    assert calls == [((engine["catalog"].storms[engine["storm"]].storm_date, 9), {})]

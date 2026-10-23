@@ -80,7 +80,7 @@ import logging
 import math
 import shutil
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -109,7 +109,7 @@ ENGINE_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
     "hms-grid": ("stochastics.exports.hms_grid", ("GridRecord", "storm_file_name", "write_grid_file",
                                                   "STORM_CENTER_UNITS"), "HYDRO-2362"),
     "hms-met": ("stochastics.exports.hms_met", ("rewrite_met", "rewrite_control", "read_control_start",
-                                                "time_shift_minutes"), "HYDRO-2363"),
+                                                "time_shift_minutes", "control_end"), "HYDRO-2363"),
     "dss-precipitation": ("stochastics.exports.dss", ("grids_from_extracted_storm", "grids_from_extracted_temperature",
                                                       "export_storm", "write_gage_series", "grid_pathname"),
                           "HYDRO-2361"),
@@ -638,7 +638,7 @@ def _hms_met(study: _Study, target: Path, event: _Event) -> list[str]:
         else:
             start = hms_met.read_control_start(control_text)
         hours = int(a.get("simulation_duration_hours", study.duration_hours))
-        control = hms_met.rewrite_control(control_text, start=start, end=start + timedelta(hours=hours))
+        control = hms_met.rewrite_control(control_text, start=start, end=hms_met.control_end(start, hours))
         shift = hms_met.time_shift_minutes(start, storm_grid_start(storm.storm_date),
                                            additional_minutes=int(a["time_shift_additional_minutes"]))
     grid_name = study.storm_file_names()[storm_index].removesuffix(".dss")
