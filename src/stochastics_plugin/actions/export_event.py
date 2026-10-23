@@ -305,17 +305,25 @@ class _Study:
         if "first_event_number" not in a:
             raise ConfigurationError("A cc-per-event recipe is numbered by its CC event number: set "
                                      "first_event_number to the value sample-events placed the run's events with.")
-        if int(a["event_number_offset"]) != 1:
+        if "event_number_offset" in a and int(a["event_number_offset"]) != 1:
             raise ConfigurationError("event_number_offset does not apply to a cc-per-event recipe: its storms.csv "
                                      "row carries the CC event number (first_event_number plus the event's offset).")
         return (int(a["first_event_number"]) + int(cc["realization_index"]) * int(cc["event_count"])
                 + int(cc["event_index"]))
 
     def event_number_offset(self) -> int:
-        """``storms.csv event_number - event_index``: the attribute, or the CC event number of a cc-per-event row."""
+        """``storms.csv event_number - event_index``: the attribute, or the CC event number of a cc-per-event row.
+
+        For a whole-run recipe the offset defaults to ``first_event_number`` when that is given, so the row of the
+        recipe's event ``e`` is the CC event ``e + first_event_number`` that hms-runner matches, and to 1
+        (hms-mutator's numbering) otherwise.
+        """
         number = self.cc_event_number()
         if number is None:
-            return int(self.attributes["event_number_offset"])
+            a = self.attributes
+            if "event_number_offset" in a:
+                return int(a["event_number_offset"])
+            return int(a.get("first_event_number", 1))
         return number - int(self.recipe.events().columns["event_index"][0])
 
     def event(self) -> _Event:

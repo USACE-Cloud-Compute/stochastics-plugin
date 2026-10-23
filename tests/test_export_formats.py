@@ -659,3 +659,28 @@ def test_the_export_time_and_grid_arithmetic_is_the_engines(chain, tmp_path: Pat
     with pytest.raises(ConfigurationError):
         _run(inch, chain["store_root"], tmp_path / "work-inch")
     assert footprint and footprint[0][0][1:] == (storm.footprint_row, storm.footprint_column)
+
+
+def test_a_whole_run_storms_csv_is_numbered_from_first_event_number(chain, tmp_path: Path) -> None:
+    # hms-runner matches EventNumber == CC_EVENT_IDENTIFIER: under CC events numbered from first_event_number the
+    # row of the recipe's event e must carry e + first_event_number, so the offset defaults to first_event_number.
+    from stochastics.exports.storms_csv import read_storms_csv
+
+    numbers = {}
+    for name, attributes in (("from-0", {"first_event_number": "0"}),
+                             ("from-0-explicit-1", {"first_event_number": "0", "event_number_offset": "1"}),
+                             ("unnumbered", {})):
+        document = _export_document(export_formats='["storms-csv", "hms-met"]', **attributes)
+        _set_output(document, f"numbering-{name}")
+        outcome, = _run(document, chain["store_root"], tmp_path / f"work-{name}")
+        folder = chain["store"] / SHG_OUTPUT / "events" / f"numbering-{name}"
+        rows = read_storms_csv((folder / "storms-csv" / "storms.csv").read_text(encoding="utf-8"))
+        numbers[name] = [row.event_number for row in rows]
+        number = EVENT_INDEX + (0 if name == "from-0" else 1)
+        row = next(r for r in rows if r.event_number == number)
+        assert outcome.summary["hms_met"]["storm_center"] == [row.x, row.y]
+    engine = _engine(chain)
+    routed = [int(i) for i, status in zip(engine["recipe"].events()["event_index"], engine["recipe"].events()["status"],
+                                          strict=True) if int(status) == 0]
+    assert numbers["from-0"] == routed
+    assert numbers["from-0-explicit-1"] == numbers["unnumbered"] == [i + 1 for i in routed]

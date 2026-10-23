@@ -143,7 +143,9 @@ formula of the Mode 2 contract (`offset = event_number - first_event_number`, `r
 event number: `recipes/<run>/events/{ENV::CC_EVENT_NUMBER}/`. `export-event` exports that one-row recipe with
 `event_index` the CC event number and `first_event_number` (required) the run's: its `storms.csv` row carries the
 CC event number, `first_event_number + realization_index x event_count + event_index` from the recipe's `cc_event`,
-which is the `EventNumber` hms-runner matches.
+which is the `EventNumber` hms-runner matches. A whole-run recipe exported per CC event numbers its rows
+`event_index + event_number_offset`, the offset defaulting to `first_event_number` when that is given (else 1), so
+the row of recipe event e is CC event e + `first_event_number`.
 
 seed-generator-plugin (bedc5f7, `seed-generator-model.go:29`) gives event n the realization seed of
 `floor(n / events_per_realization)`, counted from the CC event number. Wherever the recipe reads the realization
