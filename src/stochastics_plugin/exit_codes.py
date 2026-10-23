@@ -251,6 +251,9 @@ def classify(error: BaseException) -> ExitClassification:
         if isinstance(status, int) and (status == 429 or status >= 500):
             return _result(ExitCode.TRANSIENT, f"HTTP {status}: retry")
         return _result(ExitCode.INTERNAL, f"HTTP {status}")
+    if any(module == "http.client" and name == "InvalidURL" for module, name in names):
+        # A malformed URL (archive_base_url, a store endpoint) will never be reached by retrying.
+        return _result(ExitCode.CONFIGURATION, "http.client InvalidURL: the URL is malformed")
     if any(module == "urllib.error" and name == "URLError" for module, name in names) or any(
             module == "http.client" for module, _ in names[:1]):
         return _result(ExitCode.TRANSIENT, f"{names[0][0]} {names[0][1]}: the endpoint was not reached")

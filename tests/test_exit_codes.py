@@ -174,3 +174,11 @@ def test_a_refused_coordinate_reference_system_is_a_configuration_error() -> Non
     with pytest.raises(pyproj.exceptions.CRSError) as caught:
         pyproj.CRS("not-a-crs")
     assert classify(caught.value).code == ExitCode.CONFIGURATION
+
+
+def test_a_malformed_url_is_not_transient() -> None:
+    import http.client
+
+    classified = classify(http.client.InvalidURL("nonnumeric port: 'x'"))
+    assert classified.code == ExitCode.CONFIGURATION and not classified.retryable
+    assert classify(http.client.RemoteDisconnected("closed")).code == ExitCode.TRANSIENT
