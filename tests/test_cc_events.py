@@ -330,3 +330,10 @@ def test_event_key_templates_name_the_event() -> None:
     assert event_key("simulations/recipes/run/events/{event_number}", 7) == "simulations/recipes/run/events/7"
     with pytest.raises(ConfigurationError):
         event_key("simulations/recipes/run", 7)
+
+
+def test_the_events_per_realization_come_from_the_engine(sst_store, tmp_path: Path, spy) -> None:
+    calls = spy("stochastics.recipe.sst", "fixed_quota_events_per_realization")
+    store_root, _ = sst_store
+    outcome, = _run(_sst_event(3), store_root, tmp_path / "work")
+    assert len(calls) == 1 and calls[0][0][3] == 5 and outcome.summary["cc_event"]["event_count"] == EVENTS

@@ -98,7 +98,10 @@ def precheck(attributes: dict[str, Any]) -> None:
                                  "areal_reduction_source is 'none'.")
     magnitude = magnitude_of(attributes)
     if attributes["seed_source"] == "seeds-json":
-        events = int(magnitude.number_of_bins) * int(attributes["events_per_magnitude_bin"])
+        from stochastics.recipe.rainfall import magnitude_events_per_realization
+
+        with refusals("the magnitude stratification"):
+            events = magnitude_events_per_realization(magnitude, int(attributes["events_per_magnitude_bin"]))
         cc_position(int(attributes["event_number"]), int(attributes["first_event_number"]), events,
                     int(attributes["realization_count"]))
         if attributes["uncertainty_mode"] == "FullUncertainty":

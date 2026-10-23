@@ -106,11 +106,12 @@ def _storm_transposition(context: ActionContext) -> tuple[Any, Any]:
     kernels = _kernels(context, binding)
     options: dict[str, Any] = {}
     if a["seed_source"] == "seeds-json":
-        # The stratum count is the prepared design's, as the generator prepares its own copy.
+        from stochastics.recipe.sst import fixed_quota_events_per_realization
+
+        # The prepared design's strata times the quota, as the generator prepares its own copy.
         with refusals("the transposition design"):
-            work = design.clone()
-            work.prepare(binding.catalog, kernels)
-        events = int(work.stratum_count) * int(a["events_per_stratum"])
+            events = fixed_quota_events_per_realization(design, binding.catalog, kernels,
+                                                        int(a["events_per_stratum"]))
         position = cc_position(int(a["event_number"]), int(a["first_event_number"]), events,
                                int(a["realization_count"]))
         seeds, event = read_cc_seeds(context, position, a.get("run_seed"),

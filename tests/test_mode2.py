@@ -252,3 +252,10 @@ def test_runtime_errors_that_are_not_unrepresentable_values_keep_their_class(err
     with pytest.raises(BaseException) as caught:
         _mode2._generate()
     assert int(classify(caught.value).code) == code
+
+
+def test_the_events_per_realization_come_from_the_engine(tmp_path: Path, spy) -> None:
+    calls = spy("stochastics.recipe.rainfall", "magnitude_events_per_realization")
+    store_root, _ = mode2_store(tmp_path)
+    outcome, = _run(payload_document("rainfall-frequency-seeds"), store_root, tmp_path / "work")
+    assert calls and calls[0][0][1] == 2 and outcome.summary["cc_event"]["event_count"] == 4
