@@ -185,7 +185,10 @@ def refusals(what: str) -> Iterator[None]:
 
 @contextlib.contextmanager
 def reading_input(name: str) -> Iterator[None]:
-    """Turn a failure to read or validate an input (``OSError``, ``ValueError``, ``KeyError``) into an input error.
+    """Turn a failure to read or validate an input (``OSError``, ``ValueError``, ``LookupError``) into an input error.
+
+    ``LookupError`` covers the engine's lookups of what an input lacks (a day no AORC store holds, a store year
+    absent from a chunk cache's snapshot) as well as ``KeyError``.
 
     A failure that ``classify`` finds retryable keeps its own class: a full disk (exit 5), a reset connection or a
     timeout (exit 4) say nothing about the input, and the platform may retry them.
@@ -194,7 +197,7 @@ def reading_input(name: str) -> Iterator[None]:
         yield
     except PluginError:
         raise
-    except (OSError, ValueError, KeyError, EOFError) as error:
+    except (OSError, ValueError, LookupError, EOFError) as error:
         if classify(error).retryable:
             raise
         raise InputError(f"Input {name!r} cannot be read: {type(error).__name__}: {error}", data_source=name) from error

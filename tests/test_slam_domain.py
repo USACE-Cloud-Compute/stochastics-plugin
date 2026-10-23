@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from stochastics_plugin import cli
-from stochastics_plugin.errors import ConfigurationError
+from stochastics_plugin.errors import ConfigurationError, InputError
 from tests.conftest import SLAM_FIXTURE, SLAM_OUTPUT, payload_document, seed_slam_store, write_payload
 
 pytestmark = pytest.mark.engine
@@ -197,3 +197,11 @@ def test_scan_geometry_refuses_slam_attributes(tmp_path: Path) -> None:
     document["actions"][0]["attributes"]["domain_bootstrap_seed"] = "5"
     with pytest.raises(ConfigurationError, match="belong to domain_method 'slam'"):
         _run(document, store_root, tmp_path / "work")
+
+
+def test_a_record_year_the_cache_lacks_is_an_input_error(tmp_path: Path) -> None:
+    # The cache holds the stores 1980 to 1987; the engine's lookup of 1979 is a LookupError, an unreadable input.
+    store_root, _ = _store(tmp_path)
+    with pytest.raises(InputError, match="1979") as caught:
+        _run(_document(record_first_year="1979"), store_root, tmp_path / "work")
+    assert caught.value.exit_code == 3
