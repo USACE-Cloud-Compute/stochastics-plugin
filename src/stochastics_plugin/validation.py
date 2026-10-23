@@ -107,7 +107,20 @@ def coerce_attributes(attributes: Mapping[str, Any], schema: Mapping[str, Any]) 
 
 
 def apply_defaults(attributes: Mapping[str, Any], schema: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the attributes with every schema default filled in for an absent attribute."""
+    """Return the attributes with every schema default filled in for an absent attribute.
+
+    Parameters
+    ----------
+    attributes : mapping
+        The given attributes.
+    schema : mapping
+        The action schema.
+
+    Returns
+    -------
+    dict
+        A copy of the attributes with each absent attribute's default (a deep copy).
+    """
     properties = schema.get("properties", {}).get("attributes", {}).get("properties", {})
     filled = dict(attributes)
     for name, prop in properties.items():
@@ -118,7 +131,20 @@ def apply_defaults(attributes: Mapping[str, Any], schema: Mapping[str, Any]) -> 
 
 def action_document(attributes: Mapping[str, Any], inputs: Mapping[str, Mapping[str, str]],
                     outputs: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
-    """Assemble the document an action schema validates."""
+    """Assemble the document an action schema validates.
+
+    Parameters
+    ----------
+    attributes : mapping
+        The action's attributes.
+    inputs, outputs : mapping
+        Data source name to path key to data-source path.
+
+    Returns
+    -------
+    dict
+        ``{"attributes": ..., "inputs": ..., "outputs": ...}``.
+    """
     return {"attributes": dict(attributes), "inputs": {k: dict(v) for k, v in inputs.items()},
             "outputs": {k: dict(v) for k, v in outputs.items()}}
 

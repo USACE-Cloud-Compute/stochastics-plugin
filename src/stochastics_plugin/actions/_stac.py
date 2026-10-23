@@ -15,7 +15,7 @@ computed by the engine (``stochastics.archive.mirror.stats.valid_transposition_r
 the coordinates of the first window's store in the run's chunk cache.
 
 Not written: ``aorc:transform`` and ``aorc:max_precip_location`` (the statistics table does not carry the placement
-shift, and the location of the largest accumulation is not computed by Stochastics, HYDRO-2367), and thumbnails
+shift, and the location of the largest accumulation is not computed by Stochastics), and thumbnails
 (``stochastics.exports.thumbnails`` needs the storms' native-grid accumulations and the ``plots`` extra); items
 list no ``thumbnail`` asset.
 
@@ -70,7 +70,25 @@ def _created_time(text: str | None) -> datetime:
 
 
 def read_domain_polygon(path: Path, name: str) -> dict[str, Any]:
-    """Return the one Polygon of a GeoJSON file (a FeatureCollection of one feature, a Feature or a geometry)."""
+    """Return the one Polygon of a GeoJSON file (a FeatureCollection of one feature, a Feature or a geometry).
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The GeoJSON file, in longitude and latitude.
+    name : str
+        The data source the file came from, named in an input error.
+
+    Returns
+    -------
+    dict
+        The GeoJSON Polygon geometry.
+
+    Raises
+    ------
+    InputError
+        If the file is not GeoJSON or holds anything but one Polygon.
+    """
     with reading_input(name):
         document = json.loads(path.read_bytes().decode("utf-8"))
         if document.get("type") == "FeatureCollection":
@@ -92,6 +110,23 @@ def valid_transposition_region(geometry: Any, coordinates: Any) -> dict[str, Any
     clips the statistics to), on the coordinates of a store the run cached; its refusal (no valid stride-4
     placement, footprints that form more than one polygon, coordinates that do not reproduce the domain grid) is an
     input error.
+
+    Parameters
+    ----------
+    geometry : stochastics.archive.scan_geometry.ScanGeometry
+        The scan geometry (``read_geometry``).
+    coordinates : object
+        The store coordinates of one cached store (``read_store_coordinates``).
+
+    Returns
+    -------
+    dict
+        The GeoJSON Polygon.
+
+    Raises
+    ------
+    InputError
+        When the engine refuses the region.
     """
     from stochastics.archive.mirror.stats import valid_transposition_region as engine_region
 
@@ -139,7 +174,28 @@ def _storm_items(stac: Any, catalog: Any, header: list[Any], statistics_path: Pa
 
 def write_catalog_stac(context: ActionContext, blob: Path, reports: Path, geometry_path: Path,
                        cache_root: Path) -> dict[str, Any]:
-    """Write the catalog's STAC tree into the ``catalog/stac`` output; return its summary."""
+    """Write the catalog's STAC tree into the ``catalog/stac`` output.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The ``build-catalog`` context: the ``watershed`` and ``transposition_domain`` inputs, the STAC attributes
+        and the ``catalog/stac`` output.
+    blob : pathlib.Path
+        The catalog blob the run wrote.
+    reports : pathlib.Path
+        The run's reports directory (``storm-stats.csv``, ``ranked-storms.csv``).
+    geometry_path : pathlib.Path
+        The scan geometry directory.
+    cache_root : pathlib.Path
+        The run's chunk cache, whose first window's store gives the coordinates.
+
+    Returns
+    -------
+    dict
+        The collection id, the item count, the blob's href and whether the domain files are the ones the
+        geometry records.
+    """
     from stochastics.archive.cache import ChunkCache
     from stochastics.archive.scan_geometry import read_geometry
     from stochastics.archive.stamps import read_store_coordinates
@@ -212,8 +268,29 @@ def catalog_stac_item(root: Path, duration_hours: int, rank: int, storm_date: da
                       catalog_checksums: dict[str, Path]) -> tuple[dict[str, Any], str]:
     """Return the catalog tree's item of a storm and its collection id, checked against the catalog.
 
-    ``catalog_checksums`` maps a data source name to the blob whose ``file:checksum`` the collection's
-    ``catalog_blob`` asset must equal (the ``catalog`` input, or the ``source_catalog`` of a normalized catalog).
+    Parameters
+    ----------
+    root : pathlib.Path
+        The local copy of the ``catalog_stac`` tree.
+    duration_hours : int
+        The catalog's storm duration, which names the collection (``<D>hr-events``).
+    rank : int
+        The storm's rank, which names its item.
+    storm_date : datetime.datetime
+        The storm's start, checked against the item's.
+    catalog_checksums : dict
+        Data source name to the blob whose ``file:checksum`` the collection's ``catalog_blob`` asset must equal
+        (the ``catalog`` input, or the ``source_catalog`` of a normalized catalog).
+
+    Returns
+    -------
+    tuple
+        ``(item, collection id)``: the parsed item document and its collection's id.
+
+    Raises
+    ------
+    InputError
+        If the tree lacks the collection or item, or its blob checksum or storm date differs.
     """
     from stochastics.exports import stac
 
@@ -277,6 +354,17 @@ def _export(stac: Any, directory: Path, relative: str) -> Any:
 
 def write_event_item(directory: Path, item: dict[str, Any], written: list[str], file_name: str) -> str:
     """Write the event's standalone item: the catalog item of its storm with every written file as an asset.
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        The event's output directory.
+    item : dict
+        The catalog item of the event's storm (``catalog_stac_item``).
+    written : list of str
+        The files the run wrote, relative to ``directory``.
+    file_name : str
+        The item's file name below ``stac-item/``.
 
     Returns
     -------

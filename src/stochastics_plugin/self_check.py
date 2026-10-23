@@ -114,7 +114,19 @@ def _engine_functions() -> dict[str, str]:
 
 
 def run_self_check(payloads: Path | None = None) -> int:
-    """Run every check, print the report, and return the exit code."""
+    """Run every check and print the report.
+
+    Parameters
+    ----------
+    payloads : pathlib.Path, optional
+        The directory of sample payloads to validate (the first of ``PAYLOAD_LOCATIONS`` that exists when
+        omitted).
+
+    Returns
+    -------
+    int
+        The exit code: 0 when every check passes.
+    """
     from stochastics_plugin.cli import load_payload_file, validate_payload
 
     report: dict[str, Any] = {"identity": engine_identity()}

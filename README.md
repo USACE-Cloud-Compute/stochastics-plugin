@@ -11,8 +11,8 @@ inputs, and resample catalogs for knowledge uncertainty. It replaces `storm-clou
 and `slam-plugin`; a sibling fan-in plugin (`frequency-curve-plugin`) assembles frequency curves from the
 per-event responses. Every computation is a Stochastics call; nothing scientific is implemented here.
 
-Status: scaffold for the December 2026 cloud test. Stubs: [docs/stubs.md](docs/stubs.md). Local loop:
-[docs/local-loop.md](docs/local-loop.md).
+Status: alpha. Stubs: [docs/stubs.md](docs/stubs.md). Local loop: [docs/local-loop.md](docs/local-loop.md).
+Mode 2 input contract: [docs/design/mode2-input-contract.md](docs/design/mode2-input-contract.md).
 
 ## Runtime
 
@@ -85,7 +85,31 @@ standard error naming the failure class, the data source and the exit code.
 
 ## Development
 
-`CLAUDE.md` lists the commands. `stochastics-plugin run-local --payload payloads/chain.payload.json --store-root
+The development environment needs the .NET 10 runtime, a Stochastics checkout and an RMC.Numerics checkout whose
+`python/rmc-numerics` has `Numerics.dll` staged:
+
+```
+python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 446d70e
+py -3.12 -m venv .venv
+.venv/Scripts/python -m pip install -e <Numerics checkout>/python/rmc-numerics
+.venv/Scripts/python -m pip install "./build/stochastics-src[archive,catalogs,domain,geo,netcdf]"
+.venv/Scripts/python -m pip install -e ".[test]"
+.venv/Scripts/python -m ruff check src tests scripts
+.venv/Scripts/python -m pytest
+docker build --build-context rmcnumerics=<Numerics checkout>/python/rmc-numerics \
+             --build-context stochastics=build/stochastics-src -t stochastics-plugin:local .
+docker run --rm stochastics-plugin:local --self-check
+docker build --build-context rmcnumerics=<Numerics checkout>/python/rmc-numerics \
+             --build-context stochastics=build/stochastics-src --target test -t stochastics-plugin:test .
+docker run --rm stochastics-plugin:test
+python scripts/freeze_constraints.py      # after a dependency change (builder stage)
+```
+
+The test suite includes two documentation gates: `tests/test_docstrings.py` (numpydoc docstrings on every public
+object) and `tests/test_public_labels.py` (no internal labels, private paths or working records in tracked text).
+Both read the source tree, so the test image, which holds no checkout and no numpydoc, skips them.
+
+`stochastics-plugin run-local --payload payloads/chain.payload.json --store-root
 <dir>` runs a payload against local directories (one folder per store); `stochastics-plugin validate <payload>`
 validates payload files; `stochastics-plugin --self-check` is the container smoke test (identities, the loaded
 `Numerics.dll` SHA-256, engine imports, every sample payload).

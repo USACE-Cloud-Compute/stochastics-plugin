@@ -8,12 +8,11 @@ runs.
 
 | Action | Request | Missing | HYDRO issue | Lights up when |
 |---|---|---|---|---|
-| `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization`; `stac-item` without `stochastics.exports.stac` | the module or function, named in the message | HYDRO-2361 to HYDRO-2364 by format; HYDRO-2360; HYDRO-2367 | a build from commit `3fd72fb` (o3/integration-3) or later |
+| `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization`; `stac-item` without `stochastics.exports.stac` | the module or function, named in the message | HYDRO-2361 to HYDRO-2364 by format; HYDRO-2360; HYDRO-2367 | a Stochastics build that provides the module (every build `scripts/stage_stochastics.py` stages does) |
 
 ## How export-event calls the export writers
 
-There is no common entry point: `export-event` calls each module's public functions (the scaffold's guessed
-`export_event(...)` is gone). `ENGINE_EXPORTERS` in `src/stochastics_plugin/actions/export_event.py` lists, per
+There is no common entry point: `export-event` calls each module's public functions. `ENGINE_EXPORTERS` in `src/stochastics_plugin/actions/export_event.py` lists, per
 format, the module, the functions it calls and the HYDRO issue; a build without them is the stub of the last row
 above.
 
@@ -33,7 +32,7 @@ record), and the `.grid` modified time (`grid_modified_time`, required so the `.
 cc-standards STD-DET-008). The sub-basin hyetographs have no producer in the plugin chain yet; the input is a CSV the
 plugin defines (a header of sub-basin names, one row of depths per interval).
 
-## Decisions wired in this build (owner, 2026-10-22)
+## HEC-HMS clock, DSS source and `.grid` time
 
 - **HEC-HMS clock.** `control_start_rule: storm-start` is the default: the `.control` starts at the catalog storm's
   own historical date and the `.met` time shift is zero. The recipe's month anchor stays in `storms.csv`
@@ -44,7 +43,7 @@ plugin defines (a header of sub-basin names, one row of depths per interval).
   fallback.
 - **`.grid` time.** `grid_modified_time` is required with `hms-grid`; no writer reads the clock.
 
-## Isopercentile normalization (HYDRO-2360)
+## Isopercentile normalization
 
 `prepare` with a `normal_grid` input normalizes the catalog (`read_normal_grid`, `normalize_catalog`) and prepares
 the kernels on the normalized catalog. The normalized blob is the `normalized_catalog` output and its record
@@ -58,11 +57,11 @@ samples the normalized blob. `export-event` declares the record as `normalizatio
 - `applied_by: hec_hms`: the raw storm is written and `hms-bias-grid` stages the `normal_grid` file unchanged after
   `require_bias_grid_file` checks its SHA-256 against the record (`hms_applies_bias_grid: true`).
 - The normal grid must cover the transposition domain and every cell a placement moves a storm's footprint to.
-  `prepare` and `export-event` read it with `read_normal_grid(..., margin_cells=N)` (Stochastics f44dccc): the
+  `prepare` and `export-event` read it with `read_normal_grid(..., margin_cells=N)`: the
   catalog grid widened by N cells on every side, `normal_grid_margin_cells` when given, else the storms' reach (the
   largest row or column move `storm_displacement` gives any valid placement of the bound watershed and domain;
   both actions derive it from the same binding, so the record's normal-grid fingerprint agrees). The engine refuses
-  (`normalization_outside_grid: refuse`, the default, owner 2026-10-22) only cells moved off the normal grid, so a
+  (`normalization_outside_grid: refuse`, the default) only cells moved off the normal grid, so a
   catalog whose grid is its storms' covering grid runs under `refuse`, provided the raster covers the widened grid
   (`read_normal_grid` refuses gaps, exit 3). `payloads/isopercentile.payload.json` normalizes the covering-grid
   catalog `shg-storms.pyhcatlg` this way and every event of its recipe exports; `shg-storms-wide.pyhcatlg` (a
@@ -76,12 +75,12 @@ samples the normalized blob. `export-event` declares the record as `normalizatio
 
 The scaling is the engine's `normalized_shg_grids` (the grid-level twin of `normalized_storm_block`, bit-equal to it
 on every cell with data; tested), and the cache and catalog routes are bit-identical. How HEC-HMS is told to apply a bias
-grid in an SST run is a HEC question (HYDRO-2371); `hms_applies_bias_grid` records the run's setting until the
+grid in an SST run is not yet documented by HEC; `hms_applies_bias_grid` records the run's setting until the
 `.met` key is known.
 
-## SLAM transposition domains (HYDRO-2368)
+## SLAM transposition domains
 
-`build-domain` with `domain_method: slam` draws SLAM transposition domains with `stochastics.domain` (the port of
+`build-domain` with `domain_method: slam` draws SLAM transposition domains with `stochastics.domain` (derived from
 SLAM-SIGSIM and slam-plugin, both MIT; their licence texts ship in `stochastics/domain/LICENSES/`), in
 `stochastics_plugin.actions._slam`:
 
@@ -103,7 +102,7 @@ SLAM-SIGSIM and slam-plugin, both MIT; their licence texts ship in `stochastics/
   member), and optionally `domain/run_metadata` (format `stochastics.plugin.domain-run` 1.0: the run metadata, the
   record, the search-window grid, the coarsening factor, the watershed area and the gap fills).
 
-A scan-geometry `build-domain` builds on one SLAM domain (owner decision, 2026-10-23): when its
+A scan-geometry `build-domain` builds on one SLAM domain: when its
 `transposition_domain` input is a SLAM file, `transposition_domain_selection` names the domain, with no default:
 `similarity[:mean|median]:<size multiplier>` or `significance[:mean|median]:<level>` (for example
 `similarity:mean:2`, `significance:0.05`; the composite, when given, must be the file's, and the number the
@@ -126,9 +125,9 @@ scan-geometry attributes (`geometry_name`, `build_sampling_map`) with `slam` and
 `scan-geometry`, an unconfirmed download, a search window that misses the grid, every engine refusal. A cache that
 lacks a needed chunk or store is an input error (exit 3).
 
-## Per-event seeding (HYDRO-1334; Stochastics 61e8a4c, contracts revision 37)
+## Per-event seeding (Stochastics contracts revision 37)
 
-`seed_source: seeds-json` lights up in `sample-events` (both families) and `resample-catalog`: one CC event is one
+`seed_source: seeds-json` is served by `sample-events` (both families) and `resample-catalog`: one CC event is one
 recipe row (layout `cc-per-event`). The plugin reads the event's entry of `seeds.json` (`read_seed_set`; `block_seed`
 required), hands it to `stochastics.random.CloudComputeSeeds.from_seed_set`, places the event with the offset
 formula of the Mode 2 contract (`offset = event_number - first_event_number`, `realization_index = offset // E`,
@@ -150,7 +149,7 @@ Refused (exit 2): `Predictive` with `seeds-json` (whole-run only), `realization_
 `FullUncertainty`, an event outside `[0, R x E)`, `run_seed` without `seeds-json`, a Latin hypercube with consumers
 and no `run_seed` (the engine's `cc-seeds`). A seeds entry without `block_seed` is an input error (exit 3).
 
-The fan-in belongs to the frequency-curve plugin (HYDRO-4010), which routes the responses. The plugin side is
+The fan-in belongs to the frequency-curve plugin, which routes the responses. The plugin side is
 `stochastics_plugin.cc_runs`: `cc_event_numbers` and `event_key` enumerate the run's keys from a template (no
 listing), `gather_cc_events` reads each event's recipe and responses, takes the failed events from the job
 statuses, and refuses (exit 3, listing the event numbers) absent events whose weights depend on their own draws
@@ -158,10 +157,10 @@ statuses, and refuses (exit 3, listing the event numbers) absent events whose we
 `table()` is `stochastics.postprocess.cc_events.event_table_from_cc_events`. `local-loop/fan_in.py` uses it on the
 loop's per-event runs.
 
-## Rainfall frequency, Mode 2 (HYDRO-4004)
+## Rainfall frequency, Mode 2
 
-`recipe_design_family: rainfall-frequency` implements `docs/design/mode2-input-contract.md` (owner, 2026-10-22,
-all fourteen recommended answers) in `stochastics_plugin.actions._mode2`:
+`recipe_design_family: rainfall-frequency` implements `docs/design/mode2-input-contract.md` in
+`stochastics_plugin.actions._mode2`:
 
 - inputs: `frequency_curve` (dispatched on its `contract`: `hydroforcing.frequency.curve`,
   `hydroforcing.frequency.tabular`, `stochastics.recipe.stored-point-mean`, `stochastics.recipe.stored-point-table`,
@@ -176,14 +175,14 @@ all fourteen recommended answers) in `stochastics_plugin.actions._mode2`:
 - exit codes (contract §4): storm-transposition attributes or inputs set, `Predictive` with `seeds-json`, an
   `event_manifest` output, inconsistent areal-reduction attributes, a stratification `from_dict` refuses, an event
   outside the run, grid mismatch, every generator refusal: 2; unreadable or unknown records: 3; an unrepresentable
-  quantile or scale (the generator's bare `RuntimeError`, gap G10): 6; a recipe that does not bind to its documents
+  quantile or scale (the generator's bare `RuntimeError`, a gap of the contract): 6; a recipe that does not bind to its documents
   (`check_recipe`): 1.
 
 `payloads/rainfall-frequency.payload.json` (whole run) and `payloads/rainfall-frequency-seeds.payload.json` (one CC
 event of a three-realization `FullUncertainty` run with the Latin hypercube from `run_seed`) run on
-`tests/fixtures/mode2`. The materialization and HEC-HMS hand-off of a Mode 2 event are gaps G7/G11 of the contract.
+`tests/fixtures/mode2`. The materialization and HEC-HMS hand-off of a Mode 2 event are gaps of the contract (section 9).
 
-## STAC metadata (HYDRO-2367)
+## STAC metadata
 
 `build-catalog`'s optional `catalog/stac` output is the catalog's STAC tree as a stormhub build publishes it,
 written by `stochastics.exports.stac.write_storm_catalog`: `catalog.json`, `hydro_domains/` (the watershed and the
@@ -202,7 +201,7 @@ must be the `catalog` input's, or the `source_catalog`'s for a normalized catalo
 event, not a collection per run: each export-event job is one CC event with one immutable output directory, and
 the item lists exactly that directory's files; a collection of every event would need a fan-in step.
 
-## Signed AORC mirror (HYDRO-2365)
+## Signed AORC mirror
 
 `aorc_source: signed-mirror` (`build-catalog`; `export-event` with `aorc_chunk_source: archive`) reads AORC from a
 credentialed bucket with signed requests (`stochastics.archive.s3.S3ObjectSource`); `noaa-anonymous` (the default)
@@ -231,8 +230,8 @@ finds its checkpoint.
 - Forced storm dates (`build-catalog` `forced_dates`, `forced_mode`, `forced_arrival_rate`) are passed to
   `stochastics archive catalog`; the forced-storms record (`stochastics.forcing.forced-storms` 1.0) is the
   `catalog/forced_storms` output. No later action reads it yet: the arrival-rate calibrator and the bootstrap
-  multiset rate would read it once Stochastics accepts it (forced-dates notes, consumer edits 1 and 2).
-- STAC fields left out (HYDRO-2367): `aorc:transform` (the statistics table carries no placement shift),
+  multiset rate would read it once Stochastics accepts it.
+- STAC fields left out: `aorc:transform` (the statistics table carries no placement shift),
   `aorc:max_precip_location` (Stochastics does not compute it; stormhub finds it on the native AORC grid) and the
   storm thumbnails (`stochastics.exports.thumbnails` needs each storm's native-grid accumulation and the `plots`
   extra, which the image does not install). The items list no `thumbnail` asset, so no link dangles.
@@ -242,4 +241,4 @@ finds its checkpoint.
 - `build-domain` has no `aorc_source`: its probe download runs `stochastics archive geometry`, whose `--source s3`
   reads only the process environment (the job-role route needs a source object the command cannot take).
 - The materialization adapter (`stochastics.forcing.materialized` 1.0, split design §7.6) is planned in
-  Stochastics (G5); `export-event` will gain its profiles when it exists.
+  Stochastics; `export-event` will gain its profiles when it exists.

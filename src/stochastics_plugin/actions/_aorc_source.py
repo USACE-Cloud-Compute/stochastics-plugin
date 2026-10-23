@@ -46,7 +46,18 @@ _FALSE = frozenset({"0", "false", "no"})
 
 
 def precheck_source(attributes: Mapping[str, Any]) -> None:
-    """Refuse ``archive_base_url`` with the signed mirror: the mirror's location comes from the environment."""
+    """Refuse ``archive_base_url`` with the signed mirror: the mirror's location comes from the environment.
+
+    Parameters
+    ----------
+    attributes : dict
+        The validated attributes.
+
+    Raises
+    ------
+    ConfigurationError
+        If ``aorc_source`` is ``signed-mirror`` and ``archive_base_url`` is given.
+    """
     if attributes.get("aorc_source", ANONYMOUS) == SIGNED_MIRROR and "archive_base_url" in attributes:
         raise ConfigurationError("archive_base_url names an anonymous root; with aorc_source 'signed-mirror' the "
                                  "AORC credentials profile (AORC_AWS_S3_BUCKET or AORC_S3_BASE_URL) names the mirror.")
@@ -123,6 +134,12 @@ def signed_mirror(environment: Mapping[str, str], **settings: Any) -> Any:
     **settings
         Further ``S3ObjectSource`` settings (retries, timeouts).
 
+    Returns
+    -------
+    stochastics.archive.s3.S3ObjectSource
+        The mirror's object source: static keys from the ``AORC`` credentials profile, or the job role's
+        credentials through boto3's default chain.
+
     Raises
     ------
     ConfigurationError
@@ -153,6 +170,18 @@ def aorc_object_source(attributes: Mapping[str, Any], environment: Mapping[str, 
 
     None means the anonymous route: ``stochastics archive fetch`` (``--base-url`` when ``archive_base_url`` is
     given) and ``HttpObjectSource`` for the temperature chunks.
+
+    Parameters
+    ----------
+    attributes : mapping
+        The validated attributes (``aorc_source``).
+    environment : mapping
+        The process environment.
+
+    Returns
+    -------
+    stochastics.archive.s3.S3ObjectSource or None
+        The signed mirror's source, or None for the anonymous route.
     """
     if attributes.get("aorc_source", ANONYMOUS) != SIGNED_MIRROR:
         return None

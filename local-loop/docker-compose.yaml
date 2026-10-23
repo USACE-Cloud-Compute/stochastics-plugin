@@ -5,8 +5,8 @@
 #   docker compose -f local-loop/docker-compose.yaml run --rm seed        # buckets + the fixtures
 #   docker compose -f local-loop/docker-compose.yaml down -v              # cleanup
 #
-# MinIO is the reference store, but its images could not be pulled from Docker Hub here (2026-10-22: "pull access
-# denied for minio/minio"); moto's S3 server is the default and speaks the same API. Both listen on host port 9000,
+# MinIO is the reference store, but its images cannot always be pulled from Docker Hub ("pull access denied for
+# minio/minio"), so moto's S3 server is the default; it speaks the same API. Both listen on host port 9000,
 # so the plugin manifest and local.env are the same for either.
 services:
   s3:

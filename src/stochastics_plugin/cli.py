@@ -50,6 +50,16 @@ def load_payload_file(path: Path) -> Any:
 
     The substitution (``{ATTR::name}``, ``{ENV::NAME}``) is the SDK's ``PluginManager`` code, run on a manager
     built without its store connection, so a local run resolves paths exactly as a cloud run does.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The payload JSON file.
+
+    Returns
+    -------
+    cc.plugin_manager.Payload
+        The payload with its templates substituted.
     """
     from cc.plugin_manager import Iomgr, Payload, PluginManager
 
@@ -91,7 +101,18 @@ def _actions(payload: Any) -> list[tuple[Any, str]]:
 
 
 def validate_payload(payload: Any) -> list[str]:
-    """Validate every action of a payload against its schema (no store is touched); return the action names."""
+    """Validate every action of a payload against its schema (no store is touched).
+
+    Parameters
+    ----------
+    payload : cc.plugin_manager.Payload
+        The payload.
+
+    Returns
+    -------
+    list of str
+        The action names, in payload order.
+    """
     names = []
     for action, name in _actions(payload):
         resolver = DataSourceResolver(payload, action, lambda store: None)
@@ -102,7 +123,26 @@ def validate_payload(payload: Any) -> list[str]:
 
 def run_payload(payload: Any, store_factory: Callable[[Any], Any], *, work_root: Path | None = None,
                 environment: dict[str, str] | None = None, keep_work_directory: bool = False) -> list[ActionOutcome]:
-    """Validate every action, then run them in order."""
+    """Validate every action, then run them in order.
+
+    Parameters
+    ----------
+    payload : cc.plugin_manager.Payload
+        The payload.
+    store_factory : callable
+        Builds an ``ObjectStore`` from an SDK ``DataStore``.
+    work_root : pathlib.Path, optional
+        The parent of the actions' work directories (``default_work_root`` when omitted).
+    environment : dict, optional
+        The environment the actions read (the process environment when omitted).
+    keep_work_directory : bool, optional
+        Whether a successful action's work directory is kept.
+
+    Returns
+    -------
+    list of ActionOutcome
+        One outcome per action, in payload order.
+    """
     validate_payload(payload)
     outcomes = []
     for action, name in _actions(payload):

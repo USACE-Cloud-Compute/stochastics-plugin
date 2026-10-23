@@ -28,7 +28,18 @@ __all__ = ["SPEC", "precheck", "run"]
 
 
 def precheck(attributes: dict[str, Any]) -> None:
-    """Refuse a CC event outside the run, and the per-event attributes without seeds-json (exit 2)."""
+    """Refuse a CC event outside the run, and the per-event attributes without seeds-json (exit 2).
+
+    Parameters
+    ----------
+    attributes : dict
+        The validated attributes, defaults included.
+
+    Raises
+    ------
+    ConfigurationError
+        For a request the action refuses (exit 2); a stub is an ``UnsupportedRequestError``.
+    """
     if attributes["seed_source"] == "seeds-json":
         if "events_per_realization" not in attributes:
             raise ConfigurationError("seed_source 'seeds-json' needs events_per_realization (the CC events of one "
@@ -43,7 +54,13 @@ def precheck(attributes: dict[str, Any]) -> None:
 
 
 def run(context: ActionContext) -> None:
-    """Draw the realizations (or the CC event's one realization) and write their tables."""
+    """Draw the realizations (or the CC event's one realization) and write their tables.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The ``resample-catalog`` context: the ``catalog`` input (and ``seeds``) and the ``catalog_realizations`` output.
+    """
     from stochastics.catalog.bootstrap import StormCatalogSource
     from stochastics.knowledge.outer_loop import KnowledgeConfig, chain_table, draw_knowledge, realization_table
     from stochastics.recipe.parquet import arrow_table, write_parquet
@@ -94,4 +111,4 @@ def run(context: ActionContext) -> None:
 
 
 SPEC = ActionSpec("resample-catalog", "Draw catalog knowledge-uncertainty realizations (year-block bootstrap).",
-                  "HYDRO-4006", run, precheck)
+                  run, precheck)

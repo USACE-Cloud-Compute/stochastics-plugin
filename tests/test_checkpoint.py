@@ -50,7 +50,7 @@ def _setup(tmp_path: Path, attributes: dict | None = None):
     action = SimpleNamespace(name="prepare", type="prepare", attributes=dict(attributes or {}), stores=[], inputs=[],
                              outputs=[])
     counter = Counter()
-    spec = ActionSpec("prepare", "counting stand-in", "HYDRO-4003", counter)
+    spec = ActionSpec("prepare", "counting stand-in", counter)
 
     def run(work: str = "work", **kwargs):
         resolver = DataSourceResolver(payload, action, local_store_factory(stores_root))

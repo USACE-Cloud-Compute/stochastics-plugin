@@ -1,4 +1,4 @@
-# The local cccli loop (HYDRO-4008)
+# The local cccli loop
 
 The plugin runs locally exactly as it runs in cloud compute: `cccli` with its Docker provider reads a compute file,
 writes one payload per compute manifest into the CC store, and starts the plugin image once per manifest in
@@ -12,7 +12,7 @@ store is a container on port 9000 of the host.
 | `local-loop/docker-compose.yaml` | The object store (`s3`: moto's S3 server, the default; `minio`: MinIO behind the `minio` profile) and the `seed` service (the plugin image running `seed_store.py`). |
 | `local-loop/local.env` | Throwaway credentials, buckets and endpoints of the CC store (`CC_*`), the model library store (`FFRD_*`) and the signed AORC mirror (`AORC_*`, the cloud-compute `AORC` profile, with `AORC_S3_ALLOW_HTTP=true` because the local store speaks plain http). cccli reads it with `-e`; its parser refuses comment lines, so the file has none. |
 | `local-loop/seed_store.py` | Creates the buckets `cc-store`, `ffrd-model-library` and `aorc-mirror` and uploads the six-storm and shg-storms fixtures (the directory inputs with their `.files.json` index); the shg-storms AORC chunk cache goes where `build-catalog` publishes its cache, which the loop cannot run without the AORC archive. The fixture's 1980 store goes into `aorc-mirror` as `1980.zarr/<key>`, the layout of the NOAA bucket. |
-| `local-loop/fan_in.py` | After the per-event loop: enumerates both runs' recipe keys from a template (`stochastics_plugin.cc_runs`), reads each through its `.files.json` index and assembles them with the engine's fan-in (`event_table_from_cc_events`), standing in for the frequency-curve plugin (HYDRO-4010). |
+| `local-loop/fan_in.py` | After the per-event loop: enumerates both runs' recipe keys from a template (`stochastics_plugin.cc_runs`), reads each through its `.files.json` index and assembles them with the engine's fan-in (`event_table_from_cc_events`), standing in for the frequency-curve plugin. |
 | `manifests/compute/local-loop-cc.compute.json` | The per-event compute: cccli's `array` generator, CC events 0 to 11, each running `sample-events-cc.json` (a 12-event storm-transposition run, 2 strata x 6, `seed_source: seeds-json`) and `sample-events-mode2-cc.json` (a three-realization `FullUncertainty` rainfall-frequency run, 2 bins x 2 events, `run_seed`), both reading the twelve-event `seeds.json` of `tests/fixtures/mode2`. |
 | `manifests/compute/build-domain-slam.json` | The SLAM build-domain job of the event loop: `domain_method: slam` on the slam fixture (eight synthetic seasons, `aorc_chunk_source: cache-input`), SIM domains at 1.5 and 3 times the watershed's area, `domain_bootstrap_seed` 20261023. It depends on `prepare.json` only because cloudcompute keeps only manifests that take part in a `depends-on` edge. |
 | `local-loop/list_store.py` | Lists every model-library object with its size and SHA-256: the run receipt. |
@@ -20,9 +20,9 @@ store is a container on port 9000 of the host.
 | `manifests/compute/*.json` | One compute manifest per action (cccli's `depends-on` beside the schema). |
 | `manifests/compute/local-loop.compute.json` | The compute file: Docker provider, the plugin manifest, the event's manifests, the secrets map. |
 
-MinIO is the reference store of the cloud-compute examples, but its images could not be pulled here
-(2026-10-22: `pull access denied for minio/minio`); moto's S3 server (`motoserver/moto:5.0.28`) speaks the same
-API on the same host port, so nothing else changes. Set `MINIO_IMAGE` and use `--profile minio` where MinIO is
+MinIO is the reference store of the cloud-compute examples, but its images cannot always be pulled from Docker
+Hub (`pull access denied for minio/minio`), so the default store is moto's S3 server (`motoserver/moto:5.0.28`),
+which speaks the same API on the same host port; nothing else changes. Set `MINIO_IMAGE` and use `--profile minio` where MinIO is
 available.
 
 ## The S3 key layout
@@ -83,9 +83,9 @@ output key as an input data source. `seed-generator` writes `seeds.json`; `sampl
 `seed_source: seeds-json`, one job per CC event writing that event's one recipe row
 (`manifests/compute/local-loop-cc.compute.json`); `master_seed` runs one whole-run job.
 `hms-runner` reads a data source named `storms` holding `storms.csv` rows (`event_number, storm_path, x, y,
-storm_type, storm_date, basin_path`), which `export-event` writes with `stochastics.exports.storms_csv`
-(HYDRO-2362). `hms-runner` 6ebfd39 (`SSTTable`) keeps only rows of exactly seven columns, so the event weight and
-multiplier travel in `storms.weights.csv` beside it (owner decision, 2026-10-22).
+storm_type, storm_date, basin_path`), which `export-event` writes with `stochastics.exports.storms_csv`.
+`hms-runner` 6ebfd39 (`SSTTable`) keeps only rows of exactly seven columns, so the event weight and multiplier
+travel in `storms.weights.csv` beside it.
 
 Every manifest of a multi-manifest event must take part in a `depends-on` edge: cloudcompute 523cd82
 (`Event.SortManifests`) keeps only manifests that appear in the dependency graph, and a manifest left out becomes
@@ -132,85 +132,56 @@ docker compose -f local-loop/docker-compose.yaml -p stochastics-local-loop run -
   --entrypoint python seed /local-loop/list_store.py
 ```
 
-## Receipt (2026-10-23, per-event sample-events, Mode 2, and the signed AORC mirror)
+## What a run shows
 
-Image `stochastics-plugin:local` (`4fe5f06d3228`) built from commit `17ebb32` of branch `o3/plugin-round3` with
-Stochastics `f44dccc` and rmc-numerics 2.3.0.dev1 (`Numerics.dll` SHA-256 `0820a509…05f2c1`, self-check ok, 44
-engine modules); cccli built from cloudcompute-cli `b7cca2a`; store `motoserver/moto:5.0.28`; Docker Desktop on
-Windows 11. The seeder put the shg-storms AORC chunk cache at `simulations/catalog/aorc-cache/`, the fixture's 1980
-store into the mirror bucket `aorc-mirror`, the mode2 records under the `mode2-fixture` study and the twelve-event
-`seeds.json` (numbered from 0) under both studies.
+The loop has been run with Docker Desktop on Windows, cccli built from cloudcompute-cli `b7cca2a`, the store
+`motoserver/moto:5.0.28`, and an image whose self-check reported the interim `Numerics.dll` (SHA-256
+`0820a509…05f2c1`). The seeder puts the shg-storms AORC chunk cache at `simulations/catalog/aorc-cache/`, the
+fixture's 1980 store into the mirror bucket `aorc-mirror`, the mode2 records under the `mode2-fixture` study, the slam
+fixture under the `slam-fixture` study and the twelve-event `seeds.json` (numbered from 0) under the studies that
+read it.
 
-**The event loop** (`local-loop.compute.json`), compute `42c0a68b-cd54-4a8b-8112-9616c71ef947`, one event
-(`CC_EVENT_NUMBER=1`), seven jobs, cccli exit 0, every job computed:
+**The event loop** (`local-loop.compute.json`, one event, `CC_EVENT_NUMBER=1`): eight jobs, every one computed, cccli
+exit 0.
 
-| Action | Status | Run key | Time |
+| Action | Objects written |
+|---|---|
+| `sample-events` (shg-storms) | 9 |
+| `prepare` | 2 |
+| `export-event` (shg-storms, signed mirror: `dss-precipitation` with temperature, `netcdf`) | 4 |
+| `export-event` (shg-storms, published cache: `storms-csv`, `hms-grid`, `hms-met`, `dss-precipitation`, `netcdf`) | 10 |
+| `build-domain` (`slam`, corrected, SIM 1.5 and 3) | 2 |
+| `resample-catalog` | 4 |
+| `sample-events` | 12 |
+| `export-event` (event manifests) | 5 |
+
+- The mirror job logs `AORC source: signed mirror s3://aorc-mirror at http://host.docker.internal:9000 (us-east-1)
+  (credentials profile)`, and its NetCDF days are byte-identical to the cache route's. moto's signature checks are
+  off in the loop (the CC and model-library profiles use fixed keys that are not moto IAM keys); the tests verify
+  every signature (`tests/test_aorc_source.py`).
+- The SLAM job reads 24 days (eight seasons of three) through the seeded cache, draws two SIM domains with the
+  bootstrap stream `TranspositionDomain:Bootstrap` of seed 20261023 (PCG64), and writes
+  `slam.transposition-domains.geojson` (format `stochastics.domain.transposition-domain` 1.0) and
+  `slam.domain-run.json`. The same job run on Windows with `run-local` has the same run key and writes the same bytes:
+  the domain files are written with LF line endings on every platform.
+- The scan-geometry step on a SLAM domain (`transposition_domain_selection`) is not a loop job: its
+  `stochastics archive geometry` probe reads the archive at an `https` root, which the local store does not offer.
+  `tests/test_domain_selection.py` runs it, and builds the chosen domain's scan geometry with the engine on the slam
+  fixture's cache.
+
+**The per-event loop** (`local-loop-cc.compute.json`): twelve CC events (0 to 11), 24 jobs, every one computed,
+cccli exit 0. Each event writes its one-row `cc-per-event` recipe at `recipes/cc-run/events/<n>/`
+(storm-transposition) and `recipes/mode2-run/events/<n>/` (rainfall-frequency); every job's seed-generator alignment
+is `aligned` (events numbered from 0). `local-loop/fan_in.py` then enumerates both runs by key template and
+assembles them with the engine's fan-in:
+
+| Run | Events | Absent | Sum of weights |
 |---|---|---|---|
-| `sample-events` (shg-storms) | computed, 9 objects | `9e032adec215…` | 7.2 s |
-| `prepare` | computed, 2 objects | `0f5ad26dfa0b…` | 5.6 s |
-| `export-event` (shg-storms, signed mirror: `dss-precipitation` with temperature, `netcdf`) | computed, 4 objects | `f54fcca5a2b2…` | 2.7 s |
-| `export-event` (shg-storms, published cache: `storms-csv`, `hms-grid`, `hms-met`, `dss-precipitation`, `netcdf`) | computed, 10 objects | `9c6a523ee7b1…` | 4.0 s |
-| `resample-catalog` | computed, 4 objects | `412170c33eb2…` | 1.1 s |
-| `sample-events` | computed, 12 objects | `b8c632fc3ec8…` | 6.2 s |
-| `export-event` (event manifests) | computed, 5 objects | `726fad492f78…` | 1.3 s |
-
-The mirror job logged `AORC source: signed mirror s3://aorc-mirror at http://host.docker.internal:9000 (us-east-1)
-(credentials profile)`; its NetCDF days are byte-identical to the cache route's (`AORC.19800501.nc` `aa1d75ae…`,
-`AORC.19800502.nc` `dfe43e6e…`). moto's signature checks are off in the loop (the CC and model-library profiles use
-fixed keys that are not moto IAM keys); the tests verify every signature (`tests/test_aorc_source.py`).
-
-**The per-event loop** (`local-loop-cc.compute.json`), compute `98867710-5d32-46b3-b0f0-19e072001db3`, twelve CC
-events (0 to 11), 24 jobs, cccli exit 0, every job computed: each event wrote its one-row `cc-per-event` recipe at
-`recipes/cc-run/events/<n>/` (storm-transposition) and `recipes/mode2-run/events/<n>/` (rainfall-frequency); every
-job's seed-generator alignment was `aligned` (events numbered from 0). `local-loop/fan_in.py` then enumerated both
-runs by key template and assembled them with the engine's fan-in:
-
-| Run | Events | Absent | Sum of weights | Events fingerprint |
-|---|---|---|---|---|
-| storm-transposition (1 realization of 12) | 12 | none | 1.0 | `594cbcff31a5…` |
-| rainfall-frequency (3 realizations of 4) | 12 | none | 3.0 (1 per realization) | `5a0e88d86fe1…` |
+| storm-transposition (1 realization of 12) | 12 | none | 1.0 |
+| rainfall-frequency (3 realizations of 4) | 12 | none | 3.0 (1 per realization) |
 
 No event has routed responses in the loop, so each is a missing event in the table (`missing_events` 12); the
 frequency-curve plugin supplies the responses.
 
-Second runs (computes `75fb4cca-…` and `f1534ca6-…`, new payload identifiers): all 7 and all 24 jobs logged
-"outputs of run … are complete" and skipped; cccli exit 0. The Windows `run-local` comparison of the earlier receipt
-(round 3: equal run keys for all seven event-loop actions, 47 of 53 objects byte-identical, the DSS files differing
-only by write times) was not repeated for this build.
-
-## Receipt addendum (2026-10-23, the SLAM build-domain job)
-
-Image `stochastics-plugin:local` (`a7526c7098b0`) built from commit `cbbf633` of branch `o3/plugin-build-domain` with
-Stochastics `58fcd09` (o3/integration-5) and the `domain` extra; the seeder added the slam fixture under the
-`slam-fixture` study. Event loop, compute `bc1c04ed-6ef5-4a75-b4f4-299001be7c56`, eight jobs, cccli exit 0, every job
-computed:
-
-| Action | Status | Run key | Time |
-|---|---|---|---|
-| `sample-events` (shg-storms) | computed, 9 objects | `33c054b41c99…` | 6.5 s |
-| `prepare` | computed, 2 objects | `45cc9cda9a9e…` | 5.2 s |
-| `export-event` (signed mirror) | computed, 4 objects | `9e2350217879…` | 3.3 s |
-| `export-event` (published cache, HEC formats) | computed, 10 objects | `2736ff71fc33…` | 5.2 s |
-| `build-domain` (`slam`, corrected, SIM 1.5 and 3) | computed, 2 objects | `d9053560a5a9…` | 19.5 s |
-| `resample-catalog` | computed, 4 objects | `1006950e384e…` | 0.9 s |
-| `sample-events` | computed, 12 objects | `d479cc798fc0…` | 5.4 s |
-| `export-event` (event manifests) | computed, 5 objects | `c41e4f47dec8…` | 1.1 s |
-
-The SLAM job read 24 days (eight seasons of three) through the seeded cache, drew two SIM domains with the bootstrap
-stream `TranspositionDomain:Bootstrap` of seed 20261023 (PCG64) and wrote
-`slam.transposition-domains.geojson` (`69afcd57…`, format `stochastics.domain.transposition-domain` 1.0) and
-`slam.domain-run.json` (`d664582c…`). The same job run on Windows with `run-local` has the same run key and the same
-run-metadata bytes; its GeoJSON holds the same features and metadata, and its bytes differ only in the final line
-ending: the engine's `write_domain_geojson` writes the text with the platform's newline (CRLF on Windows). Second
-run, compute `9a0562bf-59e4-4a82-a643-e6f24f0aa3cc`: all eight jobs skipped; cccli exit 0.
-
-## Receipt addendum (2026-10-23, Stochastics 446d70e: LF domain files; domain selection)
-
-Image `stochastics-plugin:local` (`94be181e7b4f`) built from commit `0e302cd` of branch `o3/plugin-domain-selection`
-with Stochastics `446d70e` (o3/domain-newline). Event loop, compute `5fa4bea0-2e61-489e-ba23-2e54dfc3927f`: eight
-jobs computed, cccli exit 0; rerun `ff829cbe-1eec-49ec-94de-ea1d5671e174`: all eight skipped. The SLAM job wrote
-`slam.transposition-domains.geojson` `69afcd57…`, and the same job run on Windows with `run-local` now writes the
-same bytes (LF on every platform) under the same run key (`e6ea581805b3…`). The scan-geometry step on a SLAM domain
-(`transposition_domain_selection`) is not a loop job: its `stochastics archive geometry` probe reads the archive at an
-`https` root, which the local store does not offer; `tests/test_domain_selection.py` runs it, and builds the chosen
-domain's scan geometry with the engine on the slam fixture's cache.
+**Reruns.** Running either compute again (new payload identifiers) skips every job: each logs "outputs of run … are
+complete", and cccli exits 0.

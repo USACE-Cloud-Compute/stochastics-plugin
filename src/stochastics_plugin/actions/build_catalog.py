@@ -57,7 +57,18 @@ _AORC_ONLY = ("forced_dates", "forced_arrival_rate")
 
 
 def precheck(attributes: dict[str, Any]) -> None:
-    """Refuse the archive-only options with a stormhub event tree, and a rate rule the forced mode ignores."""
+    """Refuse the archive-only options with a stormhub event tree, and a rate rule the forced mode ignores.
+
+    Parameters
+    ----------
+    attributes : dict
+        The validated attributes, defaults included.
+
+    Raises
+    ------
+    ConfigurationError
+        For a request the action refuses (exit 2); a stub is an ``UnsupportedRequestError``.
+    """
     precheck_source(attributes)
     if attributes["catalog_source"] != "aorc-archive":
         if attributes["aorc_source"] != "noaa-anonymous":
@@ -223,7 +234,13 @@ def _forced_storms(context: ActionContext, blob: Path, content_fingerprint: str)
 
 
 def run(context: ActionContext) -> None:
-    """Build the catalog blob from the configured source."""
+    """Build the catalog blob from the configured source.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The ``build-catalog`` context: the ``domain`` or ``stormhub_events`` input and the ``catalog`` output.
+    """
     from stochastics.catalog.blob import read_blob_header
 
     a = context.attributes
@@ -254,5 +271,5 @@ def run(context: ActionContext) -> None:
                             "storm_count": len(header.storms)})
 
 
-SPEC = ActionSpec("build-catalog", "Build a storm catalog blob from AORC or a stormhub event tree.", "HYDRO-4002",
-                  run, precheck)
+SPEC = ActionSpec("build-catalog", "Build a storm catalog blob from AORC or a stormhub event tree.", run,
+                  precheck)

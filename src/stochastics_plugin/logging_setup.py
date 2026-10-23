@@ -31,14 +31,31 @@ DATE_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
 class ContextFilter(logging.Filter):
-    """Attach the identity fields of ``LOG_CONTEXT`` to every record as ``record.context``."""
+    """Attach the identity fields of ``LOG_CONTEXT`` to every record as ``record.context``.
+
+    Parameters
+    ----------
+    context : mapping
+        Field name to value; empty values are left out of the record.
+    """
 
     def __init__(self, context: Mapping[str, str]) -> None:
         super().__init__()
         self._context = context
 
     def filter(self, record: logging.LogRecord) -> bool:
-        """Add the context text; never drop a record."""
+        """Add the context text; never drop a record.
+
+        Parameters
+        ----------
+        record : logging.LogRecord
+            The record being emitted.
+
+        Returns
+        -------
+        bool
+            Always True.
+        """
         fields = " ".join(f"{key}={value}" for key, value in sorted(self._context.items()) if value != "")
         record.context = f" | {fields}" if fields else ""
         return True
@@ -100,5 +117,16 @@ def configure(environment: Mapping[str, str] | None = None) -> None:
 
 
 def logger(name: str) -> logging.Logger:
-    """Return a plugin logger (``stochastics_plugin.<name>``)."""
+    """Return a plugin logger (``stochastics_plugin.<name>``).
+
+    Parameters
+    ----------
+    name : str
+        The logger's name below ``stochastics_plugin``.
+
+    Returns
+    -------
+    logging.Logger
+        The logger.
+    """
     return logging.getLogger(f"stochastics_plugin.{name}")

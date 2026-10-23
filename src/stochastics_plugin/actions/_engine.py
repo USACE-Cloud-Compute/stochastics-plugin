@@ -20,6 +20,11 @@ __all__ = ["Binding", "bind_geometry", "load_catalog", "normal_grid_margin", "st
 def load_catalog(path: Path) -> tuple[Any, Any, Any]:
     """Load a catalog blob with its content fingerprint checked (``stochastics.catalog.blob.load_blob``).
 
+    Parameters
+    ----------
+    path : pathlib.Path
+        The local copy of the catalog blob.
+
     Returns
     -------
     tuple
@@ -32,7 +37,18 @@ def load_catalog(path: Path) -> tuple[Any, Any, Any]:
 
 
 def storm_dates(catalog: Any) -> list[str]:
-    """Return the ``YYYY-MM-DDTHH:MM:SS`` storm dates by catalog index (the event-manifest view needs them)."""
+    """Return the ``YYYY-MM-DDTHH:MM:SS`` storm dates by catalog index (the event-manifest view needs them).
+
+    Parameters
+    ----------
+    catalog : stochastics.catalog.catalog.StormCatalog
+        The catalog.
+
+    Returns
+    -------
+    list of str
+        One date per storm, in catalog order.
+    """
     return [storm.storm_date.strftime("%Y-%m-%dT%H:%M:%S") for storm in catalog.storms]
 
 
@@ -58,7 +74,14 @@ class Binding:
     region: Any
 
     def summary(self) -> dict[str, Any]:
-        """Return the binding's identity for the run log and summaries."""
+        """Return the binding's identity for the run log and summaries.
+
+        Returns
+        -------
+        dict
+            The catalog's content fingerprint, storm count and grid CRS, the watershed and domain cell counts and
+            the number of valid placements.
+        """
         return {"catalog_content_fingerprint": self.catalog.content_fingerprint,
                 "storm_count": len(self.catalog.storms), "grid_crs": self.catalog.grid.crs,
                 "watershed_cells": int(len(self.watershed.cell_indices)),
@@ -78,8 +101,21 @@ def _polygon(path: Path, name: str, source_crs: str, target_crs: str) -> Any:
 
 
 def storm_reach(region: Any) -> int:
-    """The farthest any valid placement moves a storm, in whole cells: the largest ``|rows|`` or ``|columns|`` of
-    ``stochastics.normalization.storm_displacement`` over the region's placements (0 for the identity alone)."""
+    """Return the farthest any valid placement moves a storm, in whole cells.
+
+    The reach is the largest ``|rows|`` or ``|columns|`` of ``stochastics.normalization.storm_displacement`` over the
+    region's placements (0 for the identity alone).
+
+    Parameters
+    ----------
+    region : stochastics.geometry.placements.ValidPlacementRegion
+        The binding's placement region.
+
+    Returns
+    -------
+    int
+        The reach in cells.
+    """
     from stochastics.normalization import storm_displacement
 
     with refusals("the storm displacements"):
@@ -88,12 +124,25 @@ def storm_reach(region: Any) -> int:
 
 
 def normal_grid_margin(attributes: dict[str, Any], region: Any) -> int:
-    """The ``margin_cells`` of ``read_normal_grid``: ``normal_grid_margin_cells`` when given, else the storms' reach.
+    """Return the ``margin_cells`` of ``read_normal_grid``.
 
-    A normal grid widened by the reach holds the normal depth of every cell a valid placement moves a storm's
-    footprint to, so the engine's default ``refuse`` (cells moved off the normal grid) refuses nothing on a catalog
-    whose grid only covers its storms. ``prepare`` and ``export-event`` derive it from the same binding, so the
-    normal grid's fingerprint they record and check agree.
+    ``normal_grid_margin_cells`` when given, else the storms' reach (``storm_reach``). A normal grid widened by the
+    reach holds the normal depth of every cell a valid placement moves a storm's footprint to, so the engine's
+    default ``refuse`` (cells moved off the normal grid) refuses nothing on a catalog whose grid only covers its
+    storms. ``prepare`` and ``export-event`` derive it from the same binding, so the normal grid's fingerprint they
+    record and check agree.
+
+    Parameters
+    ----------
+    attributes : dict
+        The validated attributes.
+    region : stochastics.geometry.placements.ValidPlacementRegion
+        The binding's placement region.
+
+    Returns
+    -------
+    int
+        The margin in cells.
     """
     given = attributes.get("normal_grid_margin_cells")
     return int(given) if given is not None else storm_reach(region)
@@ -108,6 +157,19 @@ def bind_geometry(context: ActionContext, loaded: tuple[Any, Any] | None = None)
     blob's validity grid), and the valid placements are computed (``valid_placements``). ``loaded`` gives the
     ``(catalog, data-validity grid)`` to bind instead of the ``catalog`` input (the normalized catalog of
     ``prepare``).
+
+    Parameters
+    ----------
+    context : ActionContext
+        The action's context: the ``catalog``, ``watershed`` and ``transposition_domain`` inputs and the polygon
+        attributes.
+    loaded : tuple, optional
+        ``(catalog, data-validity grid)`` to bind instead of the ``catalog`` input.
+
+    Returns
+    -------
+    Binding
+        The catalog, the watershed and domain masks and the placement region.
     """
     from stochastics.geometry.spatial import rasterize, valid_placements
 

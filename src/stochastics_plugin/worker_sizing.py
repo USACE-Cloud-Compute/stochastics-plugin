@@ -80,7 +80,13 @@ class WorkerSizing:
     memory_per_worker_megabytes: int
 
     def as_dict(self) -> dict[str, Any]:
-        """Return a JSON-ready summary (for the run log)."""
+        """Return a JSON-ready summary (for the run log).
+
+        Returns
+        -------
+        dict
+            The worker count, its source, the cgroup version and limits, and the memory per worker.
+        """
         return {"workers": self.workers, "source": self.source, "cgroup_version": self.limits.version,
                 "memory_limit_bytes": self.limits.memory_bytes, "cpu_limit": self.limits.cpus,
                 "memory_per_worker_megabytes": self.memory_per_worker_megabytes}

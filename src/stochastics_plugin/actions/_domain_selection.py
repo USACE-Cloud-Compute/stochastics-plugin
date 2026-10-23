@@ -1,4 +1,4 @@
-"""Choose the SLAM transposition domain a scan-geometry ``build-domain`` builds on (owner decision, 2026-10-23).
+"""Choose the SLAM transposition domain a scan-geometry ``build-domain`` builds on.
 
 A SLAM run (``build-domain`` with ``domain_method: slam``) writes one GeoJSON file of format
 ``stochastics.domain.transposition-domain`` 1.0 holding one feature per drawn domain: a similarity (SIM) domain per
@@ -47,7 +47,23 @@ _TESTS = {"similarity": ("SIM", "area_mult"), "significance": ("SIG", "GSL")}
 
 
 def parse_selection(text: str) -> tuple[str, str | None, float]:
-    """Return ``(test, composite or None, value)`` of a selection, or refuse a malformed one (exit 2)."""
+    """Split a ``transposition_domain_selection`` into its parts, refusing a malformed one.
+
+    Parameters
+    ----------
+    text : str
+        The selection, ``similarity[:mean|median]:<size multiplier>`` or ``significance[:mean|median]:<level>``.
+
+    Returns
+    -------
+    tuple
+        ``(test, composite or None, value)``.
+
+    Raises
+    ------
+    ConfigurationError
+        If the text does not match ``SELECTION_PATTERN`` (exit 2).
+    """
     if not isinstance(text, str) or not re.fullmatch(SELECTION_PATTERN, text):
         raise ConfigurationError(f"transposition_domain_selection {text!r} must read similarity[:mean|median]:<size "
                                  "multiplier> or significance[:mean|median]:<level>, for example similarity:mean:2.")
@@ -75,7 +91,18 @@ def _read(path: Path) -> dict[str, Any] | None:
 
 
 def available_selections(document: dict[str, Any]) -> list[str]:
-    """Every domain of a SLAM domain file, as the selection that names it (``similarity:mean:2``)."""
+    """Return every domain of a SLAM domain file, as the selection that names it (``similarity:mean:2``).
+
+    Parameters
+    ----------
+    document : dict
+        The parsed SLAM domain file (format ``stochastics.domain.transposition-domain`` 1.0).
+
+    Returns
+    -------
+    list of str
+        One full selection (test, composite and value) per feature, in file order.
+    """
     composite = (document.get("metadata") or {}).get("composite")
     names = []
     for feature in document.get("features", []):
@@ -88,7 +115,22 @@ def available_selections(document: dict[str, Any]) -> list[str]:
 
 
 def select_domain(path: Path, selection: str | None, work_directory: Path) -> tuple[Path, dict[str, Any] | None]:
-    """Return the file the scan geometry reads, and the selection record (None for a plain GeoJSON).
+    """Return the file the scan geometry reads, and the selection record.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The ``transposition_domain`` input: a plain GeoJSON polygon or a SLAM domain file.
+    selection : str or None
+        The ``transposition_domain_selection`` attribute.
+    work_directory : pathlib.Path
+        Where the chosen feature is written as a one-feature FeatureCollection.
+
+    Returns
+    -------
+    tuple
+        ``(path, record)``: the GeoJSON the scan geometry reads (the input itself for a plain GeoJSON) and the
+        selection record (format ``stochastics.plugin.domain-selection`` 1.0), or None for a plain GeoJSON.
 
     Raises
     ------

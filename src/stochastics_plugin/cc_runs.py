@@ -2,7 +2,7 @@
 
 Under the ``cc-per-event`` layout (Hydrologics split design §9.3; Stochastics contracts revision 37) one CC event is
 one recipe row. Its position follows the offset formula of the Mode 2 input contract (``docs/design/
-mode2-input-contract.md`` §5.2, owner answer 8):
+mode2-input-contract.md`` §5.2 and question 8):
 
 - ``offset = event_number - first_event_number``;
 - ``realization_index = offset // E`` and ``event_index = offset mod E``, with ``E`` the events of one realization
@@ -21,7 +21,7 @@ The seeds come from ``seeds.json`` (``stochastics_plugin.seeds.read_seed_set``) 
 Latin-hypercube design) is a payload attribute. Stochastics composes every stream; the plugin passes the seeds and
 the position, nothing more.
 
-The fan-in (``gather_cc_events``) belongs to the frequency-curve post-processing plugin (HYDRO-4010), which routes
+The fan-in (``gather_cc_events``) belongs to the frequency-curve post-processing plugin, which routes
 the responses; this module provides its enumeration: every event number of the run, the key of each event's recipe
 from a template (no store listing), the failed events from the job statuses, and the refusal of absent events whose
 weight the engine's ``event_table_from_cc_events`` cannot rebuild.
@@ -82,7 +82,13 @@ class CcPosition:
         return self.offset % self.events_per_realization
 
     def as_dict(self) -> dict[str, int]:
-        """The position for the job summary."""
+        """Return the position for the job summary.
+
+        Returns
+        -------
+        dict
+            The event number, offset, ``E``, ``R``, realization index and event index.
+        """
         return {"event_number": self.event_number, "offset": self.offset,
                 "events_per_realization": self.events_per_realization, "realization_count": self.realization_count,
                 "realization_index": self.realization_index, "event_index": self.event_index}
@@ -91,6 +97,22 @@ class CcPosition:
 def cc_position(event_number: int, first_event_number: int, events_per_realization: int,
                 realization_count: int) -> CcPosition:
     """Return a CC event's position, refusing an event outside the run (exit 2).
+
+    Parameters
+    ----------
+    event_number : int
+        The CC event number (``CC_EVENT_NUMBER``).
+    first_event_number : int
+        The CC event number of offset 0.
+    events_per_realization : int
+        The events of one realization, ``E``.
+    realization_count : int
+        The run's realizations, ``R``.
+
+    Returns
+    -------
+    CcPosition
+        The event's offset, realization index and event index.
 
     Raises
     ------
@@ -116,6 +138,15 @@ def check_seed_generator_alignment(position: CcPosition, seed_generator_events_p
 
     seed-generator's ``RealizationModel`` computes ``floor(event_identifier / events_per_realization)`` from the CC
     event number. When ``required`` (the recipe reads the realization seed) a different realization is refused.
+
+    Parameters
+    ----------
+    position : CcPosition
+        The event's position in the plugin's numbering.
+    seed_generator_events_per_realization : int
+        The ``events_per_realization`` of the seed-generator-plugin payload.
+    required : bool
+        Whether the recipe reads the realization seed.
 
     Returns
     -------
@@ -149,6 +180,22 @@ def read_cc_seeds(context: ActionContext, position: CcPosition, run_seed: int | 
 
     The seeds entry needs ``block_seed`` (the engine records it). The summary receives the seeds, the position and
     the seed-generator alignment.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The action's context: the ``seeds`` input and the seed attributes.
+    position : CcPosition
+        The event's position (``cc_position``).
+    run_seed : int or None
+        The run's ``run_seed`` attribute.
+    realization_seed_used : bool
+        Whether the recipe reads the realization seed (a misaligned realization is then refused).
+
+    Returns
+    -------
+    tuple
+        ``(CloudComputeSeeds, CloudComputeEvent)``, the generator's ``cc_seeds`` and ``cc_event``.
 
     Raises
     ------
@@ -184,14 +231,52 @@ def read_cc_seeds(context: ActionContext, position: CcPosition, run_seed: int | 
 
 
 def cc_event_numbers(first_event_number: int, realization_count: int, events_per_realization: int) -> list[int]:
-    """Every event number of the run, ``first_event_number`` to ``first_event_number + R x E - 1``."""
+    """Return every event number of the run, ``first_event_number`` to ``first_event_number + R x E - 1``.
+
+    Parameters
+    ----------
+    first_event_number : int
+        The CC event number of offset 0.
+    realization_count : int
+        The run's realizations, ``R``.
+    events_per_realization : int
+        The events of one realization, ``E``.
+
+    Returns
+    -------
+    list of int
+        The event numbers in order.
+
+    Raises
+    ------
+    ConfigurationError
+        If ``R`` or ``E`` is not positive.
+    """
     if realization_count < 1 or events_per_realization < 1:
         raise ConfigurationError("realization_count and events_per_realization must be positive.")
     return list(range(first_event_number, first_event_number + realization_count * events_per_realization))
 
 
 def event_key(template: str, event_number: int) -> str:
-    """The key of one event's object from a template naming ``{event_number}`` (the per-event recipe key)."""
+    """Return the key of one event's object from a template naming ``{event_number}`` (the per-event recipe key).
+
+    Parameters
+    ----------
+    template : str
+        The key template, holding ``{event_number}``.
+    event_number : int
+        The CC event number.
+
+    Returns
+    -------
+    str
+        The template with the event number substituted.
+
+    Raises
+    ------
+    ConfigurationError
+        If the template does not name ``{event_number}``.
+    """
     if "{event_number}" not in template:
         raise ConfigurationError(f"The key template {template!r} must name {{event_number}}.")
     return template.replace("{event_number}", str(int(event_number)))
@@ -219,7 +304,25 @@ class GatheredRun:
     missing_response_event_numbers: list[int]
 
     def table(self, *, targets: Any = None, require_complete: bool = False) -> Any:
-        """The engine's ``event_table_from_cc_events`` over the gathered events (refusals: exit 3)."""
+        """Return the engine's ``event_table_from_cc_events`` over the gathered events.
+
+        Parameters
+        ----------
+        targets : optional
+            The response targets to keep, passed to the engine (all when omitted).
+        require_complete : bool, optional
+            Whether the engine refuses a run with missing events.
+
+        Returns
+        -------
+        stochastics.postprocess.cc_events.CcEventTable
+            The run's event table.
+
+        Raises
+        ------
+        InputError
+            When the engine refuses the events (exit 3).
+        """
         from stochastics.postprocess.cc_events import event_table_from_cc_events
 
         with reading_input("recipe"):
@@ -241,7 +344,29 @@ def gather_cc_events(event_numbers: Iterable[int], first_event_number: int, even
     Absent events (no recipe) are rebuilt by the engine only under ``weight-is-final`` rows of a run assembled
     self-normalized within strata. Otherwise (``importance_weighted`` Mode 2 bins, parent strata) the run cannot be
     assembled: the absent event numbers are listed in an input error (exit 3) and the operator re-runs those
-    deterministic ``sample-events`` jobs (contract owner answer 10).
+    deterministic ``sample-events`` jobs (contract question 10).
+
+    Parameters
+    ----------
+    event_numbers : iterable of int
+        The run's event numbers (``cc_event_numbers``).
+    first_event_number : int
+        The CC event number of offset 0.
+    events_per_realization : int
+        The events of one realization, ``E``.
+    realization_count : int
+        The run's realizations, ``R``.
+    read_recipe_of : callable
+        ``read_recipe_of(n)``: the local recipe directory of event ``n``, or None when it does not exist.
+    read_responses_of : callable
+        ``read_responses_of(n)``: the local responses of event ``n``, or None when they do not exist.
+    job_statuses : mapping, optional
+        Event number to job status; a failed job makes the event failed.
+
+    Returns
+    -------
+    GatheredRun
+        The events, the failed and absent event numbers, and the engine's fan-in over them (``table``).
 
     Raises
     ------

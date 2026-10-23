@@ -5,7 +5,7 @@ A tiny AORC-shaped study on 4-km SHG cells that the HEC export tests (`tests/tes
 engine's. Written once by `make_fixture.py` (deterministic: a rerun writes the same bytes):
 
 ```
-.venv/Scripts/python tests/fixtures/shg-storms/make_fixture.py --stochastics C:/GIT/HydroForcing --commit 5d07dc2
+.venv/Scripts/python tests/fixtures/shg-storms/make_fixture.py --stochastics <Stochastics checkout> --commit 5d07dc2
 ```
 
 | File | Content |

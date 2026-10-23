@@ -4,7 +4,7 @@
 watershed, written as ``<name>.geometry``) and, with ``build_sampling_map``, ``stochastics archive sampling-map``
 (``<name>.shg4k``). Both read AORC probe objects from the archive (network egress to ``archive_base_url``, the
 public NOAA bucket by default) into a cache inside the work directory. ``slam`` draws SLAM transposition domains
-with ``stochastics.domain`` (the SLAM-SIGSIM and slam-plugin port, HYDRO-2368): ``stochastics_plugin.actions._slam``,
+with ``stochastics.domain`` (derived from SLAM-SIGSIM and slam-plugin): ``stochastics_plugin.actions._slam``,
 writing the domains as GeoJSON (format ``stochastics.domain.transposition-domain`` 1.0) and the run metadata.
 A scan-geometry run whose ``transposition_domain`` is such a SLAM file builds on the domain
 ``transposition_domain_selection`` names (``stochastics_plugin.actions._domain_selection``; no default).
@@ -43,7 +43,18 @@ def _given(attributes: dict[str, Any], names: tuple[str, ...]) -> list[str]:
 
 
 def precheck(attributes: dict[str, Any]) -> None:
-    """Refuse the attributes of the other method, and the SLAM method's inconsistent ones, before any input."""
+    """Refuse the attributes of the other method, and the SLAM method's inconsistent ones, before any input.
+
+    Parameters
+    ----------
+    attributes : dict
+        The validated attributes, defaults included.
+
+    Raises
+    ------
+    ConfigurationError
+        For a request the action refuses (exit 2); a stub is an ``UnsupportedRequestError``.
+    """
     if attributes["domain_method"] == "slam":
         stray = _given(attributes, _slam.SCAN_ONLY + ("transposition_domain_selection",))
         if stray:
@@ -56,7 +67,13 @@ def precheck(attributes: dict[str, Any]) -> None:
 
 
 def run(context: ActionContext) -> None:
-    """Build the scan geometry and the sampling map."""
+    """Build the scan geometry and the sampling map.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The ``build-domain`` context: the ``watershed`` and ``transposition_domain`` inputs and the ``domain`` output.
+    """
     a = context.attributes
     precheck(a)
     if a["domain_method"] == "slam":
@@ -95,5 +112,4 @@ def run(context: ActionContext) -> None:
     context.summary.update({"geometry": f"{name}.geometry", "sampling_map": f"{name}.shg4k" if wants_map else None})
 
 
-SPEC = ActionSpec("build-domain", "Build the transposition-domain scan geometry and sampling map.", "HYDRO-4001", run,
-                  precheck)
+SPEC = ActionSpec("build-domain", "Build the transposition-domain scan geometry and sampling map.", run, precheck)

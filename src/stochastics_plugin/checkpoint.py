@@ -69,23 +69,67 @@ key and one checkpoint.
 
 
 def identity_attributes(attributes: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the attributes that enter the run identity: every validated attribute but the transport ones."""
+    """Return the attributes that enter the run identity: every validated attribute but the transport ones.
+
+    Parameters
+    ----------
+    attributes : mapping
+        The validated attributes.
+
+    Returns
+    -------
+    dict
+        The attributes without ``TRANSPORT_ATTRIBUTES``.
+    """
     return {name: value for name, value in attributes.items() if name not in TRANSPORT_ATTRIBUTES}
 
 
 def canonical_json(value: Any) -> bytes:
-    """Return the canonical JSON bytes of a value: sorted keys, no spaces, UTF-8, a trailing newline."""
+    """Return the canonical JSON bytes of a value: sorted keys, no spaces, UTF-8, a trailing newline.
+
+    Parameters
+    ----------
+    value : object
+        A JSON-serializable value without NaN or infinity.
+
+    Returns
+    -------
+    bytes
+        The canonical encoding.
+    """
     return (json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
             + "\n").encode("utf-8")
 
 
 def sha256_bytes(data: bytes) -> str:
-    """Return the lower-case SHA-256 of bytes."""
+    """Return the lower-case SHA-256 of bytes.
+
+    Parameters
+    ----------
+    data : bytes
+        The bytes to hash.
+
+    Returns
+    -------
+    str
+        The hexadecimal digest.
+    """
     return hashlib.sha256(data).hexdigest()
 
 
 def sha256_file(path: Path) -> str:
-    """Return the lower-case SHA-256 of a file, read in 1 MiB blocks."""
+    """Return the lower-case SHA-256 of a file, read in 1 MiB blocks.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The file to hash.
+
+    Returns
+    -------
+    str
+        The hexadecimal digest.
+    """
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
         for block in iter(lambda: handle.read(1 << 20), b""):
@@ -94,17 +138,50 @@ def sha256_file(path: Path) -> str:
 
 
 def run_key(identity: Mapping[str, Any]) -> str:
-    """Return the run key: the SHA-256 of the canonical JSON of the run identity."""
+    """Return the run key: the SHA-256 of the canonical JSON of the run identity.
+
+    Parameters
+    ----------
+    identity : mapping
+        The run identity.
+
+    Returns
+    -------
+    str
+        The lower-case hexadecimal SHA-256.
+    """
     return sha256_bytes(canonical_json(identity))
 
 
 def marker_key(primary_key: str) -> str:
-    """Return the marker key of an action whose first output is stored at ``primary_key``."""
+    """Return the marker key of an action whose first output is stored at ``primary_key``.
+
+    Parameters
+    ----------
+    primary_key : str
+        The store key of the action's first output.
+
+    Returns
+    -------
+    str
+        ``<primary key>.checkpoint.json``.
+    """
     return primary_key.rstrip("/") + ".checkpoint.json"
 
 
 def directory_index(directory: Path) -> dict[str, Any]:
-    """Return the index document of a local directory: every file, sorted by relative path."""
+    """Return the index document of a local directory: every file, sorted by relative path.
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        The directory output.
+
+    Returns
+    -------
+    dict
+        The index document: each file's relative path, size and SHA-256 (the index file itself excluded).
+    """
     files = []
     for path in sorted((p for p in directory.rglob("*") if p.is_file()), key=lambda p: posix_relative(p, directory)):
         relative = posix_relative(path, directory)
@@ -116,6 +193,17 @@ def directory_index(directory: Path) -> dict[str, Any]:
 
 def fetch_directory(store: ObjectStore, prefix: str, local: Path, data_source: str) -> str:
     """Download a directory output of an earlier action (its index, then every file, each SHA-256 checked).
+
+    Parameters
+    ----------
+    store : ObjectStore
+        The store that holds the directory.
+    prefix : str
+        The directory's store key.
+    local : pathlib.Path
+        The local directory to fill.
+    data_source : str
+        The input's data source name, reported in an input error.
 
     Returns
     -------
@@ -183,7 +271,7 @@ def _read_marker(store: ObjectStore, key: str) -> dict[str, Any] | None:
 
 
 def is_complete(marker_store: ObjectStore, marker: str, key: str, stores: Mapping[str, ObjectStore]) -> bool:
-    """Whether a completed run with run key ``key`` left its marker and every object it lists.
+    """Return whether a completed run with run key ``key`` left its marker and every object it lists.
 
     Parameters
     ----------
@@ -195,6 +283,11 @@ def is_complete(marker_store: ObjectStore, marker: str, key: str, stores: Mappin
         The run key of the run being considered.
     stores : mapping
         Store name to store, for the objects the marker lists.
+
+    Returns
+    -------
+    bool
+        True when the marker carries ``key`` and every object it lists exists.
     """
     document = _read_marker(marker_store, marker)
     if document is None or document.get("run_key") != key:
@@ -209,6 +302,21 @@ def is_complete(marker_store: ObjectStore, marker: str, key: str, stores: Mappin
 def commit(objects: Iterable[CommitObject], marker_store: ObjectStore, marker: str, key: str,
            identity: Mapping[str, Any], action: str) -> dict[str, Any]:
     """Publish objects through temporary keys, promote them, and write the marker last.
+
+    Parameters
+    ----------
+    objects : iterable of CommitObject
+        The local files to publish, each with its store, key and data source.
+    marker_store : ObjectStore
+        The store of the marker.
+    marker : str
+        The marker key.
+    key : str
+        The run key, recorded in the marker and naming the temporary keys.
+    identity : mapping
+        The run identity, recorded in the marker.
+    action : str
+        The action name, recorded in the marker.
 
     Returns
     -------

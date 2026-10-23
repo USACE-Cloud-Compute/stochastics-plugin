@@ -56,8 +56,6 @@ class ActionSpec:
         The action name, as payloads write it.
     summary : str
         One line describing the action.
-    issue : str
-        The HYDRO issue that tracks the action.
     run : callable
         ``run(context)``: computes the outputs into the staging paths.
     precheck : callable, optional
@@ -67,7 +65,6 @@ class ActionSpec:
 
     name: str
     summary: str
-    issue: str
     run: Callable[[ActionContext], None]
     precheck: Callable[[dict[str, Any]], None] | None = None
 
@@ -109,7 +106,25 @@ class ActionContext:
     summary: dict[str, Any] = field(default_factory=dict)
 
     def input(self, name: str, path_key: str = "default") -> Path:
-        """Return the local copy of a required input."""
+        """Return the local copy of a required input.
+
+        Parameters
+        ----------
+        name : str
+            The data source name.
+        path_key : str, optional
+            The path key (``default`` when omitted).
+
+        Returns
+        -------
+        pathlib.Path
+            The local file or directory.
+
+        Raises
+        ------
+        ConfigurationError
+            If the payload declared no such input.
+        """
         try:
             return self.inputs[name][path_key]
         except KeyError:
@@ -117,11 +132,42 @@ class ActionContext:
                                      data_source=name) from None
 
     def optional_input(self, name: str, path_key: str = "default") -> Path | None:
-        """Return the local copy of an optional input, or None when it was not supplied."""
+        """Return the local copy of an optional input, or None when it was not supplied.
+
+        Parameters
+        ----------
+        name : str
+            The data source name.
+        path_key : str, optional
+            The path key (``default`` when omitted).
+
+        Returns
+        -------
+        pathlib.Path or None
+            The local file or directory, or None.
+        """
         return self.inputs.get(name, {}).get(path_key)
 
     def output(self, name: str, path_key: str = "default") -> Path:
-        """Return the staging path of an output (create the file, or fill the directory)."""
+        """Return the staging path of an output (create the file, or fill the directory).
+
+        Parameters
+        ----------
+        name : str
+            The data source name.
+        path_key : str, optional
+            The path key (``default`` when omitted).
+
+        Returns
+        -------
+        pathlib.Path
+            The staging path.
+
+        Raises
+        ------
+        ConfigurationError
+            If the payload declared no such output.
+        """
         try:
             return self.outputs[name][path_key]
         except KeyError:
@@ -129,7 +175,20 @@ class ActionContext:
                                      data_source=name) from None
 
     def has_output(self, name: str, path_key: str = "default") -> bool:
-        """Whether the payload declared an output."""
+        """Return whether the payload declared an output.
+
+        Parameters
+        ----------
+        name : str
+            The data source name.
+        path_key : str, optional
+            The path key (``default`` when omitted).
+
+        Returns
+        -------
+        bool
+            True when the output is declared.
+        """
         return path_key in self.outputs.get(name, {})
 
 
@@ -159,7 +218,13 @@ class ActionOutcome:
 
 
 def default_work_root() -> Path:
-    """Return the default root of action work directories: ``<temporary directory>/stochastics-plugin``."""
+    """Return the default root of action work directories.
+
+    Returns
+    -------
+    pathlib.Path
+        ``<temporary directory>/stochastics-plugin``.
+    """
     return Path(tempfile.gettempdir()) / "stochastics-plugin"
 
 
@@ -170,6 +235,21 @@ def refusals(what: str) -> Iterator[None]:
     The engine validates its arguments at entry and raises ``ValueError`` or ``TypeError`` naming the offending
     argument (and ``RecipeValidationError`` / ``KnowledgeError``, both ``ValueError``, with a stable code); with a
     validated payload such a refusal means the configuration does not fit the inputs, exit code 2.
+
+    Parameters
+    ----------
+    what : str
+        What the engine was asked to accept, named in the error.
+
+    Yields
+    ------
+    None
+        Control to the block that calls the engine.
+
+    Raises
+    ------
+    ConfigurationError
+        For a ``ValueError`` or ``TypeError`` raised in the block (exit 2).
     """
     try:
         yield
@@ -181,7 +261,23 @@ def refusals(what: str) -> Iterator[None]:
 
 @contextlib.contextmanager
 def reading_input(name: str) -> Iterator[None]:
-    """Turn a failure to read or validate an input (``OSError``, ``ValueError``, ``KeyError``) into an input error."""
+    """Turn a failure to read or validate an input (``OSError``, ``ValueError``, ``KeyError``) into an input error.
+
+    Parameters
+    ----------
+    name : str
+        The input's data source name, reported in the error.
+
+    Yields
+    ------
+    None
+        Control to the block that reads the input.
+
+    Raises
+    ------
+    InputError
+        For an ``OSError``, ``ValueError``, ``KeyError`` or ``EOFError`` raised in the block (exit 3).
+    """
     try:
         yield
     except PluginError:
@@ -216,6 +312,17 @@ def _basename(key: str) -> str:
 
 def validate_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSourceResolver) -> dict[str, Any]:
     """Validate an action's attributes and data sources against its schema, without touching a store.
+
+    Parameters
+    ----------
+    spec : ActionSpec
+        The registered action.
+    payload : cc.plugin_manager.Payload
+        The payload, whose attributes fill any the action omits.
+    action : cc.plugin_manager.Action
+        The action being validated.
+    resolver : DataSourceResolver
+        The resolver of the action's data sources.
 
     Returns
     -------
