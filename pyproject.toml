@@ -28,13 +28,14 @@ dependencies = [
     # Stochastics. 0.3.0 is not released: the image and the development environment install the source of one
     # recorded commit (scripts/stage_stochastics.py; build/stochastics-src/STOCHASTICS_COMMIT), version 0.2.0.
     "hydrostochastics[archive,catalogs,domain,geo,netcdf]==0.2.0",
-    # RMC.Numerics for Stochastics: the interim local build until 2.3.0 is published (HYDRO-5537).
+    # RMC.Numerics for Stochastics: the interim local build until 2.3.0 is published.
     "rmc-numerics==2.3.0.dev1",
     "jsonschema==4.26.0",
 ]
 
 [project.optional-dependencies]
-test = ["pytest==9.1.1", "ruff==0.17.1"]
+# numpydoc runs the docstring gate (tests/test_docstrings.py); the test image installs pytest only and skips it.
+test = ["pytest==9.1.1", "ruff==0.17.1", "numpydoc==1.11.0"]
 
 [project.scripts]
 stochastics-plugin = "stochastics_plugin.cli:main"
