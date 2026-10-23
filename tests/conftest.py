@@ -56,7 +56,7 @@ def seed_shg_store(store_root: Path) -> Path:
     data = store / SHG_DATA
     for directory in ("catalog", "geometry", "domain", "hms", "normal"):
         (data / directory).mkdir(parents=True, exist_ok=True)
-    for name in ("shg-storms.pyhcatlg", "shg-storms-mm.pyhcatlg"):
+    for name in ("shg-storms.pyhcatlg", "shg-storms-mm.pyhcatlg", "shg-storms-wide.pyhcatlg"):
         shutil.copyfile(SHG_FIXTURE / name, data / "catalog" / name)
     for name in ("watershed.geojson", "transposition-domain.geojson"):
         shutil.copyfile(SHG_FIXTURE / name, data / "geometry" / name)

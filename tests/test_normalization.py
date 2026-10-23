@@ -32,12 +32,17 @@ def _run(document: dict[str, Any], store_root: Path, work: Path):
 
 
 def _document(catalog: str | None = None, applied_by: str | None = None) -> dict[str, Any]:
-    """The isopercentile payload, on another source catalog or applier (the sampling attributes follow the unit)."""
+    """The isopercentile payload, on another source catalog or applier (the sampling attributes follow the unit).
+
+    The fixture's narrow catalogs are the storms' covering grid, so every moved storm leaves it: their exports leave
+    the cells moved off the grid unscaled (``unit_ratio``); the payload's wide catalog refuses nothing.
+    """
     document = payload_document("isopercentile")
-    prepare, sample, _ = document["actions"]
+    prepare, sample, export = document["actions"]
     if catalog is not None:
         prepare["inputs"][0]["paths"]["default"] = catalog
         sample["attributes"]["unit_system"] = "Metric"
+        export["attributes"]["normalization_outside_grid"] = "unit_ratio"
     if applied_by is not None:
         prepare["attributes"]["normalization_applied_by"] = applied_by
     return document
@@ -380,3 +385,37 @@ def test_the_inch_payload_runs_end_to_end(tmp_path: Path) -> None:
     assert outcomes[2].summary["dss"]["normalized_by"] == "stochastics"
     again = _run(payload_document("isopercentile"), store_root, tmp_path / "work-again")
     assert [o.status for o in again] == ["skipped", "skipped", "skipped"]
+
+
+def test_the_payload_refuses_off_grid_cells_and_its_wide_catalog_keeps_every_move_on_the_grid(tmp_path: Path) -> None:
+    """With refuse (the default), every event of the wide catalog exports: no moved footprint leaves its grid."""
+    from stochastics.catalog.blob import load_blob
+    from stochastics.normalization import read_normal_grid, storm_displacement
+    from stochastics.recipe.parquet import read_recipe
+
+    document = payload_document("isopercentile")
+    prepare, sample, export = document["actions"]
+    assert export["attributes"]["normalization_outside_grid"] == "refuse"
+    assert prepare["inputs"][0]["paths"]["default"].endswith("shg-storms-wide.pyhcatlg")
+    store_root = tmp_path / "stores"
+    store = seed_shg_store(store_root)
+    document["actions"] = [prepare, sample]
+    _run(document, store_root, tmp_path / "work")
+    catalog, _, data_valid = load_blob(SHG_FIXTURE / "shg-storms-wide.pyhcatlg")
+    # The normal grid covers the wide catalog grid (read_normal_grid refuses a grid it does not cover).
+    read_normal_grid(SHG_FIXTURE / "normal-grid.tif", catalog.grid, duration_hours=72.0,
+                     annual_exceedance_probability=0.01, units="in")
+    region = _region(catalog, data_valid)
+    columns = read_recipe(store / SHG_OUTPUT / "recipes" / "shg-normalized").events().columns
+    moved = 0
+    for row, event in enumerate(columns["event_index"]):
+        displacement = storm_displacement(region, int(columns["placement_index"][row]))
+        moved += displacement != (0, 0)
+        single = payload_document("isopercentile")
+        single["actions"] = [single["actions"][2]]
+        action = single["actions"][0]
+        action["attributes"]["event_index"] = str(int(event))
+        action["outputs"][0]["paths"]["default"] = f"{{ATTR::scenario}}/{{ATTR::output_root}}/events/wide-{event}"
+        outcome, = _run(single, store_root, tmp_path / f"work-{event}")
+        assert outcome.summary["dss"]["normalized_by"] == "stochastics"
+    assert moved > 0

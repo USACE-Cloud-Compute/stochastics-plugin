@@ -47,6 +47,8 @@ RECORD_YEARS = 1.0
 SEED = 20261022
 TEMPERATURE_SEED = 20261023
 TEMPERATURE_COUNTS = (2700, 3000)
+WIDE_PADDING = 2
+"""Cells added on every side of the catalog grid for ``shg-storms-wide.pyhcatlg`` and ``normal-grid.tif``."""
 """Temperature counts are drawn from [2700, 3000): 270.0 K to 300.0 K at the AORC scale of 0.1 K."""
 
 
@@ -68,18 +70,49 @@ def _polygon(name: str, x0: float, y0: float, x1: float, y1: float) -> dict:
         "geometry": {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}}]}
 
 
-def _normal_grid(grid) -> None:
-    """Write ``normal-grid.tif``: a positive field on the catalog grid (row 0 of the GeoTIFF is the north row)."""
+def _normal_grid(grid, padding: int) -> None:
+    """Write ``normal-grid.tif``: a positive field on the wide grid (row 0 of the GeoTIFF is the north row).
+
+    The value of a cell is ``10 + 0.75 r + 0.5 c`` with ``r`` and ``c`` counted from the narrow catalog grid's
+    south-west cell (negative in the padding), so the narrow grid reads the same field as before the padding.
+    """
     import rasterio
     from rasterio.transform import from_origin
 
     rows, columns = grid.rows, grid.columns
-    values = 10.0 + 0.75 * np.arange(rows, dtype=np.float64)[:, None] + 0.5 * np.arange(columns)[None, :]
+    values = (10.0 + 0.75 * (np.arange(rows, dtype=np.float64)[:, None] - padding)
+              + 0.5 * (np.arange(columns, dtype=np.float64)[None, :] - padding))
     transform = from_origin(grid.origin_x, grid.origin_y + rows * grid.cell_height, grid.cell_width,
                             grid.cell_height)
     with rasterio.open(HERE / "normal-grid.tif", "w", driver="GTiff", width=columns, height=rows, count=1,
                        dtype="float64", crs=grid.crs_token, transform=transform, nodata=-9999.0) as raster:
         raster.write(values[::-1], 1)
+
+
+def _wide_catalog(storms, entries, provenance, extent):
+    """Write ``shg-storms-wide.pyhcatlg``: the inch storms on the catalog grid padded by ``WIDE_PADDING`` cells."""
+    from dataclasses import replace
+
+    from stochastics.archive.assemble import combine_observed, covering_grid
+    from stochastics.archive.mirror.extract import SHG_CELL_SIZE
+    from stochastics.catalog.blob import BlobProvenance, write_blob_stream
+
+    lower_left_x, lower_left_y, columns, rows = extent
+    padded = (lower_left_x - WIDE_PADDING, lower_left_y - WIDE_PADDING, columns + 2 * WIDE_PADDING,
+              rows + 2 * WIDE_PADDING)
+    grid, footprints = covering_grid([padded] + [extent] * len(storms), SHG_CELL_SIZE)
+    footprints = footprints[1:]
+    wide = [replace(entry, source_row=entry.source_row + WIDE_PADDING,
+                    source_column=entry.source_column + WIDE_PADDING, footprint_row=row, footprint_column=column)
+            for entry, (row, column) in zip(entries, footprints, strict=True)]
+    wide_provenance = BlobProvenance(selection=f"{provenance.selection}, on a grid padded by {WIDE_PADDING} cells",
+                                     inputs_fingerprint=provenance.inputs_fingerprint,
+                                     geometry_fingerprint=provenance.geometry_fingerprint)
+    header = write_blob_stream(HERE / "shg-storms-wide.pyhcatlg", grid, wide, [storm.depths for storm in storms],
+                               RECORD_YEARS, provenance=wide_provenance, duration_hours=float(DURATION_HOURS),
+                               data_valid=combine_observed(grid, footprints, [storm.observed for storm in storms]))
+    print(f"shg-storms-wide.pyhcatlg: content fingerprint {header.content_fingerprint}")
+    return grid
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -180,7 +213,9 @@ def main(argv: list[str] | None = None) -> int:
                                    data_valid=combine_observed(catalog_grid, footprints,
                                                                [storm.observed for storm in storms]))
         print(f"{name}: content fingerprint {header.content_fingerprint}")
-    _normal_grid(catalog_grid)
+        if depth_unit == "in":
+            wide_grid = _wide_catalog(storms, entries, provenance, sampling_map.extent)
+    _normal_grid(wide_grid, WIDE_PADDING)
     for lock in (HERE / "aorc-cache").rglob("*.lock"):
         lock.unlink()  # the cache's lock files are recreated on use
 
