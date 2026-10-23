@@ -245,7 +245,8 @@ finds its checkpoint.
 - The valid transposition region of the STAC tree is polygonized by the plugin (`_stac.valid_transposition_region`):
   stormhub's union of the kernel footprints at the valid stride-4 placements, which the engine's `statistics_grid`
   builds but does not return; a test checks the polygon's all-touched mask equals the engine's statistics region.
-- `build-domain` has no `aorc_source`: its probe download runs `stochastics archive geometry`, whose `--source s3`
-  reads only the process environment (the job-role route needs a source object the command cannot take).
+- `build-domain` `scan-geometry` has no `aorc_source` (the `slam` method has one): its probe download runs
+  `stochastics archive geometry`, whose `--source s3` reads only the process environment (the job-role route
+  needs a source object the command cannot take).
 - The materialization adapter (`stochastics.forcing.materialized` 1.0, split design §7.6) is planned in
   Stochastics (G5); `export-event` will gain its profiles when it exists.
