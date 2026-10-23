@@ -95,3 +95,41 @@ def test_invalid_overrides_are_configuration_errors(tmp_path: Path, value: str) 
         resolve_workers({}, {"CC_NUM_WORKERS": value}, tmp_path)
     with pytest.raises(ConfigurationError):
         resolve_workers({"worker_count": value}, {}, tmp_path)
+
+
+def test_the_processor_count_is_the_affinity_mask(tmp_path: Path, monkeypatch) -> None:
+    import os
+
+    from stochastics_plugin import worker_sizing
+
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 2, raising=False)
+    monkeypatch.setattr(os, "cpu_count", lambda: 64)
+    assert worker_sizing.available_cpus() == 2
+    assert resolve_workers({}, {}, tmp_path / "absent").workers == 2
+    # A memory limit without a CPU quota is capped by the CPUs the process may run on.
+    root = _v2(tmp_path / "v2", str(64 * GIB), "max 100000")
+    assert resolve_workers({}, {}, root).workers == 2
+
+
+def test_compute_threads_follow_the_cpu_quota_and_the_affinity_mask(tmp_path: Path) -> None:
+    from stochastics_plugin.worker_sizing import compute_threads
+
+    quota = read_cgroup_limits(_v2(tmp_path / "quota", "max", "250000 100000"))
+    assert compute_threads(quota, cpu_count=16) == 2
+    assert compute_threads(quota, cpu_count=1) == 1
+    assert compute_threads(read_cgroup_limits(tmp_path / "absent"), cpu_count=6) == 6
+
+
+def test_numba_threads_are_capped_unless_set_explicitly() -> None:
+    import numba
+
+    from stochastics_plugin.worker_sizing import limit_numba_threads
+
+    before = numba.get_num_threads()
+    try:
+        assert limit_numba_threads(1, {}) == 1 and numba.get_num_threads() == 1
+        assert limit_numba_threads(10**6, {}) == numba.config.NUMBA_NUM_THREADS
+        assert limit_numba_threads(1, {"NUMBA_NUM_THREADS": "3"}) is None
+        assert numba.get_num_threads() == numba.config.NUMBA_NUM_THREADS
+    finally:
+        numba.set_num_threads(before)

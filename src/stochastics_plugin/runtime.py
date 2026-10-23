@@ -37,7 +37,7 @@ from stochastics_plugin.logging_setup import LOG_CONTEXT
 from stochastics_plugin.storage import DataSourceResolver, ObjectStore, join_key
 from stochastics_plugin.validation import action_document, coerce_attributes, load_schema, validate_document
 from stochastics_plugin.versions import engine_identity
-from stochastics_plugin.worker_sizing import WorkerSizing, resolve_workers
+from stochastics_plugin.worker_sizing import WorkerSizing, compute_threads, limit_numba_threads, resolve_workers
 
 __all__ = ["ActionContext", "ActionOutcome", "ActionSpec", "default_work_root", "reading_input", "refusals",
            "run_action", "validate_action"]
@@ -297,8 +297,10 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
     declared_inputs, declared_outputs = document["inputs"], document["outputs"]
     attributes = document["attributes"]
     workers = resolve_workers(attributes, env, cgroup_root)
-    log.info("validated %s: %d inputs, %d outputs, %d workers (%s)", spec.name, len(declared_inputs),
-             len(declared_outputs), workers.workers, workers.source)
+    threads = limit_numba_threads(compute_threads(workers.limits), env)
+    log.info("validated %s: %d inputs, %d outputs, %d workers (%s), %s compute threads", spec.name,
+             len(declared_inputs), len(declared_outputs), workers.workers, workers.source,
+             "NUMBA_NUM_THREADS" if threads is None else threads)
 
     # Output keys first: they are part of the run identity.
     output_keys: dict[str, dict[str, str]] = {}
