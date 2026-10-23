@@ -32,6 +32,7 @@ from typing import Any
 
 from stochastics_plugin import checkpoint
 from stochastics_plugin.errors import ConfigurationError, InputError, PluginError
+from stochastics_plugin.exit_codes import classify
 from stochastics_plugin.logging_setup import LOG_CONTEXT
 from stochastics_plugin.storage import DataSourceResolver, ObjectStore, join_key
 from stochastics_plugin.validation import action_document, coerce_attributes, load_schema, validate_document
@@ -169,24 +170,33 @@ def refusals(what: str) -> Iterator[None]:
 
     The engine validates its arguments at entry and raises ``ValueError`` or ``TypeError`` naming the offending
     argument (and ``RecipeValidationError`` / ``KnowledgeError``, both ``ValueError``, with a stable code); with a
-    validated payload such a refusal means the configuration does not fit the inputs, exit code 2.
+    validated payload such a refusal means the configuration does not fit the inputs, exit code 2. A failure that
+    ``classify`` finds retryable (a network or resource failure) keeps its own class.
     """
     try:
         yield
     except PluginError:
         raise
     except (ValueError, TypeError) as error:
+        if classify(error).retryable:
+            raise
         raise ConfigurationError(f"The engine refused {what}: {type(error).__name__}: {error}") from error
 
 
 @contextlib.contextmanager
 def reading_input(name: str) -> Iterator[None]:
-    """Turn a failure to read or validate an input (``OSError``, ``ValueError``, ``KeyError``) into an input error."""
+    """Turn a failure to read or validate an input (``OSError``, ``ValueError``, ``KeyError``) into an input error.
+
+    A failure that ``classify`` finds retryable keeps its own class: a full disk (exit 5), a reset connection or a
+    timeout (exit 4) say nothing about the input, and the platform may retry them.
+    """
     try:
         yield
     except PluginError:
         raise
     except (OSError, ValueError, KeyError, EOFError) as error:
+        if classify(error).retryable:
+            raise
         raise InputError(f"Input {name!r} cannot be read: {type(error).__name__}: {error}", data_source=name) from error
 
 
