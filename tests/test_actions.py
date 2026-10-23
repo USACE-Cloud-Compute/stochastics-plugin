@@ -282,3 +282,13 @@ def test_stormhub_archive_with_traversal_is_refused(tmp_path: Path) -> None:
     (tmp_path / "flat").mkdir()
     with pytest.raises(InputError, match="no numbered rank"):
         _events_directory(tmp_path / "flat")
+
+
+def test_resample_catalog_takes_its_annualizing_rate_from_the_engine(tmp_path: Path, spy) -> None:
+    calls = spy("stochastics.knowledge.outer_loop", "KnowledgeConfig.storm_transposition")
+    store_root = tmp_path / "stores"
+    seed_store(store_root)
+    outcome, = _run(PAYLOADS / "resample-catalog.payload.json", store_root, tmp_path / "work")
+    assert outcome.status == "computed" and len(calls) == 1
+    args, kwargs = calls[0]
+    assert args[1] == 1.0 and type(kwargs["catalog_uncertainty"]).__name__ == "StormCatalogSource"

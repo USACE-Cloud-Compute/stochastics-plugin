@@ -1,6 +1,7 @@
 """``resample-catalog``: draw the catalog knowledge-uncertainty realizations of a storm catalog.
 
-Engine calls: ``stochastics.catalog.blob.load_blob``, ``StormCatalogSource`` with
+Engine calls: ``stochastics.catalog.blob.load_blob``, ``StormCatalogSource`` in
+``KnowledgeConfig.storm_transposition`` (the base rate ``p * lambda`` the generators record) with
 ``stochastics.knowledge.outer_loop.draw_knowledge`` (stream ``Catalog.Uncertainty`` of the master seed, the
 engine's seeding), ``realization_table`` and ``chain_table``, written with ``stochastics.recipe.parquet``'s
 ``arrow_table`` and ``write_parquet`` (the recipe's ``realizations.parquet`` and ``chains.parquet`` members, the
@@ -66,9 +67,7 @@ def run(context: ActionContext) -> None:
                                int(a["events_per_realization"]), count)
         seeds, event = read_cc_seeds(context, position, None, realization_seed_used=True)
     with refusals("the catalog bootstrap"):
-        config = KnowledgeConfig(catalog_uncertainty=StormCatalogSource(), catalog=catalog,
-                                 lambda_basin=probability * float(catalog.operative_arrival_rate),
-                                 basin_hit_probability=probability)
+        config = KnowledgeConfig.storm_transposition(catalog, probability, catalog_uncertainty=StormCatalogSource())
         draws = cc_knowledge_draws(config, seeds, event) if per_event else draw_knowledge(config, count, master_seed)
         realizations = realization_table(draws)
         chains = chain_table(draws)
