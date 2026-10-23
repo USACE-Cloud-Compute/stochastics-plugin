@@ -136,3 +136,14 @@ def test_an_undeclared_action_data_source_is_refused(kind: str, source: str, mis
     with pytest.raises(ConfigurationError, match=f"declares {kind} {misspelled}") as caught:
         validate_payload(load_payload_file(path))
     assert caught.value.exit_code == 2 and caught.value.data_source == misspelled
+
+
+def test_the_anchor_day_is_one_every_month_holds() -> None:
+    # stochastics.recipe.GridDeclaration takes an anchor day of 1 to 28; 29 to 31 could never match a grid.
+    from stochastics.recipe import GridDeclaration
+
+    declared = load_schema("sample-events")["properties"]["attributes"]["properties"]["anchor_day_of_month"]
+    validator = Draft202012Validator(declared)
+    assert validator.is_valid(28) and not validator.is_valid(29)
+    with pytest.raises(ValueError, match="anchor_day_of_month"):
+        GridDeclaration(1.0, 6, 1.0, anchor_day_of_month=29)

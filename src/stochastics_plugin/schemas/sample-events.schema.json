@@ -51,7 +51,7 @@
         "epistemic_scheme": {"type": "string", "enum": ["LatinHypercube", "MonteCarlo"], "default": "LatinHypercube", "description": "rainfall-frequency knowledge modes: the epistemic design."},
         "model_configuration_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "rainfall-frequency: the data holder's configuration SHA-256, recorded in the recipe; must equal the random_slots document's."},
         "anchor_year": {"type": "integer", "description": "rainfall-frequency: checked against the pattern documents' grid when given."},
-        "anchor_day_of_month": {"type": "integer", "minimum": 1, "maximum": 31, "description": "rainfall-frequency: checked against the pattern documents' grid when given."}
+        "anchor_day_of_month": {"type": "integer", "minimum": 1, "maximum": 28, "description": "rainfall-frequency: checked against the pattern documents' grid when given (a grid's anchor day lies in 1 to 28, so it exists in every month)."}
       },
       "allOf": [
         {"if": {"properties": {"seed_source": {"const": "master-seed"}}}, "then": {"required": ["master_seed"]}},
