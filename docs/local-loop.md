@@ -12,6 +12,8 @@ store is a container on port 9000 of the host.
 | `local-loop/docker-compose.yaml` | The object store (`s3`: moto's S3 server, the default; `minio`: MinIO behind the `minio` profile) and the `seed` service (the plugin image running `seed_store.py`). |
 | `local-loop/local.env` | Throwaway credentials, buckets and endpoints of the CC store (`CC_*`), the model library store (`FFRD_*`) and the signed AORC mirror (`AORC_*`, the cloud-compute `AORC` profile, with `AORC_S3_ALLOW_HTTP=true` because the local store speaks plain http). cccli reads it with `-e`; its parser refuses comment lines, so the file has none. |
 | `local-loop/seed_store.py` | Creates the buckets `cc-store`, `ffrd-model-library` and `aorc-mirror` and uploads the six-storm and shg-storms fixtures (the directory inputs with their `.files.json` index); the shg-storms AORC chunk cache goes where `build-catalog` publishes its cache, which the loop cannot run without the AORC archive. The fixture's 1980 store goes into `aorc-mirror` as `1980.zarr/<key>`, the layout of the NOAA bucket. |
+| `local-loop/fan_in.py` | After the per-event loop: enumerates both runs' recipe keys from a template (`stochastics_plugin.cc_runs`), reads each through its `.files.json` index and assembles them with the engine's fan-in (`event_table_from_cc_events`), standing in for the frequency-curve plugin (HYDRO-4010). |
+| `manifests/compute/local-loop-cc.compute.json` | The per-event compute: cccli's `array` generator, CC events 0 to 11, each running `sample-events-cc.json` (a 12-event storm-transposition run, 2 strata x 6, `seed_source: seeds-json`) and `sample-events-mode2-cc.json` (a three-realization `FullUncertainty` rainfall-frequency run, 2 bins x 2 events, `run_seed`), both reading the twelve-event `seeds.json` of `tests/fixtures/mode2`. |
 | `local-loop/list_store.py` | Lists every model-library object with its size and SHA-256: the run receipt. |
 | `manifests/plugin/stochastics-plugin.local.json` | The plugin manifest: image `stochastics-plugin:local`, endpoints `http://host.docker.internal:9000`, `CC_ROOT=/cc_store`, credentials resolved by cccli's `env` secrets manager, and the optional `AORC` profile (keys as credentials; bucket, region, endpoint and `AORC_S3_ALLOW_HTTP` as environment). |
 | `manifests/compute/*.json` | One compute manifest per action (cccli's `depends-on` beside the schema). |
@@ -128,51 +130,48 @@ docker compose -f local-loop/docker-compose.yaml -p stochastics-local-loop run -
   --entrypoint python seed /local-loop/list_store.py
 ```
 
-## Receipt (2026-10-23, the signed AORC mirror beside the cached-chunk route)
+## Receipt (2026-10-23, per-event sample-events, Mode 2, and the signed AORC mirror)
 
-Image `stochastics-plugin:local` (`17e725346e10`) built from the code of commit `4b3a2ce` (branch `o3/plugin-round3`) with
-Stochastics `3fd72fb` and rmc-numerics 2.3.0.dev1 (`Numerics.dll` SHA-256 `0820a509…05f2c1`, self-check ok); cccli built
-from cloudcompute-cli `b7cca2a` (cloudcompute `523cd82`, cc-go-sdk `16e5039`); store `motoserver/moto:5.0.28`;
-Docker Desktop on Windows 11. The seeder put the shg-storms AORC chunk cache (131 files) at
-`simulations/catalog/aorc-cache/`, the key `build-catalog` publishes its cache under, and the fixture's 1980 store
-(129 objects) into the bucket `aorc-mirror`. Seven compute manifests: the six of the earlier receipt and
-`export-event-mirror.json`, the same event's DSS (with temperature) and NetCDF days from AORC chunks read through
-the archive fallback (`aorc_chunk_source: archive`) with `aorc_source: signed-mirror`. Its credentials came from the
-`AORC` profile (`AORC_AWS_ACCESS_KEY_ID` and `AORC_AWS_SECRET_ACCESS_KEY` resolved by cccli's secrets manager), its
-location from `AORC_AWS_S3_BUCKET`, `AORC_AWS_ENDPOINT` and `AORC_S3_ALLOW_HTTP=true`. moto's S3 server accepts any
-signature here (its signature checks are off, since the CC and model-library profiles use fixed keys that are not
-moto IAM keys); the plugin signed every mirror request, and the Windows and Linux tests check each signature with a
-server that recomputes it (`tests/test_aorc_source.py`).
+Image `stochastics-plugin:local` (`4fe5f06d3228`) built from commit `17ebb32` of branch `o3/plugin-round3` with
+Stochastics `f44dccc` and rmc-numerics 2.3.0.dev1 (`Numerics.dll` SHA-256 `0820a509…05f2c1`, self-check ok, 44
+engine modules); cccli built from cloudcompute-cli `b7cca2a`; store `motoserver/moto:5.0.28`; Docker Desktop on
+Windows 11. The seeder put the shg-storms AORC chunk cache at `simulations/catalog/aorc-cache/`, the fixture's 1980
+store into the mirror bucket `aorc-mirror`, the mode2 records under the `mode2-fixture` study and the twelve-event
+`seeds.json` (numbered from 0) under both studies.
 
-First run, compute `ed6fedf0-8eda-44c3-b463-6f1a291916af`, one event (`CC_EVENT_NUMBER=1`), seven jobs in
-dependency order, cccli exit 0, every job finished:
+**The event loop** (`local-loop.compute.json`), compute `42c0a68b-cd54-4a8b-8112-9616c71ef947`, one event
+(`CC_EVENT_NUMBER=1`), seven jobs, cccli exit 0, every job computed:
 
 | Action | Status | Run key | Time |
 |---|---|---|---|
-| `sample-events` (shg-storms) | computed, 9 objects | `a69e097c7b9f…` | 7.2 s |
-| `prepare` | computed, 2 objects | `41837eb54e2f…` | 5.8 s |
-| `export-event` (shg-storms, signed mirror: `dss-precipitation` with temperature, `netcdf`) | computed, 4 objects | `1e43f485bfe7…` | 2.5 s |
-| `export-event` (shg-storms, published cache: `storms-csv`, `hms-grid`, `hms-met`, `dss-precipitation` with temperature, `netcdf`) | computed, 10 objects | `c78dce5ff77f…` | 3.4 s |
-| `resample-catalog` | computed, 4 objects | `94bad66e66b4…` | 1.2 s |
-| `sample-events` | computed, 12 objects | `fef4cef02175…` | 6.9 s |
-| `export-event` (event manifests) | computed, 5 objects | `6cdc15a66fe5…` | 1.2 s |
+| `sample-events` (shg-storms) | computed, 9 objects | `9e032adec215…` | 7.2 s |
+| `prepare` | computed, 2 objects | `0f5ad26dfa0b…` | 5.6 s |
+| `export-event` (shg-storms, signed mirror: `dss-precipitation` with temperature, `netcdf`) | computed, 4 objects | `f54fcca5a2b2…` | 2.7 s |
+| `export-event` (shg-storms, published cache: `storms-csv`, `hms-grid`, `hms-met`, `dss-precipitation`, `netcdf`) | computed, 10 objects | `9c6a523ee7b1…` | 4.0 s |
+| `resample-catalog` | computed, 4 objects | `412170c33eb2…` | 1.1 s |
+| `sample-events` | computed, 12 objects | `b8c632fc3ec8…` | 6.2 s |
+| `export-event` (event manifests) | computed, 5 objects | `726fad492f78…` | 1.3 s |
 
 The mirror job logged `AORC source: signed mirror s3://aorc-mirror at http://host.docker.internal:9000 (us-east-1)
-(credentials profile)`, fetched 18 precipitation chunks and 8 temperature chunks from the mirror, and wrote
-`dss-precipitation/19800501_6hr_st1_r003.dss` and `netcdf/AORC.19800501.nc` (`aa1d75ae…`) and `AORC.19800502.nc`
-(`dfe43e6e…`): the NetCDF days are byte-identical to the cache route's, and the DSS file's 12 records (6
-precipitation, 6 temperature) equal the cache route's bit for bit (read back with hecdss in the image; the files
-differ only by HEC-DSS write times). No log line holds the mirror's secret. The cache-route export ran HEC-HMS at the
-storm's own date as before (`storms.csv` `98c4860d…`, `shg.grid` `1ff5bc3b…`, `SST.met` `235789a1…`, `SST.control`
-`46cc77ed…`).
+(credentials profile)`; its NetCDF days are byte-identical to the cache route's (`AORC.19800501.nc` `aa1d75ae…`,
+`AORC.19800502.nc` `dfe43e6e…`). moto's signature checks are off in the loop (the CC and model-library profiles use
+fixed keys that are not moto IAM keys); the tests verify every signature (`tests/test_aorc_source.py`).
 
-The same seven manifests run on Windows with `run-local` (each manifest's payload, `CC_EVENT_NUMBER=1`, the mirror job
-reading the same moto bucket at `http://localhost:9000`) give equal run keys for all seven actions, and 47 of the 53
-output objects are byte-identical; the six others are the two DSS files and, through their digests, their exports'
-`.files.json` and markers (HEC-DSS write times, Stochastics finding F3). The mirror job's run key is also the run key
-of the anonymous route of the same request: `aorc_source` is not part of the run identity (tested:
-`test_export_event_reads_the_signed_mirror_with_the_anonymous_run_key`, where the mirror run of a request computed
-anonymously skips on its checkpoint).
+**The per-event loop** (`local-loop-cc.compute.json`), compute `98867710-5d32-46b3-b0f0-19e072001db3`, twelve CC
+events (0 to 11), 24 jobs, cccli exit 0, every job computed: each event wrote its one-row `cc-per-event` recipe at
+`recipes/cc-run/events/<n>/` (storm-transposition) and `recipes/mode2-run/events/<n>/` (rainfall-frequency); every
+job's seed-generator alignment was `aligned` (events numbered from 0). `local-loop/fan_in.py` then enumerated both
+runs by key template and assembled them with the engine's fan-in:
 
-Second run, compute `6a8ac6b1-03ab-4e52-b7ca-2d4d1e2ce8bc`, new payload identifiers and the same manifests: all seven
-jobs logged "outputs of run … are complete" and skipped (the mirror job read nothing); cccli exit 0.
+| Run | Events | Absent | Sum of weights | Events fingerprint |
+|---|---|---|---|---|
+| storm-transposition (1 realization of 12) | 12 | none | 1.0 | `594cbcff31a5…` |
+| rainfall-frequency (3 realizations of 4) | 12 | none | 3.0 (1 per realization) | `5a0e88d86fe1…` |
+
+No event has routed responses in the loop, so each is a missing event in the table (`missing_events` 12); the
+frequency-curve plugin supplies the responses.
+
+Second runs (computes `75fb4cca-…` and `f1534ca6-…`, new payload identifiers): all 7 and all 24 jobs logged
+"outputs of run … are complete" and skipped; cccli exit 0. The Windows `run-local` comparison of the earlier receipt
+(round 3: equal run keys for all seven event-loop actions, 47 of 53 objects byte-identical, the DSS files differing
+only by write times) was not repeated for this build.
