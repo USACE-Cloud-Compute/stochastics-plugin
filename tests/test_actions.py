@@ -110,6 +110,22 @@ def test_export_event_row_is_the_events_draw(chain) -> None:
     assert row["event_id"][0].as_py() in full["event_id"].to_pylist()
 
 
+def test_export_event_selects_the_row_offset_from_first_event_number(chain, tmp_path: Path) -> None:
+    # CC events numbered from 1: CC event 4 is recipe row 3, the row the 0-based payload exports as event 3.
+    store_root = tmp_path / "stores"
+    store = seed_store(store_root)
+    shutil.copytree(chain["out"] / "recipes" / "point-estimate", store / OUTPUT / "recipes" / "point-estimate")
+    document = payload_document("export-event")
+    document["actions"][0]["attributes"].update({"event_index": "4", "first_event_number": "1"})
+    _run(document, store_root, tmp_path / "work")
+    name = "event-event-3.events.parquet"
+    expected = (chain["out"] / "events" / "event-3" / name).read_bytes()
+    assert (store / OUTPUT / "events" / "event-3" / name).read_bytes() == expected
+    document["actions"][0]["attributes"].update({"event_index": "0"})
+    with pytest.raises(ConfigurationError, match="precedes first_event_number"):
+        _run(document, store_root, tmp_path / "work-refused")
+
+
 def test_resample_catalog_equals_the_direct_engine_draws(chain) -> None:
     import pyarrow.parquet as pq
     from stochastics.catalog.blob import load_blob

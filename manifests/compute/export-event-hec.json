@@ -91,6 +91,7 @@
       "attributes": {
         "export_formats": "[\"storms-csv\", \"hms-grid\", \"hms-met\", \"dss-precipitation\", \"netcdf\"]",
         "event_index": "{ENV::CC_EVENT_NUMBER}",
+        "first_event_number": "0",
         "output_stem": "shg",
         "basin_path_template": "basins/{storm_date:%Y-%m-%d}_Upper_calibration1",
         "grid_manager_name": "shg-storms",

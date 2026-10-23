@@ -57,7 +57,8 @@
       "description": "Write the event manifest row of this CC event.",
       "attributes": {
         "export_formats": "[\"event-manifest\", \"event-manifest-row\"]",
-        "event_index": "{ENV::CC_EVENT_NUMBER}"
+        "event_index": "{ENV::CC_EVENT_NUMBER}",
+        "first_event_number": "0"
       },
       "stores": [],
       "inputs": [],

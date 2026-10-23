@@ -177,6 +177,8 @@ def precheck(attributes: dict[str, Any]) -> None:
     per_event = [f for f in formats if f == "event-manifest-row"] + _event_scoped(attributes)
     if per_event and "event_index" not in attributes:
         raise ConfigurationError(f"Formats {per_event} export one event; set event_index.")
+    if "event_index" in attributes:
+        _row_index(attributes)
 
 
 # -- the recipe event, the catalog and the shared names ----------------------------------------------------------
@@ -216,6 +218,15 @@ def _event(recipe: Any, event_index: int) -> _Event:
     return _Event(event_index, int(columns["realization_id"][row]), int(columns["status"][row]),
                   columns["draw_id"][row] if "draw_id" in columns else None, storm,
                   _ticks_datetime(start) if start > 0 else None, placement)
+
+
+def _row_index(attributes: dict[str, Any]) -> int:
+    """The recipe row of the CC event ``event_index``: the offset ``event_index - first_event_number``."""
+    first = int(attributes.get("first_event_number", 0))
+    row = int(attributes["event_index"]) - first
+    if row < 0:
+        raise ConfigurationError(f"event_index {attributes['event_index']} precedes first_event_number {first}.")
+    return row
 
 
 def _required_input(context: ActionContext, name: str, path_key: str = "default") -> Path:
@@ -270,8 +281,8 @@ class _Study:
         return self._names
 
     def event(self) -> _Event:
-        """The recipe row of ``event_index``."""
-        return _event(self.recipe, int(self.attributes["event_index"]))
+        """The recipe row of the CC event ``event_index``: ``event_index - first_event_number``."""
+        return _event(self.recipe, _row_index(self.attributes))
 
     def storm_of(self, event: _Event) -> int:
         """Return the catalog storm of an event, or refuse an event without one."""

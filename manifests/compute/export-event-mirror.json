@@ -67,6 +67,7 @@
       "attributes": {
         "export_formats": "[\"dss-precipitation\", \"netcdf\"]",
         "event_index": "{ENV::CC_EVENT_NUMBER}",
+        "first_event_number": "0",
         "output_stem": "shg",
         "dss_area_name": "shg storms",
         "dss_include_temperature": "true",
