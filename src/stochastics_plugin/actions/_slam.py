@@ -132,6 +132,33 @@ def _season_ranges(days: list[Any]) -> list[tuple[Any, Any]]:
     return [(min(group), max(group)) for _, group in sorted(years.items())]
 
 
+def _require_record(cache: Any, years: list[int], present: list[int], days: list[Any], where: str) -> None:
+    """Refuse (exit 3), before any precipitation chunk is fetched, a record the AORC stores do not cover.
+
+    A record year without a store, and a day of which no store's time axis holds a stamp (the 1979 store starts
+    on 1979-02-01), would otherwise fail after the other years were fetched and exported. The stores' time axes
+    are read from their cached metadata; the stamps of a day are 00:00 to 23:00, as the RainyDay export reads them.
+    """
+    import numpy as np
+    from stochastics.archive.stamps import read_store_coordinates
+
+    absent = [year for year in years if year not in present]
+    if absent:
+        raise InputError(f"The SLAM record years {', '.join(map(str, absent))} have no AORC store {where}; set "
+                         "record_first_year and record_last_year within the stores.", data_source="aorc_cache")
+    if not days:
+        return
+    with reading_input("aorc_cache"):
+        held = np.concatenate([read_store_coordinates(cache, year).time for year in present])
+    hours = np.arange(24) * np.timedelta64(3600, "s")
+    stamps = np.asarray(days, dtype="datetime64[D]").astype("datetime64[s]")[:, None] + hours[None, :]
+    unheld = [str(day) for day, row in zip(days, np.isin(stamps, held).any(axis=1), strict=True) if not row]
+    if unheld:
+        shown = ", ".join(unheld[:3]) + (f" and {len(unheld) - 3} more" if len(unheld) > 3 else "")
+        raise InputError(f"No AORC store {where} holds a stamp of the record days {shown}; move season_start, "
+                         "season_end or record_first_year inside the stores' time axes.", data_source="aorc_cache")
+
+
 def _cache(context: ActionContext, years: list[int], bounds: tuple[float, ...], days: list[Any]) -> tuple[Any, Any]:
     """The chunk cache holding the record over the search window, and the window's grid."""
     import numpy as np
@@ -146,7 +173,11 @@ def _cache(context: ActionContext, years: list[int], bounds: tuple[float, ...], 
         if path is None:
             raise InputError("aorc_chunk_source 'cache-input' needs the aorc_cache input.", data_source="aorc_cache")
         cache = ChunkCache(path)
-        return cache, _grid(cache, years[0], bounds, buffer)
+        with reading_input("aorc_cache"):
+            snapshot = cache.read_snapshot()
+        present = sorted(year for year in years if snapshot.get(year) is not None)
+        _require_record(cache, years, present, days, "in the aorc_cache input")
+        return cache, _grid(cache, present[0], bounds, buffer)
     cache = ChunkCache(context.work_directory / "aorc-cache")
     source = aorc_object_source(a, context.environment)
     if source is None:
@@ -159,12 +190,14 @@ def _cache(context: ActionContext, years: list[int], bounds: tuple[float, ...], 
     if not present:
         raise InputError(f"No AORC store of the record years {years[0]} to {years[-1]} exists at the source.",
                          data_source="aorc_cache")
+    _require_record(cache, years, present, [], "at the source")
     for year in present:
         fetcher.ensure_metadata(year)
+    _require_record(cache, years, present, days, "at the source")
     grid = _grid(cache, present[0], bounds, buffer)
     keys: dict[int, list[str]] = {}
     hour = np.timedelta64(1, "h")
-    for first, last in _season_ranges([day for day in days if int(str(day)[:4]) in present]):
+    for first, last in _season_ranges(days):
         # The 24-hour window that starts at 23:00 of the day before holds a day's stamps 00 through 23.
         planned = scan_chunk_keys(cache, grid.window, first.astype("datetime64[s]") - hour,
                                   last.astype("datetime64[s]") - hour, 24)

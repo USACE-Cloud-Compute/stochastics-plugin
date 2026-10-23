@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -204,4 +205,43 @@ def test_a_record_year_the_cache_lacks_is_an_input_error(tmp_path: Path) -> None
     store_root, _ = _store(tmp_path)
     with pytest.raises(InputError, match="1979") as caught:
         _run(_document(record_first_year="1979"), store_root, tmp_path / "work")
+    assert caught.value.exit_code == 3
+
+
+def test_a_record_the_stores_do_not_cover_is_refused_before_any_chunk_is_fetched(tmp_path: Path, served,
+                                                                                monkeypatch) -> None:
+    from stochastics.archive.fetch import HttpObjectSource
+
+    store_root, _ = _store(tmp_path)
+    defaults = HttpObjectSource.__init__.__defaults__
+    monkeypatch.setattr(HttpObjectSource.__init__, "__defaults__", (served.url, *defaults[1:]))
+    # The source serves the stores 1980 to 1987: 1979 has none, refused before a precipitation chunk is fetched.
+    document = _document(aorc_chunk_source="archive", confirm_archive_download="true", record_first_year="1979")
+    document["inputs"] = document["inputs"][:1]
+    with pytest.raises(InputError, match="record years 1979 have no AORC store at the source") as caught:
+        _run(document, store_root, tmp_path / "work-archive")
+    assert caught.value.exit_code == 3
+    assert not [r for r in served.anonymous_requests() if "APCP_surface/" in r.path]
+    # The cache route refuses the same record at the same point.
+    with pytest.raises(InputError, match="record years 1979 have no AORC store in the aorc_cache input"):
+        _run(_document(record_first_year="1979"), store_root, tmp_path / "work-cache")
+
+
+def test_record_days_no_store_holds_are_refused(tmp_path: Path, monkeypatch) -> None:
+    import numpy as np
+    from stochastics.archive import stamps
+
+    store_root, _ = _store(tmp_path)
+    original = stamps.read_store_coordinates
+
+    def late_start(cache, year):
+        # A store whose time axis starts on 3 May, as the 1979 store starts on 1 February.
+        coordinates = original(cache, year)
+        time = np.asarray(coordinates.time)
+        return SimpleNamespace(latitude=coordinates.latitude, longitude=coordinates.longitude,
+                               time=time[time >= np.datetime64(f"{year}-05-03T00:00:00")])
+
+    monkeypatch.setattr(stamps, "read_store_coordinates", late_start)
+    with pytest.raises(InputError, match="holds a stamp of the record days 1980-05-01, 1980-05-02") as caught:
+        _run(_document(), store_root, tmp_path / "work")
     assert caught.value.exit_code == 3
