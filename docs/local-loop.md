@@ -137,7 +137,7 @@ docker compose -f local-loop/docker-compose.yaml -p stochastics-local-loop run -
 
 The loop has been run with Docker Desktop on Windows, cccli built from cloudcompute-cli `b7cca2a`, the store
 `motoserver/moto:5.0.28`, and an image whose self-check reported the interim `Numerics.dll` (SHA-256
-`0820a509…05f2c1`). The seeder puts the shg-storms AORC chunk cache at `simulations/catalog/aorc-cache/`, the
+`209e7dbd…f5d4e921`). The seeder puts the shg-storms AORC chunk cache at `simulations/catalog/aorc-cache/`, the
 fixture's 1980 store into the mirror bucket `aorc-mirror`, the mode2 records under the `mode2-fixture` study, the slam
 fixture under the `slam-fixture` study and the twelve-event `seeds.json` (numbered from 0) under the studies that
 read it.
