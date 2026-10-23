@@ -14,6 +14,7 @@ store is a container on port 9000 of the host.
 | `local-loop/seed_store.py` | Creates the buckets `cc-store`, `ffrd-model-library` and `aorc-mirror` and uploads the six-storm and shg-storms fixtures (the directory inputs with their `.files.json` index); the shg-storms AORC chunk cache goes where `build-catalog` publishes its cache, which the loop cannot run without the AORC archive. The fixture's 1980 store goes into `aorc-mirror` as `1980.zarr/<key>`, the layout of the NOAA bucket. |
 | `local-loop/fan_in.py` | After the per-event loop: enumerates both runs' recipe keys from a template (`stochastics_plugin.cc_runs`), reads each through its `.files.json` index and assembles them with the engine's fan-in (`event_table_from_cc_events`), standing in for the frequency-curve plugin (HYDRO-4010). |
 | `manifests/compute/local-loop-cc.compute.json` | The per-event compute: cccli's `array` generator, CC events 0 to 11, each running `sample-events-cc.json` (a 12-event storm-transposition run, 2 strata x 6, `seed_source: seeds-json`) and `sample-events-mode2-cc.json` (a three-realization `FullUncertainty` rainfall-frequency run, 2 bins x 2 events, `run_seed`), both reading the twelve-event `seeds.json` of `tests/fixtures/mode2`. |
+| `manifests/compute/build-domain-slam.json` | The SLAM build-domain job of the event loop: `domain_method: slam` on the slam fixture (eight synthetic seasons, `aorc_chunk_source: cache-input`), SIM domains at 1.5 and 3 times the watershed's area, `domain_bootstrap_seed` 20261023. It depends on `prepare.json` only because cloudcompute keeps only manifests that take part in a `depends-on` edge. |
 | `local-loop/list_store.py` | Lists every model-library object with its size and SHA-256: the run receipt. |
 | `manifests/plugin/stochastics-plugin.local.json` | The plugin manifest: image `stochastics-plugin:local`, endpoints `http://host.docker.internal:9000`, `CC_ROOT=/cc_store`, credentials resolved by cccli's `env` secrets manager, and the optional `AORC` profile (keys as credentials; bucket, region, endpoint and `AORC_S3_ALLOW_HTTP` as environment). |
 | `manifests/compute/*.json` | One compute manifest per action (cccli's `depends-on` beside the schema). |
@@ -49,6 +50,7 @@ attributes `study`, `scenario` and `output_root` choose the study (`six-storm-fi
 | `<output root>/events/hec/{ENV::CC_EVENT_NUMBER}/` (shg-storms: `storms-csv/`, `hms-grid/`, `hms-met/`, `dss-precipitation/` with temperature, `netcdf/`; `hms-bias-grid/` for a catalog normalized for HEC-HMS) | `export-event` | `hms-runner` (`storms.csv`, the `.grid`, `.met`, `.control`, DSS and the bias grid), RainyDay (the NetCDF days) |
 | `<output root>/events/mirror/{ENV::CC_EVENT_NUMBER}/` (shg-storms: `dss-precipitation/` with temperature, `netcdf/`, from the signed mirror) | `export-event` (`aorc_chunk_source: archive`, `aorc_source: signed-mirror`) | the receipt (compared with the cache route) |
 | bucket `aorc-mirror`, `1980.zarr/<key>` (the loop's stand-in for a credentialed AORC mirror) | the seeder | `export-event` through `S3ObjectSource` (signed requests) |
+| `<output root>/domain/<name>.transposition-domains.geojson`, `<name>.domain-run.json` (slam-fixture) | `build-domain` with `domain_method: slam` | people; a later scan-geometry `build-domain` as its `transposition_domain` (one feature) |
 | `<output root>/catalog-realizations/` | `resample-catalog` | the post-processor |
 | `<key>.checkpoint.json` beside each action's first output | every action | the action itself (skip on rerun) |
 
@@ -175,3 +177,29 @@ Second runs (computes `75fb4cca-…` and `f1534ca6-…`, new payload identifiers
 "outputs of run … are complete" and skipped; cccli exit 0. The Windows `run-local` comparison of the earlier receipt
 (round 3: equal run keys for all seven event-loop actions, 47 of 53 objects byte-identical, the DSS files differing
 only by write times) was not repeated for this build.
+
+## Receipt addendum (2026-10-23, the SLAM build-domain job)
+
+Image `stochastics-plugin:local` (`a7526c7098b0`) built from commit `cbbf633` of branch `o3/plugin-build-domain` with
+Stochastics `58fcd09` (o3/integration-5) and the `domain` extra; the seeder added the slam fixture under the
+`slam-fixture` study. Event loop, compute `bc1c04ed-6ef5-4a75-b4f4-299001be7c56`, eight jobs, cccli exit 0, every job
+computed:
+
+| Action | Status | Run key | Time |
+|---|---|---|---|
+| `sample-events` (shg-storms) | computed, 9 objects | `33c054b41c99…` | 6.5 s |
+| `prepare` | computed, 2 objects | `45cc9cda9a9e…` | 5.2 s |
+| `export-event` (signed mirror) | computed, 4 objects | `9e2350217879…` | 3.3 s |
+| `export-event` (published cache, HEC formats) | computed, 10 objects | `2736ff71fc33…` | 5.2 s |
+| `build-domain` (`slam`, corrected, SIM 1.5 and 3) | computed, 2 objects | `d9053560a5a9…` | 19.5 s |
+| `resample-catalog` | computed, 4 objects | `1006950e384e…` | 0.9 s |
+| `sample-events` | computed, 12 objects | `d479cc798fc0…` | 5.4 s |
+| `export-event` (event manifests) | computed, 5 objects | `c41e4f47dec8…` | 1.1 s |
+
+The SLAM job read 24 days (eight seasons of three) through the seeded cache, drew two SIM domains with the bootstrap
+stream `TranspositionDomain:Bootstrap` of seed 20261023 (PCG64) and wrote
+`slam.transposition-domains.geojson` (`69afcd57…`, format `stochastics.domain.transposition-domain` 1.0) and
+`slam.domain-run.json` (`d664582c…`). The same job run on Windows with `run-local` has the same run key and the same
+run-metadata bytes; its GeoJSON holds the same features and metadata, and its bytes differ only in the final line
+ending: the engine's `write_domain_geojson` writes the text with the platform's newline (CRLF on Windows). Second
+run, compute `9a0562bf-59e4-4a82-a643-e6f24f0aa3cc`: all eight jobs skipped; cccli exit 0.
