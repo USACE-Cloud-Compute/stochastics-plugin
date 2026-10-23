@@ -12,14 +12,59 @@ env:
   STOCHASTICS_REPOSITORY: USACE-RMC/HydroForcing
   STOCHASTICS_COMMIT: dacd4ba4d50542aa683f635ff7fa4357e07f1c9c
   NUMERICS_REPOSITORY: USACE-RMC/Numerics
-  # The interim Numerics.dll (rmc-numerics 2.3.0.dev1) is staged into python/rmc-numerics by its build script;
-  # this job cannot reproduce the local build until RMC.Numerics 2.3.0 is published (see the hand-over note).
-  NUMERICS_REF: main
+  # The commit python/rmc-numerics (rmc-numerics 2.3.0.dev1, the shared loader and the wrappers) installs from.
+  NUMERICS_REF: 91382a60b52382be46006e30ad63af0b695216d1
+  # rmc-numerics 2.3.0.dev1 ships a Numerics.dll built from source rather than taken from a NuGet package. The
+  # numerics-dll job builds it from this commit with the recorded command and checks it against this SHA-256;
+  # build_wheel.py refuses any other file when it stages the DLL. Both move to the published package at the
+  # RMC.Numerics 2.3.0 release.
+  NUMERICS_SOURCE_COMMIT: 279a5a42bba3c890f8d90a84b4a9a9ae8ff11e06
+  NUMERICS_SHA256: 0820a509cac000dc62671825a4c4ae54081f5e328e5e6daad2d3f6d37705f2c1
   DOTNET_RUNTIME_VERSION: 10.0.11
   PY_COLORS: "0"
 
 jobs:
+  numerics-dll:
+    # Numerics.dll embeds its portable PDB, and the PDB records checksums of the build's generated
+    # sources, which the SDK writes with the platform newline. The pinned bytes come from a Windows
+    # build of a CRLF checkout with SourceLink pointing at the GitHub repository, so the assembly is
+    # built once here, on Windows, checked against the pinned SHA-256 and handed to the other jobs.
+    # actions/upload-artifact v4.6.2 and actions/download-artifact v4.3.0 are pinned by commit like the others.
+    runs-on: windows-2025
+    steps:
+      - name: Check out Numerics with CRLF line endings
+        run: git config --global core.autocrlf true
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: ${{ env.NUMERICS_REPOSITORY }}
+          ref: ${{ env.NUMERICS_SOURCE_COMMIT }}
+          path: _numerics-src
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: "10.0.400"
+      # The repository's own global.json rolls forward to the newest installed feature band; the
+      # recorded build used SDK 10.0.400, so the SDK is pinned exactly for this build.
+      - name: Build Numerics.dll with the recorded command
+        shell: bash
+        working-directory: _numerics-src
+        run: |
+          printf '{ "sdk": { "version": "10.0.400", "rollForward": "disable" } }\n' > global.json
+          test "$(dotnet --version)" = "10.0.400"
+          dotnet build Numerics/Numerics.csproj -c Release -f net10.0 -p:Version=2.3.0-dev.1 -p:ContinuousIntegrationBuild=true
+          actual="$(sha256sum Numerics/bin/Release/net10.0/Numerics.dll | cut -d' ' -f1)"
+          echo "Numerics.dll SHA-256 $actual"
+          test "$actual" = "$NUMERICS_SHA256"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: numerics-dll
+          path: |
+            _numerics-src/Numerics/bin/Release/net10.0/Numerics.dll
+            _numerics-src/Numerics/bin/Release/net10.0/Numerics.xml
+          if-no-files-found: error
+
   test:
+    needs: numerics-dll
     strategy:
       fail-fast: false
       matrix:
@@ -40,6 +85,10 @@ jobs:
           repository: ${{ env.NUMERICS_REPOSITORY }}
           ref: ${{ env.NUMERICS_REF }}
           path: _numerics
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: numerics-dll
+          path: _numerics-dll
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.12"
@@ -49,7 +98,7 @@ jobs:
       - name: Stage the Stochastics source
         run: python scripts/stage_stochastics.py --repository _stochastics --commit ${{ env.STOCHASTICS_COMMIT }}
       - name: Stage Numerics.dll
-        run: python _numerics/python/rmc-numerics/scripts/build_wheel.py --stage-only --download
+        run: python _numerics/python/rmc-numerics/scripts/build_wheel.py --stage-only --dll _numerics-dll/Numerics.dll
       - name: Install
         run: |
           python -m pip install --upgrade pip
@@ -62,6 +111,7 @@ jobs:
         run: python -m pytest -q -rs
 
   docker:
+    needs: numerics-dll
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -76,13 +126,17 @@ jobs:
           repository: ${{ env.NUMERICS_REPOSITORY }}
           ref: ${{ env.NUMERICS_REF }}
           path: _numerics
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: numerics-dll
+          path: _numerics-dll
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.12"
       - name: Stage the Stochastics source and Numerics.dll
         run: |
           python scripts/stage_stochastics.py --repository _stochastics --commit ${{ env.STOCHASTICS_COMMIT }}
-          python _numerics/python/rmc-numerics/scripts/build_wheel.py --stage-only --download
+          python _numerics/python/rmc-numerics/scripts/build_wheel.py --stage-only --dll _numerics-dll/Numerics.dll
       - name: Build the image
         run: >
           docker build --build-context rmcnumerics=_numerics/python/rmc-numerics
