@@ -41,13 +41,14 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 FROM ${PYTHON_IMAGE} AS base
 # The .NET runtime the Stochastics image uses (10.0.11, the runtime only); the install script verifies the
 # download's hash. libicu (the version the base image's Debian release carries) is its globalization library;
-# curl is removed after the install.
+# curl is removed after the install. libexpat1 is the one system library the rasterio wheel's bundled GDAL needs
+# (the normal-grid reader of isopercentile normalization).
 ARG DOTNET_RUNTIME_VERSION=10.0.11
 ENV DOTNET_ROOT=/usr/share/dotnet \
     DOTNET_NOLOGO=1 \
     DOTNET_CLI_TELEMETRY_OPTOUT=1
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl ca-certificates \
+ && apt-get install -y --no-install-recommends curl ca-certificates libexpat1 \
       "$(apt-cache search --names-only '^libicu[0-9]+$' | cut -d ' ' -f 1 | head -n 1)" \
  && curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && bash /tmp/dotnet-install.sh --runtime dotnet --version "$DOTNET_RUNTIME_VERSION" --install-dir "$DOTNET_ROOT" \

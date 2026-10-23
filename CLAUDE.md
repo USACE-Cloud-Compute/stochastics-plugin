@@ -21,9 +21,13 @@ Rules:
 - Stub only where the engine lacks the function, as `UnsupportedRequestError` (exit 2) naming the HYDRO issue, and
   list it in `docs/stubs.md`.
 - Outputs are data sources the next job declares as inputs: the recipe (`stochastics.recipe` 1.0), the event
-  manifest view (`pyhydrologics.forcing.event-manifest` 1.0), the catalog blob, the prepared-kernels cache, and the
-  December HEC products (`storms.csv` rows `hms-runner` consumes, `.grid`, mutated `.met`, DSS, NetCDF) once
-  Stochastics provides them.
+  manifest view (`pyhydrologics.forcing.event-manifest` 1.0), the catalog blob with its forced-storms record
+  (`stochastics.forcing.forced-storms` 1.0) and its published AORC chunk cache, the normalized catalog with its
+  isopercentile record (`stochastics.normalization.isopercentile` 1.0), the prepared-kernels cache, and the
+  December HEC products (`storms.csv` rows `hms-runner` consumes, `.grid`, mutated `.met`/`.control`, DSS with
+  temperature, NetCDF, the HEC-HMS bias grid).
+- HEC-HMS runs each event at its storm's own date with no time shift (owner, 2026-10-22); `.grid` files carry the
+  required `grid_modified_time`, never the clock.
 - Exit codes follow the cloud-compute registry (0 ok, 1 internal, 2 config, 3 input, 4 transient, 5 resources,
   6 numerical, 7 licence) through `src/stochastics_plugin/exit_codes.py` only.
 - Every action run is keyed by a content hash; outputs go through temporary keys and a marker is written last
