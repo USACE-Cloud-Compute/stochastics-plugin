@@ -32,6 +32,8 @@ ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.archive.fetch",
     "stochastics.archive.manifest",
     "stochastics.archive.mirror.extract",
+    "stochastics.archive.s3",
+    "stochastics.archive.scan",
     "stochastics.archive.scan_geometry",
     "stochastics.catalog.blob",
     "stochastics.catalog.bootstrap",
@@ -41,6 +43,7 @@ ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.exports.hms_grid",
     "stochastics.exports.hms_met",
     "stochastics.exports.rainyday",
+    "stochastics.exports.stac",
     "stochastics.exports.storms_csv",
     "stochastics.geometry.spatial",
     "stochastics.knowledge.outer_loop",
@@ -55,10 +58,13 @@ ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.transposition.kernels",
     "stochastics.transposition.prepared",
     # The format libraries the export writers load on first use: HEC-DSS (its bundled libhecdss) and netCDF-C;
-    # GDAL through rasterio reads the normal grid.
+    # GDAL through rasterio reads the normal grid and polygonizes the valid transposition region; boto3 supplies
+    # the job-role credentials of the signed AORC mirror.
     "hecdss",
     "netCDF4",
     "rasterio",
+    "rasterio.features",
+    "boto3",
 )
 """Every engine module an action imports, and the libraries the export writers load lazily."""
 

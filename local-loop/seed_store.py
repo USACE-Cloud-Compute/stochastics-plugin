@@ -1,5 +1,9 @@
 """Create the local loop's buckets and upload the six-storm and shg-storms fixtures at the keys the manifests read.
 
+It also fills the signed AORC mirror bucket (``AORC_AWS_S3_BUCKET``, through the ``AORC`` profile): the shg-storms
+fixture's 1980 store at ``1980.zarr/<key>``, the layout of the public NOAA bucket, which the mirror export job reads
+with signed requests (``aorc_source: signed-mirror``).
+
 Runs inside the plugin image (it carries boto3) from ``docker compose ... run --rm seed``. Development tooling
 only: the plugin itself reaches stores through the cloud-compute SDK.
 """
@@ -54,8 +58,28 @@ def ensure_bucket(s3, bucket: str) -> None:
         print(f"created bucket {bucket}")
 
 
+MIRROR_STORE = "aorc-cache/aorc-v1.1-1km/1980.zarr"
+"""The fixture store's objects inside the committed chunk cache (the cache keeps each object's bytes verbatim)."""
+
+CACHE_BOOKKEEPING = (".pyhydrologics-manifest.json",)
+
+
+def seed_mirror() -> None:
+    """Upload the fixture's 1980 store into the mirror bucket as ``1980.zarr/<key>``."""
+    s3 = client("AORC")
+    bucket = os.environ["AORC_AWS_S3_BUCKET"]
+    ensure_bucket(s3, bucket)
+    store = SHG_FIXTURE / MIRROR_STORE
+    count = 0
+    for path in sorted(store.rglob("*")):
+        if path.is_file() and path.name not in CACHE_BOOKKEEPING and not path.name.endswith(".lock"):
+            s3.upload_file(str(path), bucket, f"1980.zarr/{path.relative_to(store).as_posix()}")
+            count += 1
+    print(f"uploaded s3://{bucket}/1980.zarr/ ({count} store objects)")
+
+
 def main() -> None:
-    """Create both buckets and upload the fixture."""
+    """Create the buckets and upload the fixtures and the mirror store."""
     ensure_bucket(client("CC"), os.environ["CC_AWS_S3_BUCKET"])
     s3 = client("FFRD")
     bucket = os.environ["FFRD_AWS_S3_BUCKET"]
@@ -72,6 +96,7 @@ def main() -> None:
             s3.upload_file(str(SHG_FIXTURE / name / entry["path"]), bucket, f"{prefix}/{entry['path']}")
         s3.put_object(Bucket=bucket, Key=f"{prefix}/{DIRECTORY_INDEX}", Body=canonical_json(index))
         print(f"uploaded s3://{bucket}/{prefix}/ ({len(index['files'])} files and {DIRECTORY_INDEX})")
+    seed_mirror()
 
 
 if __name__ == "__main__":

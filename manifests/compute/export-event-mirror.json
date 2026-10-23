@@ -1,0 +1,91 @@
+{
+  "manifest_name": "stochastics-export-event-mirror",
+  "plugin_definition": "stochastics-plugin-local",
+  "command": [
+    "stochastics-plugin",
+    "run"
+  ],
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": {
+    "payload_attributes": {
+      "study": "shg-storms-fixture",
+      "scenario": "baseline",
+      "output_root": "simulations"
+    },
+    "data_sources": [
+      {
+        "name": "recipe",
+        "paths": {
+          "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/shg-point-estimate"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "catalog",
+        "paths": {
+          "default": "{ATTR::scenario}/data/catalog/shg-storms.pyhcatlg"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "domain",
+        "paths": {
+          "geometry": "{ATTR::scenario}/data/domain/shg.geometry",
+          "sampling_map": "{ATTR::scenario}/data/domain/shg.shg4k"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "name": "event_products",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/events/mirror/{ENV::CC_EVENT_NUMBER}"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "export-event",
+      "type": "export-event",
+      "description": "Write the DSS precipitation and temperature grids and the RainyDay days of this CC event from AORC chunks read from the signed mirror (aorc_chunk_source archive, aorc_source signed-mirror; credentials from the AORC profile).",
+      "attributes": {
+        "export_formats": "[\"dss-precipitation\", \"netcdf\"]",
+        "event_index": "{ENV::CC_EVENT_NUMBER}",
+        "output_stem": "shg",
+        "dss_area_name": "shg storms",
+        "dss_include_temperature": "true",
+        "aorc_chunk_source": "archive",
+        "aorc_source": "signed-mirror",
+        "confirm_archive_download": "true"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ],
+  "retry_attempts": 1,
+  "job_timeout": 1800,
+  "depends-on": [
+    "sample-events-shg.json"
+  ],
+  "tags": {
+    "plugin": "stochastics-plugin",
+    "action": "export-event"
+  }
+}

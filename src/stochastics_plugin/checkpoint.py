@@ -2,7 +2,8 @@
 
 An action run is identified by its **run key**, the SHA-256 of the canonical JSON of
 
-- the action name and its validated attributes (defaults included),
+- the action name and its validated attributes (defaults included), except the transport attributes
+  (``TRANSPORT_ATTRIBUTES``: where the AORC bytes are read from, not which bytes),
 - the identity of every input (the SHA-256 of each fetched object; for a directory input, of its index),
 - the store key of every output,
 - the plugin, Stochastics (distribution and source commit), rmc-numerics and Numerics identities.
@@ -37,11 +38,13 @@ __all__ = [
     "CHECKPOINT_VERSION",
     "DIRECTORY_INDEX",
     "DIRECTORY_INDEX_CONTRACT",
+    "TRANSPORT_ATTRIBUTES",
     "CommitObject",
     "canonical_json",
     "commit",
     "directory_index",
     "fetch_directory",
+    "identity_attributes",
     "is_complete",
     "marker_key",
     "run_key",
@@ -55,6 +58,19 @@ DIRECTORY_INDEX_CONTRACT = "stochastics.plugin.directory-index"
 DIRECTORY_INDEX_VERSION = "1.0"
 DIRECTORY_INDEX = ".files.json"
 """The index object of a directory output, below its key."""
+
+TRANSPORT_ATTRIBUTES: frozenset[str] = frozenset({"aorc_source"})
+"""Attributes that choose how inputs are transported, not what they are, left out of the run identity.
+
+``aorc_source`` picks the anonymous NOAA bucket or a signed mirror; the chunk cache records each object's bytes
+and SHA-256 and names the canonical store either way, so both routes compute the same outputs and share one run
+key and one checkpoint.
+"""
+
+
+def identity_attributes(attributes: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the attributes that enter the run identity: every validated attribute but the transport ones."""
+    return {name: value for name, value in attributes.items() if name not in TRANSPORT_ATTRIBUTES}
 
 
 def canonical_json(value: Any) -> bytes:

@@ -1,0 +1,81 @@
+{
+  "attributes": {
+    "study": "six-storm-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "domain",
+      "paths": {
+        "geometry": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.geometry",
+        "sampling_map": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.shg4k"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "watershed",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/watershed-wgs84.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "transposition_domain",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/transposition-domain-wgs84.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "catalog",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/catalog/trinity.catalog",
+        "reports": "{ATTR::scenario}/{ATTR::output_root}/catalog/reports",
+        "aorc_cache": "{ATTR::scenario}/{ATTR::output_root}/catalog/aorc-cache",
+        "stac": "{ATTR::scenario}/{ATTR::output_root}/catalog/stac"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "build-catalog",
+      "type": "build-catalog",
+      "description": "Build the catalog as build-catalog.payload.json does, reading AORC from a signed mirror (the AORC credentials profile names the bucket and carries the keys, or the job role), and publish its stormhub STAC tree with the blob as a checksummed asset.",
+      "attributes": {
+        "catalog_source": "aorc-archive",
+        "catalog_name": "trinity",
+        "record_years": "1",
+        "first_window_start": "2022-11-01T00",
+        "last_window_start": "2022-11-28T00",
+        "storm_count": "2",
+        "confirm_archive_download": "true",
+        "include_temperature_chunks": "true",
+        "aorc_source": "signed-mirror",
+        "stac_created_time": "2026-10-22T09:00:00Z",
+        "stac_watershed_id": "trinity-watershed",
+        "stac_transposition_region_id": "trinity-transposition"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

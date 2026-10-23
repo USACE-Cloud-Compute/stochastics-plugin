@@ -332,7 +332,7 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
             input_identity[f"{name}/{path_key}"] = digest
             log.info("fetched input %s/%s (%s, sha256 %s)", name, path_key, kind, digest)
 
-    identity = {"action": spec.name, "attributes": attributes, "inputs": input_identity,
+    identity = {"action": spec.name, "attributes": checkpoint.identity_attributes(attributes), "inputs": input_identity,
                 "outputs": {f"{n}/{k}": key for n, keys in output_keys.items() for k, key in keys.items()},
                 "engine": engine_identity()}
     key = checkpoint.run_key(identity)

@@ -17,6 +17,15 @@ the storms' chunks from it instead of downloading them per event. With ``include
 temperature chunks of the catalog storms' windows are fetched into it first (``fetch_temperature_chunks``), for the
 DSS temperature grids.
 
+``aorc_source`` ``signed-mirror`` reads the chunks from a credentialed mirror (``stochastics.archive.s3``; credentials
+from the ``AORC`` credentials profile or the job role, ``_aorc_source``) instead of the public bucket; the cache, and
+so the catalog and the run key, are the same as on the anonymous route.
+
+The optional ``stac`` output is the catalog's STAC tree as a stormhub build publishes it
+(``stochastics.exports.stac.write_storm_catalog``; ``_stac.write_catalog_stac``): the domains from the
+``watershed`` and ``transposition_domain`` GeoJSON inputs and the scan geometry, one item per catalog storm from the
+blob and ``storm-stats.csv``, ``ranked-storms.csv``, and the blob itself as a checksummed collection asset.
+
 ``stormhub-tree`` reads a stormhub event tree (a zip archive of its numbered rank directories, each with a STAC
 item and a DSS file) with ``stochastics.catalog.readers.read_stormhub_catalog`` and writes it with
 ``stochastics.catalog.blob.write_catalog_blob``, recording the source ranks and the data-validity grid.
@@ -30,7 +39,15 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from stochastics_plugin.actions._archive import copy_tree, fetch_temperature_chunks, publish_chunk_cache, run_archive
+from stochastics_plugin.actions._aorc_source import aorc_object_source, precheck_source
+from stochastics_plugin.actions._archive import (
+    copy_tree,
+    fetch_scan_chunks,
+    fetch_temperature_chunks,
+    publish_chunk_cache,
+    run_archive,
+)
+from stochastics_plugin.actions._stac import write_catalog_stac
 from stochastics_plugin.errors import ConfigurationError, InputError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
@@ -41,7 +58,10 @@ _AORC_ONLY = ("forced_dates", "forced_arrival_rate")
 
 def precheck(attributes: dict[str, Any]) -> None:
     """Refuse the archive-only options with a stormhub event tree, and a rate rule the forced mode ignores."""
+    precheck_source(attributes)
     if attributes["catalog_source"] != "aorc-archive":
+        if attributes["aorc_source"] != "noaa-anonymous":
+            raise ConfigurationError("aorc_source applies to catalog_source 'aorc-archive' only.")
         given = [name for name in _AORC_ONLY if name in attributes]
         if attributes["include_temperature_chunks"]:
             given.append("include_temperature_chunks")
@@ -85,11 +105,18 @@ def _aorc(context: ActionContext) -> Path:
     duration = str(a["storm_duration_hours"])
     window = ["--geometry", str(geometry), "--first-start", a["first_window_start"],
               "--last-start", a["last_window_start"], "--duration", duration]
-    fetch = ["fetch", *window, "--cache-dir", cache, "--workers", workers]
-    if "archive_base_url" in a:
-        fetch += ["--base-url", a["archive_base_url"]]
-    fetch.append("--yes" if a["confirm_archive_download"] else "--budget-only")
-    run_archive(fetch)
+    source = aorc_object_source(a, context.environment)
+    if source is None:
+        fetch = ["fetch", *window, "--cache-dir", cache, "--workers", workers]
+        if "archive_base_url" in a:
+            fetch += ["--base-url", a["archive_base_url"]]
+        fetch.append("--yes" if a["confirm_archive_download"] else "--budget-only")
+        run_archive(fetch)
+    else:
+        context.summary["aorc_source"] = {"route": "signed-mirror", "mirror": source.source_identity}
+        context.summary["precipitation_chunks"] = fetch_scan_chunks(
+            Path(cache), geometry, a["first_window_start"], a["last_window_start"], int(duration),
+            source=source, workers=context.workers.workers, confirm=bool(a["confirm_archive_download"]))
     if not a["confirm_archive_download"]:
         raise ConfigurationError("build-catalog needs the AORC chunk download: set confirm_archive_download to true "
                                  "to accept the budget logged above.")
@@ -119,7 +146,7 @@ def _aorc(context: ActionContext) -> Path:
             shg = read_sampling_map(sampling_map)
         context.summary["temperature_chunks"] = fetch_temperature_chunks(
             Path(cache), shg, starts, int(a["storm_duration_hours"]), workers=context.workers.workers,
-            confirm=bool(a["confirm_archive_download"]), base_url=a.get("archive_base_url"))
+            confirm=bool(a["confirm_archive_download"]), base_url=a.get("archive_base_url"), source=source)
     return blob
 
 
@@ -206,6 +233,9 @@ def run(context: ActionContext) -> None:
                                  "stormhub event tree fills none.", data_source="catalog")
     if context.has_output("catalog", "forced_storms") and "forced_dates" not in a:
         raise ConfigurationError("The forced_storms output is written only with forced_dates.", data_source="catalog")
+    if source != "aorc-archive" and context.has_output("catalog", "stac"):
+        raise ConfigurationError("The stac output describes an aorc-archive catalog; a stormhub event tree carries its "
+                                 "own STAC items.", data_source="catalog")
     blob = _aorc(context) if source == "aorc-archive" else _stormhub(context)
     target = context.output("catalog")
     shutil.copyfile(blob, target)
@@ -215,6 +245,10 @@ def run(context: ActionContext) -> None:
     if context.has_output("catalog", "aorc_cache"):
         count = publish_chunk_cache(context.work_directory / "aorc-cache", context.output("catalog", "aorc_cache"))
         context.summary["aorc_cache_files"] = count
+    if context.has_output("catalog", "stac"):
+        work = context.work_directory
+        reports = context.output("catalog", "reports") if context.has_output("catalog", "reports") else work / "reports"
+        context.summary["stac"] = write_catalog_stac(context, blob, reports, work / "domain.geometry")
     context.summary.update({"catalog_source": source, "content_fingerprint": header.content_fingerprint,
                             "storm_count": len(header.storms)})
 

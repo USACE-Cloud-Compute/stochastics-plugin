@@ -17,7 +17,10 @@ inputs into them and turns their refusals into the plugin's exit classes.
 - ``netcdf`` (the days of an event's storm, or a day range):
   ``stochastics.exports.rainyday.export_rainyday_archive``;
 - ``hms-bias-grid`` (the catalog): the normal grid HEC-HMS applies as its bias grid, staged unchanged after
-  ``stochastics.normalization.require_bias_grid_file`` proves it is the file the catalog was normalized with.
+  ``stochastics.normalization.require_bias_grid_file`` proves it is the file the catalog was normalized with;
+- ``stac-item`` (an event), written last: the STAC item of the event's storm from the ``catalog_stac`` tree
+  ``build-catalog`` wrote, rebuilt by ``stochastics.exports.stac.storm_item_document`` with every file this run
+  wrote as an asset carrying its SHA-256 multihash (``file:checksum``) and size (``ExportFile``).
 
 Names and coordinates are shared, so the files of one event agree with each other: a storm's DSS file is
 ``hms_grid.storm_file_name(storm_date, duration_hours, source_rank)`` (storm-cloud's
@@ -34,7 +37,13 @@ block when the catalog itself holds millimetres on the 4-km SHG grid (``catalog`
 temperature (``dss_include_temperature``) is extracted through the same sampling map (``TemperatureExtractor``)
 and written in the same file. The AORC chunks come from the chunk cache ``build-catalog`` published (the
 ``aorc_cache`` input, ``aorc_chunk_source`` ``cache-input``, the default) or, as a fallback, from the archive
-(``stochastics archive fetch`` into the work directory, and the engine's ``StoreFetcher`` for temperature).
+(``stochastics archive fetch`` into the work directory, and the engine's ``StoreFetcher`` for temperature); with
+``aorc_source`` ``signed-mirror`` the fallback reads a credentialed mirror (``_aorc_source``) through the engine's
+``StoreFetcher`` with ``S3ObjectSource``, and the run key is the anonymous route's.
+
+One STAC item per event (not a collection per run): an export-event job is one cloud-compute event that writes one
+immutable output directory, and the item lists exactly that directory's files with their checksums; a collection of
+every event would need a step that sees all events, which no job of the event-parallel chain does.
 
 The HEC-HMS clock: the ``.control`` starts at the catalog storm's own date and the ``.met`` time shift is zero
 (``control_start_rule`` ``storm-start``, the default); the recipe's month anchor stays in ``storms.csv`` as
@@ -72,8 +81,10 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from stochastics_plugin.actions._archive import copy_tree, fetch_temperature_chunks, run_archive
+from stochastics_plugin.actions._aorc_source import aorc_object_source, precheck_source
+from stochastics_plugin.actions._archive import copy_tree, fetch_scan_chunks, fetch_temperature_chunks, run_archive
 from stochastics_plugin.actions._engine import bind_geometry, load_catalog, storm_dates
+from stochastics_plugin.actions._stac import STAC_FORMAT, catalog_stac_item, write_event_item
 from stochastics_plugin.errors import ConfigurationError, InputError, UnsupportedRequestError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
@@ -95,6 +106,9 @@ ENGINE_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
     "netcdf": ("stochastics.exports.rainyday", ("export_rainyday_archive",), "HYDRO-2364"),
     "hms-bias-grid": ("stochastics.normalization", ("require_bias_grid_file", "require_single_application",
                                                     "IsopercentileNormalization"), "HYDRO-2360"),
+    "stac-item": ("stochastics.exports.stac", ("ExportFile", "StormItem", "storm_item_document", "write_storm_item",
+                                               "file_checksum", "storm_collection_id", "EXPORT_MEDIA_TYPES"),
+                  "HYDRO-2367"),
 }
 """Export format to (Stochastics module, the public names the plugin calls, HYDRO issue)."""
 
@@ -105,7 +119,7 @@ NORMALIZATION_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
 }
 """The normalization functions a normalized catalog's DSS export calls (checked when a record is declared)."""
 
-EVENT_FORMATS = ("event-manifest-row", "hms-met", "dss-precipitation")
+EVENT_FORMATS = ("event-manifest-row", "hms-met", "dss-precipitation", "stac-item")
 """Formats that export one event and need ``event_index`` (``netcdf`` too, unless a day range is given)."""
 
 _ROUTE = 0
@@ -145,11 +159,14 @@ def _event_scoped(attributes: dict[str, Any]) -> list[str]:
     scoped = [f for f in ("hms-met", "dss-precipitation") if f in formats]
     if "netcdf" in formats and "rainyday_first_day" not in attributes:
         scoped.append("netcdf")
+    if STAC_FORMAT in formats:
+        scoped.append(STAC_FORMAT)
     return scoped
 
 
 def precheck(attributes: dict[str, Any]) -> None:
     """Refuse a missing engine module, a stub request and a per-event format without ``event_index``."""
+    precheck_source(attributes)
     formats = list(attributes["export_formats"])
     for export_format in formats:
         if export_format in ENGINE_EXPORTERS:
@@ -310,11 +327,16 @@ class _Study:
         fetched = self._loaded.setdefault("fetched", set())
         if (tuple(windows), temperature) in fetched or (temperature is False and (tuple(windows), True) in fetched):
             return root
+        source = self.object_source()
         for start, hours in windows:
             text = start.strftime("%Y-%m-%dT%H")
-            fetch = ["fetch", "--geometry", str(self.domain_artifact("geometry", ".geometry")), "--first-start", text,
-                     "--last-start", text, "--duration", str(hours), "--cache-dir", str(root),
-                     "--workers", str(context.workers.workers)]
+            geometry = self.domain_artifact("geometry", ".geometry")
+            if source is not None:
+                fetch_scan_chunks(root, geometry, text, text, hours, source=source, workers=context.workers.workers,
+                                  confirm=bool(a["confirm_archive_download"]))
+                continue
+            fetch = ["fetch", "--geometry", str(geometry), "--first-start", text, "--last-start", text,
+                     "--duration", str(hours), "--cache-dir", str(root), "--workers", str(context.workers.workers)]
             if "archive_base_url" in a:
                 fetch += ["--base-url", a["archive_base_url"]]
             fetch.append("--yes" if a["confirm_archive_download"] else "--budget-only")
@@ -327,9 +349,18 @@ class _Study:
             context.summary["temperature_chunks"] = fetch_temperature_chunks(
                 root, self.sampling_map(), [start for start, _ in windows], self.duration_hours,
                 workers=context.workers.workers, confirm=bool(a["confirm_archive_download"]),
-                base_url=a.get("archive_base_url"))
+                base_url=a.get("archive_base_url"), source=source)
         fetched.add((tuple(windows), temperature))
         return root
+
+    def object_source(self) -> Any:
+        """The signed mirror of the archive fallback, built once, or None for the anonymous route."""
+        if "object_source" not in self._loaded:
+            source = aorc_object_source(self.attributes, self.context.environment)
+            if source is not None:
+                self.context.summary["aorc_source"] = {"route": "signed-mirror", "mirror": source.source_identity}
+            self._loaded["object_source"] = source
+        return self._loaded["object_source"]
 
     def sampling_map(self) -> Any:
         """The domain's sampling map, checked against the scan geometry the catalog was extracted over."""
@@ -788,6 +819,31 @@ def _netcdf(study: _Study, target: Path, event: _Event | None) -> list[str]:
     return [day.path.name for day in written]
 
 
+def _stac_item(study: _Study, directory: Path, event: _Event, written: list[str]) -> str:
+    """Write the event's STAC item: its storm's catalog item with every file of this run as a checksummed asset."""
+    engine_module(STAC_FORMAT)
+    storm_index = study.storm_of(event)
+    storm = study.catalog.storms[storm_index]
+    rank = study.header[storm_index].source_rank
+    if rank is None:
+        raise ConfigurationError("The catalog records no source rank for the event's storm; STAC items are identified "
+                                 "by rank.", data_source="catalog")
+    blobs = {"catalog": study.blob_path}
+    if study.normalization is not None:
+        # A normalized catalog is not the blob build-catalog described: its unadjusted source is, when declared.
+        source = study.context.optional_input("source_catalog")
+        blobs = {}
+        if source is not None:
+            study.source_catalog()
+            blobs = {"source_catalog": source}
+    item, collection = catalog_stac_item(_required_input(study.context, "catalog_stac"), study.duration_hours,
+                                         int(rank), storm.storm_date, blobs)
+    name = write_event_item(directory, item, written, f"{study.attributes['output_stem']}-event-{event.index}.json")
+    study.context.summary["stac_item"] = {"file": name, "rank": int(rank), "collection": collection,
+                                          "assets": len(written)}
+    return name
+
+
 def run(context: ActionContext) -> None:
     """Write every requested format."""
     a = context.attributes
@@ -810,7 +866,7 @@ def run(context: ActionContext) -> None:
     scoped = _event_scoped(a)
     event = study.event() if scoped else None
     skipped = scoped if event is not None and event.status != _ROUTE else []
-    for export_format in [f for f in formats if f in ENGINE_EXPORTERS and f not in skipped]:
+    for export_format in [f for f in formats if f in ENGINE_EXPORTERS and f not in skipped and f != STAC_FORMAT]:
         target = directory / export_format
         target.mkdir(parents=True, exist_ok=True)
         if export_format == "storms-csv":
@@ -826,6 +882,8 @@ def run(context: ActionContext) -> None:
         else:
             names = _netcdf(study, target, event if "netcdf" in scoped else None)
         written.extend(f"{export_format}/{name}" for name in names)
+    if STAC_FORMAT in formats and STAC_FORMAT not in skipped:
+        written.append(_stac_item(study, directory, event, list(written)))
     if skipped:
         notice = {"event_index": event.index, "status": event.status, "formats": skipped}
         log.warning("event %d is not routed (status %d): %s not written", event.index, event.status,

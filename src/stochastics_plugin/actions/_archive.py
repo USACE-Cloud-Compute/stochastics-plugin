@@ -17,7 +17,7 @@ from typing import Any
 
 from stochastics_plugin.errors import ConfigurationError, InputError
 
-__all__ = ["copy_tree", "fetch_temperature_chunks", "publish_chunk_cache", "run_archive"]
+__all__ = ["copy_tree", "fetch_scan_chunks", "fetch_temperature_chunks", "publish_chunk_cache", "run_archive"]
 
 log = logging.getLogger("stochastics_plugin.archive")
 
@@ -69,14 +69,69 @@ def publish_chunk_cache(cache_root: Path, target: Path) -> int:
     return sum(1 for path in target.rglob("*") if path.is_file())
 
 
+def _budget_and_fetch(fetcher: Any, keys: dict[int, list[str]], what: str, confirm: bool) -> Any:
+    """Log the budget of a planned fetch, refuse it unless confirmed, then fetch."""
+    report = fetcher.budget(keys)
+    for line in report.format().splitlines():
+        if line.strip():
+            log.info("%s budget: %s", what, line)
+    if report.objects_to_fetch and not confirm:
+        raise ConfigurationError(f"The {what} chunks are not cached: set confirm_archive_download to true to accept "
+                                 "the budget logged above.")
+    return fetcher.fetch(keys)
+
+
+def fetch_scan_chunks(cache_root: Path, geometry: Path, first_start: str, last_start: str, duration_hours: int, *,
+                      source: Any, workers: int, confirm: bool) -> dict[str, int]:
+    """Fetch the precipitation chunks of a window range from an object source (the signed mirror) into a cache.
+
+    The steps of ``stochastics archive fetch`` with a source the plugin built: ``read_geometry``, the stores the
+    windows touch (``touched_store_years``, ``StoreFetcher.probe_stores``), their metadata and coordinates
+    (``ensure_metadata``), the chunk keys (``scan_chunk_keys``), the budget, then the fetch. The command itself
+    builds its credentialed source from the process environment only, so it cannot take the job-role credential
+    function; the anonymous route keeps running the command.
+
+    Returns
+    -------
+    dict
+        ``objects_required``, ``objects_fetched``, ``objects_absent`` and ``objects_already_cached``.
+    """
+    from stochastics.archive.cache import ChunkCache
+    from stochastics.archive.fetch import StoreFetcher
+    from stochastics.archive.scan import parse_hour, scan_chunk_keys, touched_store_years
+    from stochastics.archive.scan_geometry import read_geometry
+
+    try:
+        scan_geometry = read_geometry(geometry)
+        first, last = parse_hour(first_start), parse_hour(last_start)
+    except (OSError, ValueError) as error:
+        raise InputError(f"The scan geometry cannot plan the fetch: {type(error).__name__}: {error}",
+                         data_source="domain") from error
+    cache = ChunkCache(cache_root)
+    fetcher = StoreFetcher(cache, source, max_workers=workers)
+    snapshot = fetcher.probe_stores(touched_store_years(first, last, int(duration_hours)))
+    present = sorted(year for year, entry in snapshot.items() if entry is not None)
+    for year in present:
+        fetcher.ensure_metadata(year)
+    keys = scan_chunk_keys(cache, scan_geometry.grid.window, first, last, int(duration_hours))
+    required = sum(len(names) for names in keys.values())
+    result = _budget_and_fetch(fetcher, keys, "precipitation", confirm)
+    log.info("precipitation chunks: %d required, %d fetched, %d absent, %d already cached (%d stores)", required,
+             result.fetched, result.absent, result.skipped, len(present))
+    return {"objects_required": required, "objects_fetched": result.fetched, "objects_absent": result.absent,
+            "objects_already_cached": result.skipped}
+
+
 def fetch_temperature_chunks(cache_root: Path, sampling_map: Any, starts: Sequence[datetime], duration_hours: int,
-                             *, workers: int, confirm: bool, base_url: str | None = None) -> dict[str, int]:
+                             *, workers: int, confirm: bool, base_url: str | None = None,
+                             source: Any = None) -> dict[str, int]:
     """Fetch the AORC 2-m temperature chunks of storm windows into a chunk cache.
 
     ``stochastics archive fetch`` caches the precipitation array only. The temperature chunks a
     ``TemperatureExtractor`` reads for the windows (``required_chunks``) are fetched with the engine's
     ``StoreFetcher`` into the same cache, whose stores' metadata the precipitation fetch already holds. The budget
     is logged first; without ``confirm`` nothing is downloaded and the request is refused as a configuration error.
+    ``source`` (the signed mirror) replaces the anonymous ``HttpObjectSource(base_url)``.
 
     Returns
     -------
@@ -98,17 +153,11 @@ def fetch_temperature_chunks(cache_root: Path, sampling_map: Any, starts: Sequen
                          data_source="aorc_cache") from error
     except ValueError as error:
         raise ConfigurationError(f"The engine refused the temperature chunk plan: {error}") from error
-    source = HttpObjectSource(base_url) if base_url is not None else None
+    if source is None and base_url is not None:
+        source = HttpObjectSource(base_url)
     fetcher = StoreFetcher(cache, source, max_workers=workers)
     required = sum(len(names) for names in keys.values())
-    report = fetcher.budget(keys)
-    for line in report.format().splitlines():
-        if line.strip():
-            log.info("temperature budget: %s", line)
-    if report.objects_to_fetch and not confirm:
-        raise ConfigurationError("The temperature chunks are not cached: set confirm_archive_download to true to "
-                                 "accept the budget logged above.")
-    result = fetcher.fetch(keys)
+    result = _budget_and_fetch(fetcher, keys, "temperature", confirm)
     log.info("temperature chunks: %d required, %d fetched, %d absent, %d already cached", required, result.fetched,
              result.absent, result.skipped)
     return {"objects_required": required, "objects_fetched": result.fetched, "objects_absent": result.absent,
