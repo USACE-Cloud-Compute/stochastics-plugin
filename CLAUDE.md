@@ -15,9 +15,11 @@ Rules:
   Attribute and data-source names are spelled out (`events_per_stratum`, never `eps`); external format keys keep
   their external spelling.
 - Seeds come from `seeds.json` by plugin name (`event_seed` for the aleatory draw, `realization_seed` for
-  knowledge-uncertainty draws held constant across a realization) under the split design's `cc-per-event` layout.
-  Stochastics is the seed authority: the plugin never composes a stream. Until Stochastics generates
-  `cc-per-event` recipes (HYDRO-1334) that path is a stub; `master_seed` runs the engine layouts.
+  knowledge-uncertainty draws held constant across a realization) under the split design's `cc-per-event` layout:
+  one CC event is one recipe row, placed by `offset = event_number - first_event_number` (`stochastics_plugin.cc_runs`),
+  with `run_seed` an attribute. Stochastics is the seed authority (`CloudComputeSeeds`, `CloudComputeEvent`): the
+  plugin never composes a stream. `master_seed` runs the engine layouts (one job, the whole run).
+- Mode 2 (`rainfall-frequency`) follows `docs/design/mode2-input-contract.md` (owner-accepted 2026-10-22).
 - Stub only where the engine lacks the function, as `UnsupportedRequestError` (exit 2) naming the HYDRO issue, and
   list it in `docs/stubs.md`.
 - Outputs are data sources the next job declares as inputs: the recipe (`stochastics.recipe` 1.0), the event

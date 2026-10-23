@@ -76,7 +76,8 @@ seed-generator ─▶ build-domain ─▶ build-catalog ─▶ prepare ─▶ sa
 
 Each arrow is a `depends-on` between compute manifests of one event: the downstream manifest declares the upstream
 output key as an input data source. `seed-generator` writes `seeds.json`; `sample-events` reads it with
-`seed_source: seeds-json` once the `cc-per-event` generator exists (HYDRO-1334; until then `master_seed`).
+`seed_source: seeds-json`, one job per CC event writing that event's one recipe row
+(`manifests/compute/local-loop-cc.compute.json`); `master_seed` runs one whole-run job.
 `hms-runner` reads a data source named `storms` holding `storms.csv` rows (`event_number, storm_path, x, y,
 storm_type, storm_date, basin_path`), which `export-event` writes with `stochastics.exports.storms_csv`
 (HYDRO-2362). `hms-runner` 6ebfd39 (`SSTTable`) keeps only rows of exactly seven columns, so the event weight and

@@ -3,15 +3,11 @@
 The plugin computes nothing itself. Where Stochastics lacks the function a request needs, or the plugin has no
 input contract yet for an engine function, the action raises `UnsupportedRequestError`: exit code 2
 (configuration: unsupported request), a terminal log record naming the missing function and the HYDRO issue that
-delivers it. Every stub except the `seeds.json` one is raised while the payload is validated, before any input is
-fetched or any action runs; the `seeds.json` stub first reads and checks the seeds, so a malformed `seeds.json` is
-still reported as an input error (exit code 3).
+delivers it. Every stub is raised while the payload is validated, before any input is fetched or any action
+runs.
 
 | Action | Request | Missing | HYDRO issue | Lights up when |
 |---|---|---|---|---|
-| `sample-events` | `seed_source: seeds-json` (the `cc-per-event` stream layout, split design §9.3) | A Stochastics generator of `cc-per-event` recipes: the composer of the folded stream names `f"{name}#{high}"` from `split_cc_seed` (the stream registry lists `{name}#{high}` as reserved, "nothing composes the name yet") and generators that accept `cc_seeds` (`generate_sst_fixed_quota` takes a master seed only) | HYDRO-1334 | `stochastics_plugin.seeds.require_cc_per_event_generator` is replaced by the engine call |
-| `resample-catalog` | `seed_source: seeds-json` (`realization_seed` for the `Catalog.Uncertainty` draw) | The same composer | HYDRO-1334 | as above |
-| `sample-events` | `recipe_design_family: rainfall-frequency` (Mode 2) | Not an engine gap: `stochastics.recipe.rainfall.generate_rainfall_frequency` exists, but it needs a frequency curve, a magnitude stratification and pattern summaries, and the plugin has no input contract (files, schema) for them yet | HYDRO-4004 | the plugin defines those inputs |
 | `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization`; `stac-item` without `stochastics.exports.stac` | the module or function, named in the message | HYDRO-2361 to HYDRO-2364 by format; HYDRO-2360; HYDRO-2367 | a build from commit `3fd72fb` (o3/integration-3) or later |
 | `build-domain` | `domain_method: slam` | `stochastics.domain` (SLAM-SIGSIM vendored) | HYDRO-2368 | the module exists and the action calls it |
 
@@ -80,6 +76,63 @@ The scaling is the engine's `normalized_shg_grids` (the grid-level twin of `norm
 on every cell with data; tested), and the cache and catalog routes are bit-identical. How HEC-HMS is told to apply a bias
 grid in an SST run is a HEC question (HYDRO-2371); `hms_applies_bias_grid` records the run's setting until the
 `.met` key is known.
+
+## Per-event seeding (HYDRO-1334; Stochastics 61e8a4c, contracts revision 37)
+
+`seed_source: seeds-json` lights up in `sample-events` (both families) and `resample-catalog`: one CC event is one
+recipe row (layout `cc-per-event`). The plugin reads the event's entry of `seeds.json` (`read_seed_set`; `block_seed`
+required), hands it to `stochastics.random.CloudComputeSeeds.from_seed_set`, places the event with the offset
+formula of the Mode 2 contract (`offset = event_number - first_event_number`, `realization_index = offset // E`,
+`event_index = offset mod E`; E = strata x `events_per_stratum`, or bins x `events_per_magnitude_bin`;
+`resample-catalog` takes `events_per_realization`) and calls the generator with `cc_seeds` and
+`CloudComputeEvent(event_index, E, realization_index, realization_count, run_seed)` (`resample-catalog`:
+`cc_knowledge_draws`). `run_seed` is a payload attribute, one value for the whole run. The recipe key carries the
+event number: `recipes/<run>/events/{ENV::CC_EVENT_NUMBER}/`; `export-event` then exports `event_index` 0 of that
+one-row recipe.
+
+seed-generator-plugin (bedc5f7, `seed-generator-model.go:29`) gives event n the realization seed of
+`floor(n / events_per_realization)`, counted from the CC event number. Wherever the recipe reads the realization
+seed (`FullUncertainty`, `resample-catalog`) a different realization is refused (exit 2): number the CC events from
+0 (`first_event_number: 0`) with seed-generator's `events_per_realization` equal to E
+(`seed_generator_events_per_realization` declares it when it differs). Elsewhere the alignment is recorded in the
+summary.
+
+Refused (exit 2): `Predictive` with `seeds-json` (whole-run only), `realization_count` other than 1 outside
+`FullUncertainty`, an event outside `[0, R x E)`, `run_seed` without `seeds-json`, a Latin hypercube with consumers
+and no `run_seed` (the engine's `cc-seeds`). A seeds entry without `block_seed` is an input error (exit 3).
+
+The fan-in belongs to the frequency-curve plugin (HYDRO-4010), which routes the responses. The plugin side is
+`stochastics_plugin.cc_runs`: `cc_event_numbers` and `event_key` enumerate the run's keys from a template (no
+listing), `gather_cc_events` reads each event's recipe and responses, takes the failed events from the job
+statuses, and refuses (exit 3, listing the event numbers) absent events whose weights depend on their own draws
+(anything but `weight-is-final` rows assembled self-normalized, e.g. `importance_weighted` Mode 2 bins); its
+`table()` is `stochastics.postprocess.cc_events.event_table_from_cc_events`. `local-loop/fan_in.py` uses it on the
+loop's per-event runs.
+
+## Rainfall frequency, Mode 2 (HYDRO-4004)
+
+`recipe_design_family: rainfall-frequency` implements `docs/design/mode2-input-contract.md` (owner, 2026-10-22,
+all fourteen recommended answers) in `stochastics_plugin.actions._mode2`:
+
+- inputs: `frequency_curve` (dispatched on its `contract`: `hydroforcing.frequency.curve`,
+  `hydroforcing.frequency.tabular`, `stochastics.recipe.stored-point-mean`, `stochastics.recipe.stored-point-table`,
+  each 1.0; another record exit 3), and `storm_patterns` (the `stochastics.patterns` archive) or `pattern_summary`
+  with `forcing_units`; optional `random_slots` and `level_grids` (whole-run `FullUncertainty` only);
+- attributes: `magnitude_stratification`, `events_per_magnitude_bin`, `seasonality_month_weights`,
+  `seasonality_uncertainty`, `areal_reduction_source` (`none`, `nureg-cr7271-table` with `drainage_area` and
+  `hydrologic_unit_region`, `supplied` with `areal_reduction_factor`), `areal_reduction_uncertainty`, `pattern_scaling_mode`,
+  `epistemic_scheme`, `model_configuration_hash`; the grid comes from the pattern documents, and payload grid
+  attributes (`time_step_hours`, `window_steps`, `critical_duration_hours`, `anchor_year`, `anchor_day_of_month`,
+  `unit_system`) must equal it;
+- exit codes (contract §4): storm-transposition attributes or inputs set, `Predictive` with `seeds-json`, an
+  `event_manifest` output, inconsistent areal-reduction attributes, a stratification `from_dict` refuses, an event
+  outside the run, grid mismatch, every generator refusal: 2; unreadable or unknown records: 3; an unrepresentable
+  quantile or scale (the generator's bare `RuntimeError`, gap G10): 6; a recipe that does not bind to its documents
+  (`check_recipe`): 1.
+
+`payloads/rainfall-frequency.payload.json` (whole run) and `payloads/rainfall-frequency-seeds.payload.json` (one CC
+event of a three-realization `FullUncertainty` run with the Latin hypercube from `run_seed`) run on
+`tests/fixtures/mode2`. The materialization and HEC-HMS hand-off of a Mode 2 event are gaps G7/G11 of the contract.
 
 ## STAC metadata (HYDRO-2367)
 

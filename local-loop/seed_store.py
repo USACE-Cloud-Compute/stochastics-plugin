@@ -1,5 +1,9 @@
 """Create the local loop's buckets and upload the six-storm and shg-storms fixtures at the keys the manifests read.
 
+It uploads the mode2 fixture (the rainfall-frequency records) under the ``mode2-fixture`` study, and its
+twelve-event ``seeds.json`` to both studies for the per-event (``cc-per-event``) loop
+(``manifests/compute/local-loop-cc.compute.json``).
+
 It also fills the signed AORC mirror bucket (``AORC_AWS_S3_BUCKET``, through the ``AORC`` profile): the shg-storms
 fixture's 1980 store at ``1980.zarr/<key>``, the layout of the public NOAA bucket, which the mirror export job reads
 with signed requests (``aorc_source: signed-mirror``).
@@ -17,6 +21,10 @@ import boto3
 
 FIXTURE = Path("/fixture")
 SHG_FIXTURE = Path("/fixture-shg")
+MODE2_FIXTURE = Path("/fixture-mode2")
+MODE2_DATA = "model-library/mode2-fixture/baseline/data/mode2"
+MODE2_OUTPUT = "model-library/mode2-fixture/baseline/simulations"
+SIX_STORM_OUTPUT = "model-library/six-storm-fixture/baseline/simulations"
 DATA = "model-library/six-storm-fixture/baseline/data"
 SHG_DATA = "model-library/shg-storms-fixture/baseline/data"
 SHG_OUTPUT = "model-library/shg-storms-fixture/baseline/simulations"
@@ -96,6 +104,11 @@ def main() -> None:
             s3.upload_file(str(SHG_FIXTURE / name / entry["path"]), bucket, f"{prefix}/{entry['path']}")
         s3.put_object(Bucket=bucket, Key=f"{prefix}/{DIRECTORY_INDEX}", Body=canonical_json(index))
         print(f"uploaded s3://{bucket}/{prefix}/ ({len(index['files'])} files and {DIRECTORY_INDEX})")
+    for name in ("frequency-curve.json", "patterns.stochastics-patterns"):
+        s3.upload_file(str(MODE2_FIXTURE / name), bucket, f"{MODE2_DATA}/{name}")
+    s3.upload_file(str(MODE2_FIXTURE / "seeds.json"), bucket, f"{MODE2_OUTPUT}/seeds.json")
+    s3.upload_file(str(MODE2_FIXTURE / "seeds.json"), bucket, f"{SIX_STORM_OUTPUT}/seeds-12.json")
+    print(f"uploaded the mode2 fixture and the twelve-event seeds.json to s3://{bucket}")
     seed_mirror()
 
 
