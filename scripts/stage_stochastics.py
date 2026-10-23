@@ -8,7 +8,7 @@ exported (``PACKAGE_PATHS``: the project file, its readme and licence, and ``src
 documentation and goldens stay out of the image. The Docker build reads the directory as the
 named build context ``stochastics``:
 
-    python scripts/stage_stochastics.py --repository C:/GIT/HydroForcing --commit 446d70e
+    python scripts/stage_stochastics.py --repository C:/GIT/HydroForcing --commit 9507d92
     docker build --build-context rmcnumerics=C:/GIT/numerics/python/rmc-numerics \
                  --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 
@@ -25,11 +25,13 @@ import sys
 import tarfile
 from pathlib import Path
 
-DEFAULT_COMMIT = "446d70e"
-"""The Stochastics commit the plugin is built and tested against (main, 2026-10-22: temperature grids, forced storm
-dates, isopercentile normalization with the normal grid's own extent for moved storms, STAC with the engine's valid
-transposition region, the signed AORC mirror, the cc-per-event generators with the cloud-compute fan-in, and the
-SLAM transposition-domain port stochastics.domain with LF domain files; o3/domain-newline)."""
+DEFAULT_COMMIT = "9507d92"
+"""The Stochastics commit the plugin is built and tested against: temperature grids, forced storm dates, isopercentile
+normalization with the normal grid's own extent for moved storms, STAC with the engine's valid transposition region,
+the signed AORC mirror, the cc-per-event generators with the cloud-compute fan-in, the SLAM transposition-domain port
+stochastics.domain, storms.csv centres measured from the watershed anchor, and the helpers that hold the arithmetic
+the actions route (the base annualizing rate, the export stamps and SHG cells, the SLAM record days and window, the
+storms' reach and the CC events per realization)."""
 
 PACKAGE_PATHS: tuple[str, ...] = ("pyproject.toml", "README.md", "LICENSE", "src")
 """The paths of the commit that building the hydrostochastics distribution reads."""
