@@ -256,3 +256,28 @@ def test_download_settings_with_the_cache_input_are_refused(tmp_path: Path, attr
     with pytest.raises(ConfigurationError, match=name) as caught:
         cli.validate_payload(cli.load_payload_file(write_payload(_document(**attributes), tmp_path)))
     assert caught.value.exit_code == 2
+
+
+def test_the_record_days_window_and_coarsening_are_the_engines(tmp_path: Path, served, monkeypatch, spy) -> None:
+    """Season days, the search-window grid, day stamps, scan ranges and the coarsened reader come from Stochastics."""
+    season = spy("stochastics.domain", "season_days")
+    window = spy("stochastics.domain", "search_window_grid")
+    reader = spy("stochastics.domain", "coarsened_day_reader")
+    stamps = spy("stochastics.exports.rainyday", "day_stamps")
+    ranges = spy("stochastics.exports.rainyday", "day_scan_ranges")
+    store_root, _ = _store(tmp_path)
+    outcome, = _run(_document(coarsen_to_kilometres="2", domain_values="[1.5]"), store_root, tmp_path / "work")
+    assert outcome.summary["coarsening_factor"] == 2
+    assert season and season[0][0] == (1980, 1987, "0501", "0503")
+    assert window and reader and reader[0][0][1:] == (2, "mean")
+    assert any(len(args[0]) == len(DAYS) for args, _ in stamps)  # the record check reads every day at once
+    from stochastics.archive.fetch import HttpObjectSource
+
+    defaults = HttpObjectSource.__init__.__defaults__
+    monkeypatch.setattr(HttpObjectSource.__init__, "__defaults__", (served.url, *defaults[1:]))
+    document = _document(aorc_chunk_source="archive", confirm_archive_download="true")
+    document["inputs"] = document["inputs"][:1]
+    document["outputs"][0]["paths"] = {
+        "transposition_domains": "{ATTR::scenario}/{ATTR::output_root}/domain/archive.geojson"}
+    _run(document, store_root, tmp_path / "work-archive")
+    assert ranges and len(ranges[-1][0][0]) == len(DAYS)
