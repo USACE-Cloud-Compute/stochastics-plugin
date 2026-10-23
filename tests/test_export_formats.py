@@ -75,17 +75,23 @@ def _set_output(document: dict[str, Any], name: str) -> None:
 def _engine(chain) -> dict[str, Any]:
     """The recipe, the catalog and the derived names, read directly through the engine."""
     from stochastics.catalog.blob import load_blob
+    from stochastics.catalog.readers import read_geojson_polygon
     from stochastics.exports.hms_grid import storm_file_name
+    from stochastics.geometry import rasterize, watershed_anchor
     from stochastics.recipe.parquet import read_recipe
 
     catalog, header, data_valid = load_blob(SHG_FIXTURE / "shg-storms.pyhcatlg")
+    polygon = read_geojson_polygon(SHG_FIXTURE / "watershed.geojson", source_crs="EPSG:5070",
+                                   target_crs=catalog.grid.crs)
     recipe = read_recipe(chain["out"] / "recipes" / "shg-point-estimate")
     names = [storm_file_name(storm.storm_date, 6, entry.source_rank) for storm, entry in
              zip(catalog.storms, header, strict=True)]
     columns = recipe.events().columns
     row = int(np.flatnonzero(np.asarray(columns["event_index"]) == EVENT_INDEX)[0])
     return {"catalog": catalog, "header": header, "recipe": recipe, "names": names,
-            "storm": int(columns["storm_index"][row]), "event_start": int(columns["event_start"][row])}
+            "storm": int(columns["storm_index"][row]), "event_start": int(columns["event_start"][row]),
+            "anchor": watershed_anchor(rasterize(polygon, catalog.grid)),
+            "sources": [catalog.grid.flat_index(s.source_row, s.source_column) for s in catalog.storms]}
 
 
 def test_chain_computes_then_skips(chain) -> None:
@@ -111,7 +117,8 @@ def test_storms_csv_equals_the_engine_tables(chain) -> None:
 
     engine = _engine(chain)
     rows = storms_rows_from_recipe(engine["recipe"], grid=engine["catalog"].grid, storm_paths=engine["names"],
-                                   basin_path=TEMPLATE, realization=0)
+                                   basin_path=TEMPLATE, realization=0, watershed_anchor=engine["anchor"],
+                                   source_placements=engine["sources"])
     folder = chain["products"] / "storms-csv"
     assert (folder / "storms.csv").read_bytes() == format_storms_csv(rows).encode("utf-8")
     assert (folder / "storms.weights.csv").read_bytes() == format_weights_csv(rows).encode("utf-8")
@@ -427,7 +434,7 @@ def test_hms_grid_413_metres_and_offset_rule(chain, tmp_path: Path) -> None:
                                 event_index=None, aorc_chunk_source=None,
                                 grid_modified_time="2026-10-22T04:00:00-05:00")
     action = document["actions"][0]
-    action["inputs"] = [s for s in action["inputs"] if s["name"] in ("recipe", "catalog")]
+    action["inputs"] = [s for s in action["inputs"] if s["name"] in ("recipe", "catalog", "watershed")]
     _set_output(document, "metres")
     _run(document, chain["store_root"], tmp_path / "work")
     folder = chain["store"] / SHG_OUTPUT / "events" / "metres"
@@ -439,8 +446,7 @@ def test_hms_grid_413_metres_and_offset_rule(chain, tmp_path: Path) -> None:
     rows = storms_rows_from_recipe(engine["recipe"], grid=catalog.grid, storm_paths=engine["names"],
                                    basin_path=TEMPLATE, realization=0, storm_center_unit="metre",
                                    storm_center_rule="grid-center-minus-offset", storm_centers=centers,
-                                   source_placements=[catalog.grid.flat_index(s.source_row, s.source_column)
-                                                      for s in catalog.storms])
+                                   watershed_anchor=engine["anchor"])
     assert (folder / "storms-csv" / "storms.csv").read_bytes() == format_storms_csv(rows).encode("utf-8")
 
 
@@ -515,6 +521,41 @@ def test_unrouted_event_writes_a_notice(chain, tmp_path: Path, monkeypatch) -> N
     assert outcome.summary["not_routed"] == {"event_index": EVENT_INDEX, "status": 2,
                                              "formats": ["hms-met", "dss-precipitation"]}
     assert outcome.summary["files"] == ["shg-event-2.not-routed.json"]
+
+
+def test_storms_csv_needs_the_watershed_for_its_anchor(chain, tmp_path: Path) -> None:
+    # The storm centre is measured from the watershed's anchor cell, which only the watershed gives.
+    document = _export_document(export_formats='["storms-csv"]', event_index=None)
+    action = document["actions"][0]
+    action["inputs"] = [s for s in action["inputs"] if s["name"] in ("recipe", "catalog")]
+    _set_output(document, "no-watershed")
+    with pytest.raises(InputError, match="watershed") as caught:
+        _run(document, chain["store_root"], tmp_path / "work")
+    assert caught.value.exit_code == 3
+
+
+def test_the_storms_csv_anchor_is_the_watersheds_whatever_the_placement(chain) -> None:
+    # Rows at the identity placement give the storm's own centre; any other placement moves it by anchor - placement.
+    from pyproj import Transformer
+    from stochastics.exports.hms_grid import STORM_CENTER_UNITS
+    from stochastics.exports.storms_csv import read_storms_csv
+
+    engine = _engine(chain)
+    catalog, recipe = engine["catalog"], engine["recipe"]
+    grid = catalog.grid
+    anchor_row, anchor_column = engine["anchor"]
+    events = recipe.events().columns
+    transformer = Transformer.from_crs(grid.crs, STORM_CENTER_UNITS["us-survey-foot"], always_xy=True)
+    rows = read_storms_csv((chain["products"] / "storms-csv" / "storms.csv").read_text(encoding="utf-8"))
+    routed = [i for i in range(len(events["event_index"])) if int(events["status"][i]) == 0]
+    assert len(rows) == len(routed)
+    for row, i in zip(rows, routed, strict=True):
+        storm = catalog.storms[int(events["storm_index"][i])]
+        placement_row, placement_column = divmod(int(events["placement_index"][i]), grid.columns)
+        x0, y0 = grid.cell_center(storm.source_row, storm.source_column)
+        x, y = transformer.transform(x0 + (anchor_column - placement_column) * grid.cell_width,
+                                     y0 + (anchor_row - placement_row) * grid.cell_height)
+        assert (row.x, row.y) == (pytest.approx(float(x), abs=1e-6), pytest.approx(float(y), abs=1e-6))
 
 
 def test_recipe_of_another_catalog_is_an_input_error(chain, tmp_path: Path) -> None:

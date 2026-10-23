@@ -81,7 +81,8 @@
         "grid_manager_name": "shg-storms",
         "grid_modified_time": "2026-10-22T09:00:00",
         "dss_area_name": "shg storms",
-        "dss_include_temperature": "true"
+        "dss_include_temperature": "true",
+        "polygon_coordinate_reference_system": "EPSG:5070"
       },
       "stores": [],
       "inputs": [
@@ -97,6 +98,14 @@
           "name": "catalog",
           "paths": {
             "default": "{ATTR::scenario}/data/catalog/shg-storms.pyhcatlg"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "watershed",
+          "paths": {
+            "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
           },
           "data_paths": {},
           "store_name": "FFRD"

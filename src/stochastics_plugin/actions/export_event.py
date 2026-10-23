@@ -25,7 +25,9 @@ inputs into them and turns their refusals into the plugin's exit classes.
 Names and coordinates are shared, so the files of one event agree with each other: a storm's DSS file is
 ``hms_grid.storm_file_name(storm_date, duration_hours, source_rank)`` (storm-cloud's
 ``<YYYYMMDD>_<D>hr_st1_r<rank>.dss``), its grid in the ``.grid`` and the ``Precip Grid Name`` of the ``.met`` are
-that name without ``.dss``, and the ``.met`` storm centre is the event's ``storms.csv`` row. A storm's own centre
+that name without ``.dss``, and the ``.met`` storm centre is the event's ``storms.csv`` row. The rows measure
+the centres from the watershed's anchor cell (``stochastics.geometry.watershed_anchor`` of the ``watershed`` input
+rasterized on the catalog grid, the anchor of the placements the recipe indexes). A storm's own centre
 (the ``.grid`` storm centre) is the centre of its source placement's cell (``Grid.cell_center``); centres are
 projected from the catalog grid's CRS onto ``hms_grid.STORM_CENTER_UNITS`` (US survey feet by default) with the
 transformation ``storms_rows_from_recipe`` uses.
@@ -83,7 +85,13 @@ from typing import Any
 
 from stochastics_plugin.actions._aorc_source import aorc_object_source, precheck_source
 from stochastics_plugin.actions._archive import copy_tree, fetch_scan_chunks, fetch_temperature_chunks, run_archive
-from stochastics_plugin.actions._engine import bind_geometry, load_catalog, normal_grid_margin, storm_dates
+from stochastics_plugin.actions._engine import (
+    bind_geometry,
+    load_catalog,
+    normal_grid_margin,
+    storm_dates,
+    watershed_anchor,
+)
 from stochastics_plugin.actions._stac import STAC_FORMAT, catalog_stac_item, write_event_item
 from stochastics_plugin.errors import ConfigurationError, InputError, UnsupportedRequestError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
@@ -340,12 +348,15 @@ class _Study:
         """The ``storms.csv`` rows of a realization (every realization with None)."""
         storms_csv = engine_module("storms-csv")
         a = self.attributes
-        options: dict[str, Any] = {}
+        if "watershed_anchor" not in self._loaded:
+            self._loaded["watershed_anchor"] = watershed_anchor(self.context, self.catalog)
+        options: dict[str, Any] = {"watershed_anchor": self._loaded["watershed_anchor"]}
         if a["storm_center_rule"] == "grid-center-minus-offset":
+            options["storm_centers"] = self.storm_centers()
+        else:
             grid = self.catalog.grid
-            options = {"storm_centers": self.storm_centers(),
-                       "source_placements": [grid.flat_index(storm.source_row, storm.source_column)
-                                             for storm in self.catalog.storms]}
+            options["source_placements"] = [grid.flat_index(storm.source_row, storm.source_column)
+                                            for storm in self.catalog.storms]
         with refusals("the storms.csv rows"):
             return storms_csv.storms_rows_from_recipe(
                 self.recipe, grid=self.catalog.grid, storm_paths=self.storm_file_names(), basin_path=basin_path,
