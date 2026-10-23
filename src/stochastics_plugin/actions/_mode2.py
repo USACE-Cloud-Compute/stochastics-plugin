@@ -255,7 +255,8 @@ def _level_grids(context: ActionContext, per_event: bool) -> Any:
 
 
 def _generate(**arguments: Any) -> Any:
-    """Call the generator: refusals exit 2, an unrepresentable value (bare RuntimeError, gap G10) exit 6."""
+    """Call the generator: refusals and unsupported requests exit 2, an unrepresentable value (a bare
+    RuntimeError, gap G10) exit 6, a RecursionError exit 1."""
     from stochastics.recipe.rainfall import generate_rainfall_frequency
 
     with refusals("the rainfall-frequency recipe"):
@@ -263,7 +264,9 @@ def _generate(**arguments: Any) -> Any:
             return generate_rainfall_frequency(**arguments)
         except PluginError:
             raise
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, NotImplementedError, RecursionError):
+            # A refusal (exit 2), an unsupported request (NotImplementedError, exit 2) and a defect
+            # (RecursionError, exit 1) are RuntimeErrors or ValueErrors that are not unrepresentable values.
             raise
         except RuntimeError as error:
             raise NumericalError(f"The rainfall-frequency generator could not represent a value: {error}") \

@@ -234,3 +234,21 @@ def test_the_payloads_rule_reaches_the_per_event_rows(tmp_path: Path) -> None:
     outcome, = _run(mode2_event_document(3, rule="importance_weighted"), store_root, tmp_path / "work")
     assert outcome.summary["cc_event"]["within_stratum_weights"] == "raw-times-mass-share"
     assert _recipe(store, "mode2-run/events/3").manifest.counts.events_per_realization == 1
+
+
+@pytest.mark.parametrize(("error", "code"), [(NotImplementedError("scheme not supported"), 2),
+                                             (RecursionError("deep"), 1)], ids=["not-implemented", "recursion"])
+def test_runtime_errors_that_are_not_unrepresentable_values_keep_their_class(error: BaseException, code: int,
+                                                                           monkeypatch) -> None:
+    import stochastics.recipe.rainfall as rainfall
+
+    from stochastics_plugin.actions import _mode2
+    from stochastics_plugin.exit_codes import classify
+
+    def raising(**_: Any) -> Any:
+        raise error
+
+    monkeypatch.setattr(rainfall, "generate_rainfall_frequency", raising)
+    with pytest.raises(BaseException) as caught:
+        _mode2._generate()
+    assert int(classify(caught.value).code) == code
