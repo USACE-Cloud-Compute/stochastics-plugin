@@ -59,9 +59,11 @@ storm is written and ``hms-bias-grid`` stages the normal grid unscaled. ``requir
 run whose ``hms_applies_bias_grid`` would apply the ratio twice or never, and a normalized catalog without its
 record is refused for DSS.
 
-The plugin's own arithmetic is limited to unit conversions and lookups: .NET ticks of the recipe's
-``event_start`` to a datetime, a window's hours to its stamps and calendar days, the SHG cell indices of a
-catalog grid (``origin / 4000``).
+The time and grid arithmetic is Stochastics': ``stochastics.identity.datetime_from_ticks`` (the recipe's
+``event_start``), ``stochastics.exports.dss.storm_stamps`` and ``storm_grid_start`` (the first record's stamp and the
+grid start of the time shift), ``stochastics.archive.mirror.extract.grid_lower_left_cell`` and
+``footprint_lower_left`` (the SHG cells of a catalog grid), and ``stochastics.exports.rainyday.storm_days``,
+``day_range`` and ``day_windows`` (the RainyDay days and the archive windows that hold them).
 An engine module or function that this Stochastics build lacks is the
 documented stub of its HYDRO issue (exit code 2), checked for every requested format before anything is fetched.
 The per-event HEC formats of an event the recipe does not route (status other than 0) are not written; the summary
@@ -131,8 +133,6 @@ EVENT_FORMATS = ("event-manifest-row", "hms-met", "dss-precipitation", "stac-ite
 """Formats that export one event and need ``event_index`` (``netcdf`` too, unless a day range is given)."""
 
 _ROUTE = 0
-_TICKS_EPOCH = datetime(1, 1, 1)
-_HOUR = timedelta(hours=1)
 _STORMS_TABLE = "storms.csv"
 
 
@@ -206,8 +206,10 @@ class _Event:
 
 
 def _ticks_datetime(ticks: int) -> datetime:
-    """Convert naive .NET ticks (100 ns since 0001-01-01) to a datetime (a unit conversion)."""
-    return _TICKS_EPOCH + timedelta(microseconds=int(ticks) // 10)
+    """Convert naive .NET ticks to a datetime (``stochastics.identity.datetime_from_ticks``)."""
+    from stochastics.identity import datetime_from_ticks
+
+    return datetime_from_ticks(int(ticks))
 
 
 def _event(recipe: Any, event_index: int) -> _Event:
@@ -580,8 +582,8 @@ def _hms_grid(study: _Study, target: Path) -> list[str]:
         for storm, name, (x, y) in zip(study.catalog.storms, study.storm_file_names(), study.storm_centers(),
                                        strict=True):
             projected_x, projected_y = transformer.transform(x, y)
-            pathname = dss.grid_pathname("precipitation", storm.storm_date + _HOUR, a["dss_area_name"],
-                                         version=a["dss_version"])
+            pathname = dss.grid_pathname("precipitation", dss.storm_stamps(storm.storm_date, 1)[0],
+                                         a["dss_area_name"], version=a["dss_version"])
             records.append(hms_grid.GridRecord(name=name.removesuffix(".dss"), grid_type="Precipitation",
                                                dss_file_name=f"{a['grid_dss_directory']}/{name}",
                                                dss_pathname=pathname, storm_center_x=float(projected_x),
@@ -602,6 +604,8 @@ def _read_text(path: Path, name: str) -> str:
 def _hms_met(study: _Study, target: Path, event: _Event) -> list[str]:
     """Write the event's meteorologic model and control specification."""
     hms_met = engine_module("hms-met")
+    from stochastics.exports.dss import storm_grid_start
+
     a, context = study.attributes, study.context
     storm_index = study.storm_of(event)
     storm = study.catalog.storms[storm_index]
@@ -627,7 +631,7 @@ def _hms_met(study: _Study, target: Path, event: _Event) -> list[str]:
             start = hms_met.read_control_start(control_text)
         hours = int(a.get("simulation_duration_hours", study.duration_hours))
         control = hms_met.rewrite_control(control_text, start=start, end=start + timedelta(hours=hours))
-        shift = hms_met.time_shift_minutes(start, storm.storm_date,
+        shift = hms_met.time_shift_minutes(start, storm_grid_start(storm.storm_date),
                                            additional_minutes=int(a["time_shift_additional_minutes"]))
     grid_name = study.storm_file_names()[storm_index].removesuffix(".dss")
     with refusals("the meteorologic model"):
@@ -648,24 +652,25 @@ def _extracted_from_catalog(study: _Study, storm_index: int, catalog: Any, data_
                             depths: Any = None) -> Any:
     """Wrap a millimetre catalog block on the 4-km SHG grid (or ``depths`` on its footprint) as an extraction."""
     import numpy as np
-    from stochastics.archive.mirror.extract import SHG_CELL_SIZE, ExtractedStorm
+    from stochastics.archive.mirror.extract import SHG_CELL_SIZE, ExtractedStorm, footprint_lower_left
 
     grid = catalog.grid
     storm = catalog.storms[storm_index]
-    indices = (grid.origin_x / SHG_CELL_SIZE, grid.origin_y / SHG_CELL_SIZE)
-    if grid.cell_width != SHG_CELL_SIZE or grid.cell_height != SHG_CELL_SIZE or any(v != int(v) for v in indices):
+    try:
+        lower_left_x, lower_left_y = footprint_lower_left(grid, storm.footprint_row, storm.footprint_column)
+    except ValueError:
         raise ConfigurationError(f"dss_grid_source 'catalog' needs a catalog on the 4-km SHG grid (cells of "
                                  f"{SHG_CELL_SIZE:g} m from a whole SHG cell); this catalog's grid has cells of "
                                  f"{grid.cell_width:g} by {grid.cell_height:g} from ({grid.origin_x!r}, "
-                                 f"{grid.origin_y!r}). Use dss_grid_source 'aorc-cache'.", data_source="catalog")
+                                 f"{grid.origin_y!r}). Use dss_grid_source 'aorc-cache'.",
+                                 data_source="catalog") from None
     steps, rows, columns = storm.shape
     observed = np.asarray(data_valid[storm.footprint_row:storm.footprint_row + rows,
                                      storm.footprint_column:storm.footprint_column + columns], dtype=bool)
     with refusals("the catalog storm block"):
         return ExtractedStorm(start=np.datetime64(storm.storm_date, "s"),
                               depths=storm.block if depths is None else depths,
-                              lower_left_x=int(indices[0]) + storm.footprint_column,
-                              lower_left_y=int(indices[1]) + storm.footprint_row, observed=observed,
+                              lower_left_x=lower_left_x, lower_left_y=lower_left_y, observed=observed,
                               fill_cells=steps * int(np.count_nonzero(~observed)), depth_unit="mm")
 
 
@@ -673,7 +678,7 @@ def _extracted_from_cache(study: _Study, storm_index: int) -> Any:
     """Re-extract a storm in millimetres from the AORC chunks through the domain's sampling map."""
     import numpy as np
     from stochastics.archive.cache import ChunkCache
-    from stochastics.archive.mirror.extract import SHG_CELL_SIZE, StormExtractor
+    from stochastics.archive.mirror.extract import StormExtractor, grid_lower_left_cell
 
     storm = study.catalog.storms[storm_index]
     sampling_map = study.sampling_map()
@@ -684,7 +689,7 @@ def _extracted_from_cache(study: _Study, storm_index: int) -> Any:
                             workers=study.context.workers.workers) as extractor:
             extracted = extractor.extract(np.datetime64(storm.storm_date, "s"))
     grid = study.catalog.grid
-    footprint = extracted.footprint(round(grid.origin_x / SHG_CELL_SIZE), round(grid.origin_y / SHG_CELL_SIZE))
+    footprint = extracted.footprint(*grid_lower_left_cell(grid))
     if footprint != (storm.footprint_row, storm.footprint_column) or extracted.depths.shape != storm.shape:
         expected = (storm.footprint_row, storm.footprint_column)
         raise InputError(f"The storm extracted at {storm.storm_date} (footprint {footprint}, {extracted.steps} steps) "
@@ -835,42 +840,29 @@ def _normalization(context: ActionContext, catalog: Any) -> Any:
     return record
 
 
-def _days(first: datetime, last: datetime) -> list[datetime]:
-    """Every calendar day from ``first`` to ``last``, inclusive."""
-    days, day = [], first
-    while day <= last:
-        days.append(day)
-        day += timedelta(days=1)
-    return days
-
-
-def _midnight(value: datetime) -> datetime:
-    return value.replace(hour=0, minute=0, second=0, microsecond=0)
-
-
 def _netcdf(study: _Study, target: Path, event: _Event | None) -> list[str]:
     """Write the RainyDay archive of the event storm's days (or of the given day range)."""
     rainyday = engine_module("netcdf")
     from stochastics.archive.cache import ChunkCache
     from stochastics.archive.scan_geometry import read_geometry
+    from stochastics.exports.rainyday import day_range, day_windows, storm_days
 
     a = study.attributes
     if event is None:
         try:
-            first = _midnight(datetime.fromisoformat(a["rainyday_first_day"]))
-            last = _midnight(datetime.fromisoformat(a["rainyday_last_day"]))
+            first = datetime.fromisoformat(a["rainyday_first_day"])
+            last = datetime.fromisoformat(a["rainyday_last_day"])
         except ValueError as error:
             raise ConfigurationError(f"rainyday_first_day and rainyday_last_day must be dates: {error}") from None
-        if last < first:
-            raise ConfigurationError("rainyday_last_day precedes rainyday_first_day.")
-        days = _days(first, last)
+        try:
+            days = day_range(first, last)
+        except ValueError:
+            raise ConfigurationError("rainyday_last_day precedes rainyday_first_day.") from None
     else:
         storm = study.catalog.storms[study.storm_of(event)]
-        # The storm's stamps run from one hour after its start to the end of its last step.
-        last_stamp = storm.storm_date + timedelta(hours=storm.steps * float(storm.step_hours))
-        days = _days(_midnight(storm.storm_date + _HOUR), _midnight(last_stamp))
-    # The 24-hour window that starts at 23:00 of the day before holds a day's stamps 00 through 23.
-    root = study.chunk_cache([(day - _HOUR, 24) for day in days])
+        with refusals("the RainyDay days of the storm"):
+            days = storm_days(storm.storm_date, storm.steps, step_hours=float(storm.step_hours))
+    root = study.chunk_cache(day_windows(days))
     with reading_input("domain"):
         geometry = read_geometry(study.domain_artifact("geometry", ".geometry"))
     with refusals("the RainyDay archive"):

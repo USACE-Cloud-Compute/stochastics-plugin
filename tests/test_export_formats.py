@@ -626,3 +626,36 @@ def test_a_cc_per_event_row_carries_its_cc_event_number(chain, tmp_path: Path) -
     with pytest.raises(ConfigurationError, match="set first_event_number") as caught:
         _run(document, chain["store_root"], tmp_path / "work-unnumbered")
     assert caught.value.exit_code == 2
+
+
+def test_the_export_time_and_grid_arithmetic_is_the_engines(chain, tmp_path: Path, spy) -> None:
+    """Ticks, record stamps, the grid start, SHG cells and RainyDay days come from Stochastics, not the plugin."""
+    ticks = spy("stochastics.identity", "datetime_from_ticks")
+    stamps = spy("stochastics.exports.dss", "storm_stamps")
+    grid_start = spy("stochastics.exports.dss", "storm_grid_start")
+    cell = spy("stochastics.archive.mirror.extract", "grid_lower_left_cell")
+    footprint = spy("stochastics.archive.mirror.extract", "footprint_lower_left")
+    storm_days = spy("stochastics.exports.rainyday", "storm_days")
+    day_range = spy("stochastics.exports.rainyday", "day_range")
+    windows = spy("stochastics.exports.rainyday", "day_windows")
+    document = _export_document()
+    _set_output(document, "engine-arithmetic")
+    outcome, = _run(document, chain["store_root"], tmp_path / "work")
+    engine = _engine(chain)
+    storm = engine["catalog"].storms[engine["storm"]]
+    assert ticks and ticks[0][0][0] == engine["event_start"]
+    assert any(args[1:] == (1,) for args, _ in stamps)  # the first record of each storm, for the .grid
+    assert grid_start == [((storm.storm_date,), {})]
+    assert cell and storm_days == [((storm.storm_date, storm.steps), {"step_hours": float(storm.step_hours)})]
+    assert windows and outcome.summary["netcdf"]["days"] == ["1980-05-01", "1980-05-02"]
+    range_document = _export_document(export_formats='["netcdf"]', event_index=None, rainyday_first_day="1980-05-03",
+                                      rainyday_last_day="1980-05-03", rainyday_file_prefix="SHG")
+    _set_output(range_document, "engine-day-range")
+    _run(range_document, chain["store_root"], tmp_path / "work-range")
+    assert day_range[-1] == ((datetime(1980, 5, 3), datetime(1980, 5, 3)), {})  # storm_days reads it too
+    inch = _export_document(export_formats='["dss-precipitation"]', dss_grid_source="catalog",
+                            dss_include_temperature=None)
+    _set_output(inch, "engine-footprint")
+    with pytest.raises(ConfigurationError):
+        _run(inch, chain["store_root"], tmp_path / "work-inch")
+    assert footprint and footprint[0][0][1:] == (storm.footprint_row, storm.footprint_column)
