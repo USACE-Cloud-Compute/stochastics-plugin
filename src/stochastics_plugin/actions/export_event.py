@@ -42,16 +42,15 @@ provenance. ``event-start`` (the recipe's ``event_start``) and ``unchanged`` rem
 
 Isopercentile normalization: an event sampled from a catalog that ``prepare`` normalized declares that catalog's
 ``normalization_record``. With ``applied_by`` ``stochastics`` the DSS storm is scaled cell by cell by the
-isopercentile ratio of the event's placement (the engine's ``isopercentile_ratio`` over the storm's footprint, the
-cells ``normalized_storm_block`` scales) and HEC-HMS must apply no bias grid; with ``hec_hms`` the raw
+isopercentile ratio of the event's placement (the engine's ``normalized_shg_grids``, the grid-level twin of
+``normalized_storm_block``) and HEC-HMS must apply no bias grid; with ``hec_hms`` the raw
 storm is written and ``hms-bias-grid`` stages the normal grid unscaled. ``require_single_application`` refuses a
 run whose ``hms_applies_bias_grid`` would apply the ratio twice or never, and a normalized catalog without its
 record is refused for DSS.
 
 The plugin's own arithmetic is limited to unit conversions and lookups: .NET ticks of the recipe's
 ``event_start`` to a datetime, a window's hours to its stamps and calendar days, the SHG cell indices of a
-catalog grid (``origin / 4000``), the flat catalog-grid cells of a storm's footprint and the product of its SHG
-grid values with the engine's isopercentile ratio (the operation ``normalized_storm_block`` performs on blocks).
+catalog grid (``origin / 4000``).
 An engine module or function that this Stochastics build lacks is the
 documented stub of its HYDRO issue (exit code 2), checked for every requested format before anything is fetched.
 The per-event HEC formats of an event the recipe does not route (status other than 0) are not written; the summary
@@ -78,7 +77,8 @@ from stochastics_plugin.actions._engine import bind_geometry, load_catalog, stor
 from stochastics_plugin.errors import ConfigurationError, InputError, UnsupportedRequestError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
-__all__ = ["ENGINE_EXPORTERS", "EVENT_FORMATS", "SPEC", "engine_module", "precheck", "run"]
+__all__ = ["ENGINE_EXPORTERS", "EVENT_FORMATS", "NORMALIZATION_EXPORTERS", "SPEC", "engine_module", "precheck",
+           "run"]
 
 log = logging.getLogger("stochastics_plugin.export_event")
 
@@ -90,13 +90,20 @@ ENGINE_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
     "hms-met": ("stochastics.exports.hms_met", ("rewrite_met", "rewrite_control", "read_control_start",
                                                 "time_shift_minutes"), "HYDRO-2363"),
     "dss-precipitation": ("stochastics.exports.dss", ("grids_from_extracted_storm", "grids_from_extracted_temperature",
-                                                      "ShgGrids", "export_storm", "write_gage_series",
-                                                      "grid_pathname"), "HYDRO-2361"),
+                                                      "export_storm", "write_gage_series", "grid_pathname"),
+                          "HYDRO-2361"),
     "netcdf": ("stochastics.exports.rainyday", ("export_rainyday_archive",), "HYDRO-2364"),
     "hms-bias-grid": ("stochastics.normalization", ("require_bias_grid_file", "require_single_application",
                                                     "IsopercentileNormalization"), "HYDRO-2360"),
 }
 """Export format to (Stochastics module, the public names the plugin calls, HYDRO issue)."""
+
+NORMALIZATION_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    "normalized-dss": ("stochastics.normalization", ("IsopercentileNormalization", "NormalizedCatalog",
+                                                     "require_single_application", "read_normal_grid",
+                                                     "storm_displacement", "normalized_shg_grids"), "HYDRO-2360"),
+}
+"""The normalization functions a normalized catalog's DSS export calls (checked when a record is declared)."""
 
 EVENT_FORMATS = ("event-manifest-row", "hms-met", "dss-precipitation")
 """Formats that export one event and need ``event_index`` (``netcdf`` too, unless a day range is given)."""
@@ -115,7 +122,7 @@ def engine_module(export_format: str) -> ModuleType:
     UnsupportedRequestError
         When the module, or one of the public names the plugin calls, is absent, naming the HYDRO issue.
     """
-    module_name, names, issue = ENGINE_EXPORTERS[export_format]
+    module_name, names, issue = {**ENGINE_EXPORTERS, **NORMALIZATION_EXPORTERS}[export_format]
     try:
         module = importlib.import_module(module_name)
     except ModuleNotFoundError as error:
@@ -606,35 +613,6 @@ def _hyetographs(path: Path) -> tuple[list[str], Any]:
     return names, values.T
 
 
-def _isopercentile_ratio(study: _Study, storm_index: int, event: _Event) -> Any:
-    """The isopercentile ratio of every cell of a storm's footprint for the event's move (``applied_by`` stochastics).
-
-    The ratio is the engine's ``isopercentile_ratio`` of the normal grid at the moved cells over the observed cells
-    of the storm's catalog footprint, the cells ``normalized_storm_block`` scales; a cell moved off the grid is
-    refused or keeps a unit ratio by ``normalization_outside_grid`` (the engine's ``outside_grid`` policies).
-    """
-    import numpy as np
-    from stochastics.normalization import isopercentile_ratio
-
-    record, grid = study.normalization, study.catalog.grid
-    storm = study.catalog.storms[storm_index]
-    move_rows, move_columns = study.displacement(event)
-    rows = np.arange(storm.footprint_row, storm.footprint_row + storm.footprint_rows, dtype=np.int64)[:, None]
-    columns = np.arange(storm.footprint_column, storm.footprint_column + storm.footprint_columns,
-                        dtype=np.int64)[None, :]
-    source = rows * grid.columns + columns
-    rows, columns = rows + move_rows, columns + move_columns
-    inside = (rows >= 0) & (rows < grid.rows) & (columns >= 0) & (columns < grid.columns)
-    if study.attributes["normalization_outside_grid"] == "refuse" and not bool(inside.all()):
-        raise ConfigurationError(f"{int((~inside).sum())} cells of catalog storm {storm_index} move outside the grid; "
-                                 "set normalization_outside_grid to unit_ratio to leave them unscaled.")
-    ratio = np.ones(source.shape, dtype=np.float64)
-    with refusals("the isopercentile ratio"):
-        ratio[inside] = isopercentile_ratio(study.normal_grid(), (rows * grid.columns + columns)[inside],
-                                            source[inside], record.ratio_direction)
-    return ratio
-
-
 def _extracted(study: _Study, storm_index: int) -> Any:
     """The event storm's unadjusted depths in millimetres on its SHG cells (re-extracted, or a catalog block)."""
     record = study.normalization
@@ -652,11 +630,11 @@ def _extracted(study: _Study, storm_index: int) -> Any:
 
 
 def _precipitation(study: _Study, storm_index: int, event: _Event) -> Any:
-    """The storm's precipitation grids, scaled by the isopercentile ratio when this package applies it.
+    """The storm's precipitation grids, scaled by the engine when this package applies the isopercentile ratio.
 
-    ``grids_from_extracted_storm`` rebuilds the binary64 AORC values of the unadjusted storm (it accepts only depths
-    on the AORC count lattice, so the ratio cannot be applied to the extraction); the scaled grids are those values
-    times the ratio of their cell, the product ``normalized_storm_block`` forms, before the writer's binary32 cast.
+    ``grids_from_extracted_storm`` rebuilds the unadjusted grids; with ``applied_by`` stochastics
+    ``normalized_shg_grids`` scales them by the ratio of the event's move (``storm_displacement``), the grid-level
+    twin of ``normalized_storm_block``.
     """
     dss = engine_module("dss-precipitation")
     extracted = _extracted(study, storm_index)
@@ -665,14 +643,12 @@ def _precipitation(study: _Study, storm_index: int, event: _Event) -> Any:
     record = study.normalization
     if record is None or record.applied_by != "stochastics":
         return grids
-    ratio = _isopercentile_ratio(study, storm_index, event)
-    if ratio.shape != (grids.rows, grids.columns):
-        raise InputError(f"The SHG grids of storm {storm_index} ({grids.rows} x {grids.columns}) do not cover its "
-                         f"catalog footprint {ratio.shape}.", data_source="catalog")
+    normalization = engine_module("normalized-dss")
+    displacement = study.displacement(event)
     with refusals("the normalized SHG grids"):
-        return dss.ShgGrids(variable=grids.variable, window_start=grids.window_start,
-                            values=grids.values * ratio[None, :, :], lower_left_x=grids.lower_left_x,
-                            lower_left_y=grids.lower_left_y)
+        return normalization.normalized_shg_grids(grids, study.catalog, storm_index, displacement,
+                                                  study.normal_grid(), record,
+                                                  outside_grid=study.attributes["normalization_outside_grid"])
 
 
 def _temperature(study: _Study, storm_index: int) -> Any:
@@ -746,6 +722,7 @@ def _normalization(context: ActionContext, catalog: Any) -> Any:
     path = context.optional_input("normalization_record")
     if path is None:
         return None
+    engine_module("normalized-dss")
     from stochastics.normalization import IsopercentileNormalization, NormalizedCatalog, require_single_application
 
     with reading_input("normalization_record"):

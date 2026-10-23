@@ -12,7 +12,7 @@ still reported as an input error (exit code 3).
 | `sample-events` | `seed_source: seeds-json` (the `cc-per-event` stream layout, split design §9.3) | A Stochastics generator of `cc-per-event` recipes: the composer of the folded stream names `f"{name}#{high}"` from `split_cc_seed` (the stream registry lists `{name}#{high}` as reserved, "nothing composes the name yet") and generators that accept `cc_seeds` (`generate_sst_fixed_quota` takes a master seed only) | HYDRO-1334 | `stochastics_plugin.seeds.require_cc_per_event_generator` is replaced by the engine call |
 | `resample-catalog` | `seed_source: seeds-json` (`realization_seed` for the `Catalog.Uncertainty` draw) | The same composer | HYDRO-1334 | as above |
 | `sample-events` | `recipe_design_family: rainfall-frequency` (Mode 2) | Not an engine gap: `stochastics.recipe.rainfall.generate_rainfall_frequency` exists, but it needs a frequency curve, a magnitude stratification and pattern summaries, and the plugin has no input contract (files, schema) for them yet | HYDRO-4004 | the plugin defines those inputs |
-| `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization` | the module or function, named in the message | HYDRO-2361 to HYDRO-2364 by format; HYDRO-2360 | a build from commit `5d07dc2` or later |
+| `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization` | the module or function, named in the message | HYDRO-2361 to HYDRO-2364 by format; HYDRO-2360 | a build from commit `3fd72fb` (o3/integration-3) or later |
 | `build-domain` | `domain_method: slam` | `stochastics.domain` (SLAM-SIGSIM vendored) | HYDRO-2368 | the module exists and the action calls it |
 
 ## How export-event calls the export writers
@@ -27,7 +27,7 @@ above.
 | `storms-csv` | `storms_csv.storms_rows_from_recipe`, `crs_sidecar`, `write_storms_csv` (7 columns, `storms.weights.csv`, `storms.crs.json`) | none | `basin_path_template` |
 | `hms-grid` | `hms_grid.GridRecord`, `storm_file_name`, `write_grid_file` (`hms-4.11` default); `dss.grid_pathname` | none | `grid_manager_name`, `dss_area_name`, `grid_modified_time` |
 | `hms-met` | `hms_met.rewrite_met`, `rewrite_control`, `read_control_start`, `time_shift_minutes` | `meteorologic_model`, `control_specification` | `event_index` |
-| `dss-precipitation` | `dss.grids_from_extracted_storm`, `grids_from_extracted_temperature`, `ShgGrids`, `export_storm` (storm-cloud layout default), `write_gage_series`; `archive.mirror.extract.StormExtractor`, `TemperatureExtractor`; with a normalization record `normalization.read_normal_grid`, `storm_displacement`, `isopercentile_ratio` | `domain/sampling_map` and AORC chunks (`aorc_cache`, the cache `build-catalog` published, or `domain/geometry` for the archive fallback); optional `sub_basin_hyetographs`; with a normalized catalog `normalization_record`, `normal_grid`, `watershed`, `transposition_domain` (and `source_catalog` for `dss_grid_source: catalog`) | `event_index`, `dss_area_name` |
+| `dss-precipitation` | `dss.grids_from_extracted_storm`, `grids_from_extracted_temperature`, `export_storm` (storm-cloud layout default), `write_gage_series`; `archive.mirror.extract.StormExtractor`, `TemperatureExtractor`; with a normalization record `normalization.read_normal_grid`, `storm_displacement`, `normalized_shg_grids` | `domain/sampling_map` and AORC chunks (`aorc_cache`, the cache `build-catalog` published, or `domain/geometry` for the archive fallback); optional `sub_basin_hyetographs`; with a normalized catalog `normalization_record`, `normal_grid`, `watershed`, `transposition_domain` (and `source_catalog` for `dss_grid_source: catalog`) | `event_index`, `dss_area_name` |
 | `netcdf` | `rainyday.export_rainyday_archive` | `domain/geometry` and AORC chunks | `event_index`, or `rainyday_first_day` and `rainyday_last_day` |
 | `hms-bias-grid` | `normalization.require_bias_grid_file` (the staged file's SHA-256 against the record) | `normalization_record`, `normal_grid` | `hms_applies_bias_grid: true` |
 
@@ -67,10 +67,8 @@ samples the normalized blob. `export-event` declares the record as `normalizatio
   the catalog grid unless `normalization_outside_grid: unit_ratio`. A record, normal grid or source catalog that is
   not the one the record names is an input error (exit 3).
 
-The ratio is applied to the storm's SHG grid values (`grids_from_extracted_storm` accepts only depths on the AORC
-count lattice, so a scaled extraction cannot be passed to it): binary64 AORC values times the ratio, then the
-writer's binary32 cast. The result is within one binary32 step of `normalized_storm_block`, whose block is binary32
-before scaling (tested), and the cache and catalog routes are bit-identical. How HEC-HMS is told to apply a bias
+The scaling is the engine's `normalized_shg_grids` (the grid-level twin of `normalized_storm_block`, bit-equal to it
+on every cell with data; tested), and the cache and catalog routes are bit-identical. How HEC-HMS is told to apply a bias
 grid in an SST run is a HEC question (HYDRO-2371); `hms_applies_bias_grid` records the run's setting until the
 `.met` key is known.
 

@@ -27,6 +27,7 @@ def test_self_check_loads_numerics_and_validates_every_sample_payload(capsys) ->
     assert report["result"] == "ok"
     assert report["numerics_loaded"]["sha256"] == report["identity"]["numerics_sha256"]
     assert set(report["engine_modules"].values()) == {"ok"}
+    assert set(report["engine_functions"].values()) == {"ok"} and "normalized-dss" in report["engine_functions"]
     assert len(report["sample_payloads"]) == len(list(PAYLOADS.glob("*.payload.json")))
 
 

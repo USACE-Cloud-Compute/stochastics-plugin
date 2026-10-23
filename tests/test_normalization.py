@@ -114,10 +114,10 @@ def _source_catalog_input(inputs: list[dict[str, Any]]) -> None:
     inputs.append({"name": "source_catalog", "paths": {"default": MM_CATALOG}, "data_paths": {}, "store_name": "FFRD"})
 
 
-def _expected_cells(chain, storm_index: int) -> dict[str, np.ndarray]:
-    """The DSS cells of a storm as the engine writes them unadjusted (the source catalog block in millimetres)."""
+def _raw_grids(chain, storm_index: int) -> Any:
+    """The engine's unadjusted SHG grids of a storm (the source catalog block in millimetres)."""
     from stochastics.archive.mirror.extract import SHG_CELL_SIZE, ExtractedStorm
-    from stochastics.exports.dss import DSS_UNDEFINED, grid_pathname, grids_from_extracted_storm
+    from stochastics.exports.dss import grids_from_extracted_storm
 
     engine = chain["engine"]
     source = engine["source"]
@@ -130,23 +130,39 @@ def _expected_cells(chain, storm_index: int) -> dict[str, np.ndarray]:
                                lower_left_y=round(source.grid.origin_y / SHG_CELL_SIZE) + storm.footprint_row,
                                observed=observed, fill_cells=storm.steps * int(np.count_nonzero(~observed)),
                                depth_unit="mm")
-    grids = grids_from_extracted_storm(extracted)
+    return grids_from_extracted_storm(extracted)
+
+
+def _cells_of_grids(grids: Any) -> dict[str, np.ndarray]:
+    """The DSS cells of SHG grids, in step order (the undefined value where a cell is NaN)."""
+    from stochastics.exports.dss import DSS_UNDEFINED, grid_pathname
+
     return {grid_pathname("precipitation", stamp, "shg storms"):
             np.where(np.isnan(grids.values[step]), DSS_UNDEFINED, grids.values[step]).astype(np.float32)
             for step, stamp in enumerate(grids.stamps)}
 
 
+def _expected_cells(chain, storm_index: int) -> dict[str, np.ndarray]:
+    """The DSS cells of a storm as the engine writes them unadjusted."""
+    return _cells_of_grids(_raw_grids(chain, storm_index))
+
+
 def _normalized_reference(chain, storm_index: int, displacement: tuple[int, int]) -> dict[str, np.ndarray]:
-    """The engine's ``normalized_storm_block`` of the storm, as DSS cells (undefined where the raw cell is)."""
-    from stochastics.exports.dss import DSS_UNDEFINED
-    from stochastics.normalization import normalized_storm_block
+    """The engine's ``normalized_shg_grids`` of the storm as DSS cells, checked against ``normalized_storm_block``.
+
+    The grid-level scaling equals the block-level one bit for bit on every cell with data.
+    """
+    from stochastics.normalization import normalized_shg_grids, normalized_storm_block
 
     engine = chain["engine"]
-    block = normalized_storm_block(engine["source"], storm_index, displacement, engine["normal"],
-                                   engine["result"].record, outside_grid="unit_ratio")
-    raw = _expected_cells(chain, storm_index)
-    return {name: np.where(values == np.float32(DSS_UNDEFINED), values, block[step].astype(np.float32))
-            for step, (name, values) in enumerate(raw.items())}  # in step order
+    record = engine["result"].record
+    grids = normalized_shg_grids(_raw_grids(chain, storm_index), engine["source"], storm_index, displacement,
+                                 engine["normal"], record, outside_grid="unit_ratio")
+    block = normalized_storm_block(engine["source"], storm_index, displacement, engine["normal"], record,
+                                   outside_grid="unit_ratio")
+    data = ~np.isnan(grids.values)
+    assert np.array_equal(grids.values[data].view(np.uint64), block[data].view(np.uint64))
+    return _cells_of_grids(grids)
 
 
 def _cells_of(path: Path) -> dict[str, np.ndarray]:
@@ -160,18 +176,6 @@ def _assert_cells(path: Path, expected: dict[str, np.ndarray]) -> None:
     assert sorted(cells) == sorted(expected)
     for pathname, values in expected.items():
         assert np.array_equal(cells[pathname].view(np.uint32), values.view(np.uint32)), pathname
-
-
-def _assert_normalized(path: Path, reference: dict[str, np.ndarray]) -> None:
-    """The cells equal the engine's normalized block to one binary32 step (its block is binary32 before scaling)."""
-    from stochastics.exports.dss import DSS_UNDEFINED
-
-    cells = _cells_of(path)
-    assert sorted(cells) == sorted(reference)
-    for pathname, values in reference.items():
-        undefined = values == np.float32(DSS_UNDEFINED)
-        assert np.array_equal(cells[pathname] == np.float32(DSS_UNDEFINED), undefined), pathname
-        np.testing.assert_array_max_ulp(cells[pathname][~undefined], values[~undefined], maxulp=1)
 
 
 def test_prepare_writes_the_engine_normalized_catalog_and_its_record(chain) -> None:
@@ -213,7 +217,7 @@ def test_dss_is_scaled_by_the_ratio_of_the_event_placement(chain, tmp_path: Path
     outcome, folder = _export(chain, tmp_path, "scaled-cache", event_index=str(event))
     assert outcome.summary["dss"]["normalized_by"] == "stochastics"
     path = folder / "dss-precipitation" / outcome.summary["dss"]["file"]
-    _assert_normalized(path, _normalized_reference(chain, storm, displacement))
+    _assert_cells(path, _normalized_reference(chain, storm, displacement))
     raw = _expected_cells(chain, storm)
     assert any(not np.array_equal(values, raw[name]) for name, values in _cells_of(path).items())
 
@@ -233,7 +237,7 @@ def test_dss_from_the_source_catalog_equals_the_cache_route(chain, tmp_path: Pat
     outcome, folder = _export(chain, tmp_path, "scaled-catalog", event_index=str(event), dss_grid_source="catalog",
                               inputs=_source_catalog_input)
     path = folder / "dss-precipitation" / outcome.summary["dss"]["file"]
-    _assert_normalized(path, _normalized_reference(chain, storm, displacement))
+    _assert_cells(path, _normalized_reference(chain, storm, displacement))
     (tmp_path / "cache").mkdir()
     cached, cache_folder = _export(chain, tmp_path / "cache", "scaled-cache-again", event_index=str(event))
     _assert_cells(path, _cells_of(cache_folder / "dss-precipitation" / cached.summary["dss"]["file"]))

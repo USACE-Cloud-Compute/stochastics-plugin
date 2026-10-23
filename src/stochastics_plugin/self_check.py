@@ -6,7 +6,8 @@
   ``Numerics.dll`` SHA-256, cc-py-sdk);
 - the Numerics assembly .NET actually loaded, with the SHA-256 of the loaded file, which must equal the declared
   one;
-- the engine modules every action calls, each imported;
+- the engine modules every action calls, each imported, and the public functions ``export-event`` calls per format
+  (``normalized_shg_grids`` among them);
 - every sample payload (``*.payload.json``), each validated against the action schemas.
 
 It returns 0 when every check passes, otherwise the exit code of the first failure class met (1 for a Numerics
@@ -74,6 +75,20 @@ def _payload_directory(requested: Path | None) -> Path | None:
     return next((p for p in PAYLOAD_LOCATIONS if p.is_dir()), None)
 
 
+def _engine_functions() -> dict[str, str]:
+    """Check every public engine name ``export-event`` calls, per format (``engine_module``), without running it."""
+    from stochastics_plugin.actions.export_event import ENGINE_EXPORTERS, NORMALIZATION_EXPORTERS, engine_module
+
+    checked: dict[str, str] = {}
+    for export_format in {**ENGINE_EXPORTERS, **NORMALIZATION_EXPORTERS}:
+        try:
+            engine_module(export_format)
+            checked[export_format] = "ok"
+        except Exception as error:
+            checked[export_format] = f"{type(error).__name__}: {error}"
+    return checked
+
+
 def run_self_check(payloads: Path | None = None) -> int:
     """Run every check, print the report, and return the exit code."""
     from stochastics_plugin.cli import load_payload_file, validate_payload
@@ -97,6 +112,9 @@ def run_self_check(payloads: Path | None = None) -> int:
             imports[name] = f"{type(error).__name__}: {error}"
             code = code or ExitCode.INTERNAL
     report["engine_modules"] = imports
+    report["engine_functions"] = _engine_functions()
+    if any(value != "ok" for value in report["engine_functions"].values()):
+        code = code or ExitCode.INTERNAL
     directory = _payload_directory(payloads)
     validated: dict[str, str] = {}
     if directory is None:
