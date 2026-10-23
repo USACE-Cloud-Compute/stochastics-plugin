@@ -103,6 +103,19 @@ SLAM-SIGSIM and slam-plugin, both MIT; their licence texts ship in `stochastics/
   member), and optionally `domain/run_metadata` (format `stochastics.plugin.domain-run` 1.0: the run metadata, the
   record, the search-window grid, the coarsening factor, the watershed area and the gap fills).
 
+A scan-geometry `build-domain` builds on one SLAM domain (owner decision, 2026-10-23): when its
+`transposition_domain` input is a SLAM file, `transposition_domain_selection` names the domain, with no default:
+`similarity[:mean|median]:<size multiplier>` or `significance[:mean|median]:<level>` (for example
+`similarity:mean:2`, `significance:0.05`; the composite, when given, must be the file's, and the number the
+feature's `area_mult` or `GSL`). A missing, malformed or unknown selection exits 2 and lists the file's domains in
+that form; a plain GeoJSON takes no selection. The chosen feature is written as a one-feature FeatureCollection named
+after its identity (`transposition-domain.similarity-mean-2.geojson`) and handed to `stochastics archive geometry`
+and `sampling-map`, so the geometry's own provenance (`geometry.json` `domain`: name and SHA-256) and the sampling
+map's name the chosen domain; the optional `domain/domain_selection` output (format
+`stochastics.plugin.domain-selection` 1.0) records the selection, the identity, the feature's properties, the SLAM
+file's SHA-256 and metadata, and the chosen file's SHA-256. `payloads/build-domain-from-slam.payload.json` is the
+example.
+
 The corrected bootstrap draws from `domain_bootstrap_seed`, a run-level attribute (the stream
 `TranspositionDomain:Bootstrap`; a seed past 31 bits folds its high bits into the name): build-domain runs once per
 study, so the seed is not a per-event seed. `slam-compatible` uses SLAM's fixed seed 42 and refuses a seed.

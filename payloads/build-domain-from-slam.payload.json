@@ -1,0 +1,63 @@
+{
+  "attributes": {
+    "study": "six-storm-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "transposition_domain",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.transposition-domains.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "watershed",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/watershed-wgs84.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "domain",
+      "paths": {
+        "geometry": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.geometry",
+        "sampling_map": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.shg4k",
+        "domain_selection": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.selection.json"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "build-domain",
+      "type": "build-domain",
+      "description": "Build the AORC scan geometry and the 4-km sampling map on the SLAM similarity domain at twice the watershed's area (mean composite) that build-domain-slam.payload.json drew (needs the AORC archive).",
+      "attributes": {
+        "geometry_name": "trinity",
+        "confirm_archive_download": "true",
+        "storm_duration_hours": "72",
+        "transposition_domain_selection": "similarity:mean:2"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

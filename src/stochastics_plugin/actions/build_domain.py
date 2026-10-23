@@ -6,14 +6,18 @@ watershed, written as ``<name>.geometry``) and, with ``build_sampling_map``, ``s
 public NOAA bucket by default) into a cache inside the work directory. ``slam`` draws SLAM transposition domains
 with ``stochastics.domain`` (the SLAM-SIGSIM and slam-plugin port, HYDRO-2368): ``stochastics_plugin.actions._slam``,
 writing the domains as GeoJSON (format ``stochastics.domain.transposition-domain`` 1.0) and the run metadata.
+A scan-geometry run whose ``transposition_domain`` is such a SLAM file builds on the domain
+``transposition_domain_selection`` names (``stochastics_plugin.actions._domain_selection``; no default).
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from stochastics_plugin.actions import _slam
 from stochastics_plugin.actions._archive import copy_tree, run_archive
+from stochastics_plugin.actions._domain_selection import select_domain
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec
 
@@ -41,7 +45,7 @@ def _given(attributes: dict[str, Any], names: tuple[str, ...]) -> list[str]:
 def precheck(attributes: dict[str, Any]) -> None:
     """Refuse the attributes of the other method, and the SLAM method's inconsistent ones, before any input."""
     if attributes["domain_method"] == "slam":
-        stray = _given(attributes, _slam.SCAN_ONLY)
+        stray = _given(attributes, _slam.SCAN_ONLY + ("transposition_domain_selection",))
         if stray:
             raise ConfigurationError(f"{', '.join(stray)} belong to domain_method 'scan-geometry'.")
         _slam.precheck(attributes)
@@ -64,7 +68,18 @@ def run(context: ActionContext) -> None:
                                  "the output exactly when the sampling map is built.", data_source="domain")
     name = a["geometry_name"]
     geometry = context.work_directory / f"{name}.geometry"
-    domain = context.input("transposition_domain")
+    domain, selection = select_domain(context.input("transposition_domain"),
+                                      a.get("transposition_domain_selection"), context.work_directory / "selection")
+    if context.has_output("domain", "domain_selection"):
+        if selection is None:
+            raise ConfigurationError("The domain_selection output records the domain chosen from a SLAM "
+                                     "transposition-domain file; this transposition_domain is a plain GeoJSON.",
+                                     data_source="domain")
+        context.output("domain", "domain_selection").write_text(
+            json.dumps(selection, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+    if selection is not None:
+        context.summary["transposition_domain_selection"] = {
+            key: selection[key] for key in ("identity", "domain_file", "domain_file_sha256", "source_file_sha256")}
     run_archive(["geometry", "--domain", str(domain), "--watershed", str(context.input("watershed")),
                  "--out", str(geometry), *_download_options(context)])
     if not a["confirm_archive_download"]:

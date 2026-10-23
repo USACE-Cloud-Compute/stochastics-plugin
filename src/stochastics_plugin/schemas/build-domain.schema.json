@@ -32,7 +32,8 @@
         "bootstrap_trials": {"type": "integer", "minimum": 1, "default": 10000, "description": "slam: the bootstrap trials of CLMPV."},
         "search_buffer_degrees": {"type": "number", "minimum": 0, "default": 1.0, "description": "slam: the widening of the watershed's bounding box on every side, in degrees (slam-plugin's aorc_to_daily_nc buffer)."},
         "coarsen_to_kilometres": {"type": "number", "minimum": 0, "description": "slam: resample the record by the integer factor nearest this target resolution (slam-plugin's coarsening); none or 0 keeps the native grid."},
-        "coarsen_reducer": {"type": "string", "enum": ["mean", "sum", "max"], "default": "mean", "description": "slam: the block reduction of the coarsening."}
+        "coarsen_reducer": {"type": "string", "enum": ["mean", "sum", "max"], "default": "mean", "description": "slam: the block reduction of the coarsening."},
+        "transposition_domain_selection": {"type": "string", "pattern": "^(similarity|significance)(:(mean|median))?:[0-9]+(\\.[0-9]+)?$", "description": "scan-geometry with a SLAM transposition-domain file as transposition_domain: the domain to build on, similarity[:mean|median]:<size multiplier> or significance[:mean|median]:<level> (for example similarity:mean:2, significance:0.05). No default: a SLAM file without it, or a name the file does not hold, is refused with the list of its domains. A plain GeoJSON takes none."}
       },
       "allOf": [
         {
@@ -45,7 +46,7 @@
       "type": "object",
       "required": ["watershed"],
       "properties": {
-        "transposition_domain": {"type": "object", "description": "GeoJSON polygon of the transposition domain (WGS 84 longitude and latitude). Required for scan-geometry.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "transposition_domain": {"type": "object", "description": "The transposition domain (WGS 84 longitude and latitude): a GeoJSON polygon, or a SLAM transposition-domain file (format stochastics.domain.transposition-domain 1.0) with transposition_domain_selection. Required for scan-geometry.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "watershed": {"type": "object", "description": "GeoJSON polygon of the watershed (WGS 84 longitude and latitude).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "aorc_cache": {"type": "object", "description": "slam with aorc_chunk_source cache-input: a chunk cache (stochastics.archive.cache.ChunkCache) holding the record's chunks over the search window.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}}
       }
@@ -54,7 +55,7 @@
       "type": "object",
       "required": ["domain"],
       "properties": {
-        "domain": {"type": "object", "description": "scan-geometry: geometry (the <name>.geometry directory) and sampling_map (the <name>.shg4k directory, when build_sampling_map); slam: transposition_domains (the GeoJSON FeatureCollection, format stochastics.domain.transposition-domain 1.0, one feature per drawn domain, the run metadata as its metadata member) and run_metadata (JSON: the run, the record, the grid and the watershed area).", "required": [], "properties": {"geometry": {"type": "string", "x-kind": "directory"}, "sampling_map": {"type": "string", "x-kind": "directory"}, "transposition_domains": {"type": "string", "x-kind": "file"}, "run_metadata": {"type": "string", "x-kind": "file"}}}
+        "domain": {"type": "object", "description": "scan-geometry: geometry (the <name>.geometry directory) and sampling_map (the <name>.shg4k directory, when build_sampling_map); slam: transposition_domains (the GeoJSON FeatureCollection, format stochastics.domain.transposition-domain 1.0, one feature per drawn domain, the run metadata as its metadata member) and run_metadata (JSON: the run, the record, the grid and the watershed area). domain_selection (scan-geometry on a SLAM file, optional): the chosen domain's identity and provenance (format stochastics.plugin.domain-selection 1.0).", "required": [], "properties": {"geometry": {"type": "string", "x-kind": "directory"}, "sampling_map": {"type": "string", "x-kind": "directory"}, "transposition_domains": {"type": "string", "x-kind": "file"}, "run_metadata": {"type": "string", "x-kind": "file"}, "domain_selection": {"type": "string", "x-kind": "file"}}}
       }
     }
   },
