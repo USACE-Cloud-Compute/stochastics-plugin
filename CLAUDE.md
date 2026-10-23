@@ -23,9 +23,12 @@ Rules:
 - Outputs are data sources the next job declares as inputs: the recipe (`stochastics.recipe` 1.0), the event
   manifest view (`pyhydrologics.forcing.event-manifest` 1.0), the catalog blob with its forced-storms record
   (`stochastics.forcing.forced-storms` 1.0) and its published AORC chunk cache, the normalized catalog with its
-  isopercentile record (`stochastics.normalization.isopercentile` 1.0), the prepared-kernels cache, and the
-  December HEC products (`storms.csv` rows `hms-runner` consumes, `.grid`, mutated `.met`/`.control`, DSS with
-  temperature, NetCDF, the HEC-HMS bias grid).
+  isopercentile record (`stochastics.normalization.isopercentile` 1.0), the prepared-kernels cache, the catalog's
+  stormhub STAC tree, and the December HEC products (`storms.csv` rows `hms-runner` consumes, `.grid`, mutated
+  `.met`/`.control`, DSS with temperature, NetCDF, the HEC-HMS bias grid) with one checksummed STAC item per event.
+- AORC is read anonymously from NOAA or, with `aorc_source: signed-mirror`, from a credentialed mirror whose
+  credentials come only from the `AORC` credentials profile or the job role (never an attribute, a log or a run
+  identity); the source is not part of the run key.
 - HEC-HMS runs each event at its storm's own date with no time shift (owner, 2026-10-22); `.grid` files carry the
   required `grid_modified_time`, never the clock.
 - Exit codes follow the cloud-compute registry (0 ok, 1 internal, 2 config, 3 input, 4 transient, 5 resources,

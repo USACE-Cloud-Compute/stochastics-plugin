@@ -10,10 +10,10 @@ store is a container on port 9000 of the host.
 | File | Role |
 |---|---|
 | `local-loop/docker-compose.yaml` | The object store (`s3`: moto's S3 server, the default; `minio`: MinIO behind the `minio` profile) and the `seed` service (the plugin image running `seed_store.py`). |
-| `local-loop/local.env` | Throwaway credentials, buckets and endpoints of the CC store (`CC_*`) and the model library store (`FFRD_*`). cccli reads it with `-e`; its parser refuses comment lines, so the file has none. |
-| `local-loop/seed_store.py` | Creates the buckets `cc-store` and `ffrd-model-library` and uploads the six-storm and shg-storms fixtures (the directory inputs with their `.files.json` index); the shg-storms AORC chunk cache goes where `build-catalog` publishes its cache, which the loop cannot run without the AORC archive. |
+| `local-loop/local.env` | Throwaway credentials, buckets and endpoints of the CC store (`CC_*`), the model library store (`FFRD_*`) and the signed AORC mirror (`AORC_*`, the cloud-compute `AORC` profile, with `AORC_S3_ALLOW_HTTP=true` because the local store speaks plain http). cccli reads it with `-e`; its parser refuses comment lines, so the file has none. |
+| `local-loop/seed_store.py` | Creates the buckets `cc-store`, `ffrd-model-library` and `aorc-mirror` and uploads the six-storm and shg-storms fixtures (the directory inputs with their `.files.json` index); the shg-storms AORC chunk cache goes where `build-catalog` publishes its cache, which the loop cannot run without the AORC archive. The fixture's 1980 store goes into `aorc-mirror` as `1980.zarr/<key>`, the layout of the NOAA bucket. |
 | `local-loop/list_store.py` | Lists every model-library object with its size and SHA-256: the run receipt. |
-| `manifests/plugin/stochastics-plugin.local.json` | The plugin manifest: image `stochastics-plugin:local`, endpoints `http://host.docker.internal:9000`, `CC_ROOT=/cc_store`, credentials resolved by cccli's `env` secrets manager. |
+| `manifests/plugin/stochastics-plugin.local.json` | The plugin manifest: image `stochastics-plugin:local`, endpoints `http://host.docker.internal:9000`, `CC_ROOT=/cc_store`, credentials resolved by cccli's `env` secrets manager, and the optional `AORC` profile (keys as credentials; bucket, region, endpoint and `AORC_S3_ALLOW_HTTP` as environment). |
 | `manifests/compute/*.json` | One compute manifest per action (cccli's `depends-on` beside the schema). |
 | `manifests/compute/local-loop.compute.json` | The compute file: Docker provider, the plugin manifest, the event's manifests, the secrets map. |
 
@@ -35,6 +35,7 @@ attributes `study`, `scenario` and `output_root` choose the study (`six-storm-fi
 | `data/catalog/<name>.pyhcatlg` (or `<output root>/catalog/<name>.catalog`) | the study author, or `build-catalog` | `prepare`, `sample-events`, `export-event`, `resample-catalog` |
 | `<output root>/domain/<name>.geometry/`, `<name>.shg4k/` (the fixture: `data/domain/shg.geometry/`, `shg.shg4k/`) | `build-domain` | `build-catalog`, `export-event` (`domain`) |
 | `<output root>/catalog/aorc-cache/` (the loop: seeded there) | `build-catalog` (`catalog/aorc_cache`, once, with the storms' temperature chunks) | `export-event` (`aorc_cache`, the default `aorc_chunk_source: cache-input`) |
+| `<output root>/catalog/stac/` (`catalog.json`, `hydro_domains/`, `<D>hr-events/`) | `build-catalog` (`catalog/stac`) | `export-event` (`catalog_stac`, for `stac-item`), STAC readers |
 | `<output root>/catalog/<name>.catalog-forced.json` | `build-catalog` with `forced_dates` (`catalog/forced_storms`) | people; the rate calibrator once Stochastics reads it |
 | `<output root>/prepare/<name>.pyhcatlg`, `<name>.isopercentile.json` | `prepare` with a `normal_grid` (`normalized_catalog/default`, `/record`) | `sample-events` (the blob), `export-event` (`catalog`, `normalization_record`) |
 | `data/hms/SST.met`, `SST.control` | the study author | `export-event` (`meteorologic_model`, `control_specification`) |
@@ -44,6 +45,8 @@ attributes `study`, `scenario` and `output_root` choose the study (`six-storm-fi
 | `<output root>/recipes/<run>-manifests/realization-<r>.events.parquet` / `.csv` | `sample-events` | the post-processor, fema-ffrd readers |
 | `<output root>/events/{ENV::CC_EVENT_NUMBER}/` (six-storm: event manifests) | `export-event` | the post-processor |
 | `<output root>/events/hec/{ENV::CC_EVENT_NUMBER}/` (shg-storms: `storms-csv/`, `hms-grid/`, `hms-met/`, `dss-precipitation/` with temperature, `netcdf/`; `hms-bias-grid/` for a catalog normalized for HEC-HMS) | `export-event` | `hms-runner` (`storms.csv`, the `.grid`, `.met`, `.control`, DSS and the bias grid), RainyDay (the NetCDF days) |
+| `<output root>/events/mirror/{ENV::CC_EVENT_NUMBER}/` (shg-storms: `dss-precipitation/` with temperature, `netcdf/`, from the signed mirror) | `export-event` (`aorc_chunk_source: archive`, `aorc_source: signed-mirror`) | the receipt (compared with the cache route) |
+| bucket `aorc-mirror`, `1980.zarr/<key>` (the loop's stand-in for a credentialed AORC mirror) | the seeder | `export-event` through `S3ObjectSource` (signed requests) |
 | `<output root>/catalog-realizations/` | `resample-catalog` | the post-processor |
 | `<key>.checkpoint.json` beside each action's first output | every action | the action itself (skip on rerun) |
 
@@ -55,10 +58,10 @@ Event-scoped outputs carry `{ENV::CC_EVENT_NUMBER}` in their keys, so parallel e
 | Action | Inputs (name: path keys) | Outputs (name: path keys) |
 |---|---|---|
 | `build-domain` | `transposition_domain: default`, `watershed: default` | `domain: geometry, sampling_map` |
-| `build-catalog` | `domain: geometry, sampling_map` (aorc-archive) or `stormhub_events: default` | `catalog: default, reports, forced_storms, aorc_cache` (directory) |
+| `build-catalog` | `domain: geometry, sampling_map` (aorc-archive) or `stormhub_events: default`; `watershed`, `transposition_domain` (with `stac`) | `catalog: default, reports, forced_storms, aorc_cache` (directory), `stac` (directory) |
 | `prepare` | `catalog`, `watershed`, `transposition_domain`, optional `normal_grid` | `prepared: default, summary`; with `normal_grid` `normalized_catalog: default, record` |
 | `sample-events` | `catalog`, `watershed`, `transposition_domain`, optional `prepared`, `seeds` | `recipe: default`, optional `event_manifest: default` |
-| `export-event` | `recipe: default` (directory), `catalog: default`; per format `meteorologic_model`, `control_specification`, `domain: geometry, sampling_map`, `aorc_cache` (directory), `sub_basin_hyetographs`; for a normalized catalog `normalization_record`, `normal_grid`, `watershed`, `transposition_domain`, `source_catalog` | `event_products: default` (directory) |
+| `export-event` | `recipe: default` (directory), `catalog: default`; per format `meteorologic_model`, `control_specification`, `domain: geometry, sampling_map`, `aorc_cache` (directory), `sub_basin_hyetographs`; for a normalized catalog `normalization_record`, `normal_grid`, `watershed`, `transposition_domain`, `source_catalog`; for `stac-item` `catalog_stac` (directory) | `event_products: default` (directory) |
 | `resample-catalog` | `catalog`, optional `seeds` | `catalog_realizations: default` (directory) |
 
 A directory output is published with an index `.files.json` (relative path, size, SHA-256 of each file); the next
@@ -124,39 +127,51 @@ docker compose -f local-loop/docker-compose.yaml -p stochastics-local-loop run -
   --entrypoint python seed /local-loop/list_store.py
 ```
 
-## Receipt (2026-10-22, cached-chunk DSS route with temperature)
+## Receipt (2026-10-23, the signed AORC mirror beside the cached-chunk route)
 
-Image `stochastics-plugin:local` (`2a6688325ef0`) built from commit `86c9bc9` of branch `o3/plugin-round2` with
-Stochastics `5d07dc2` and rmc-numerics 2.3.0.dev1 (`Numerics.dll` SHA-256 `0820a509…05f2c1`); cccli built from
-cloudcompute-cli `b7cca2a` (cloudcompute `523cd82`, cc-go-sdk `16e5039`); store `motoserver/moto:5.0.28`; Docker
-Desktop 29.3.1 on Windows 11. The seeder put the shg-storms AORC chunk cache (precipitation and 2-m temperature,
-131 files) at `simulations/catalog/aorc-cache/`, the key `build-catalog` publishes its cache under, and the HEC
-export job declares it as `aorc_cache` with the default `aorc_chunk_source: cache-input` and
-`dss_include_temperature: true`.
+Image `stochastics-plugin:local` (`17e725346e10`) built from the code of commit `4b3a2ce` (branch `o3/plugin-round3`) with
+Stochastics `3fd72fb` and rmc-numerics 2.3.0.dev1 (`Numerics.dll` SHA-256 `0820a509…05f2c1`, self-check ok); cccli built
+from cloudcompute-cli `b7cca2a` (cloudcompute `523cd82`, cc-go-sdk `16e5039`); store `motoserver/moto:5.0.28`;
+Docker Desktop on Windows 11. The seeder put the shg-storms AORC chunk cache (131 files) at
+`simulations/catalog/aorc-cache/`, the key `build-catalog` publishes its cache under, and the fixture's 1980 store
+(129 objects) into the bucket `aorc-mirror`. Seven compute manifests: the six of the earlier receipt and
+`export-event-mirror.json`, the same event's DSS (with temperature) and NetCDF days from AORC chunks read through
+the archive fallback (`aorc_chunk_source: archive`) with `aorc_source: signed-mirror`. Its credentials came from the
+`AORC` profile (`AORC_AWS_ACCESS_KEY_ID` and `AORC_AWS_SECRET_ACCESS_KEY` resolved by cccli's secrets manager), its
+location from `AORC_AWS_S3_BUCKET`, `AORC_AWS_ENDPOINT` and `AORC_S3_ALLOW_HTTP=true`. moto's S3 server accepts any
+signature here (its signature checks are off, since the CC and model-library profiles use fixed keys that are not
+moto IAM keys); the plugin signed every mirror request, and the Windows and Linux tests check each signature with a
+server that recomputes it (`tests/test_aorc_source.py`).
 
-First run, compute `eb4935f9-0a4e-4804-a413-9033865217f6`, one event (`CC_EVENT_NUMBER=1`), six jobs in dependency
-order, cccli exit 0, every job finished:
+First run, compute `ed6fedf0-8eda-44c3-b463-6f1a291916af`, one event (`CC_EVENT_NUMBER=1`), seven jobs in
+dependency order, cccli exit 0, every job finished:
 
 | Action | Status | Run key | Time |
 |---|---|---|---|
-| `prepare` | computed, 2 objects | `2f4a7c9da6d6…` | 16.8 s |
-| `sample-events` (shg-storms) | computed, 9 objects | `fc40227e4530…` | 18.7 s |
-| `resample-catalog` | computed, 4 objects | `c8e337c64291…` | 3.4 s |
-| `export-event` (shg-storms: `storms-csv`, `hms-grid`, `hms-met`, `dss-precipitation` with temperature, `netcdf`) | computed, 10 objects | `8fe81840801c…` | 23.0 s |
-| `sample-events` | computed, 12 objects | `13c1802e0766…` | 22.0 s |
-| `export-event` (event manifests) | computed, 5 objects | `4db716d27384…` | 4.0 s |
+| `sample-events` (shg-storms) | computed, 9 objects | `a69e097c7b9f…` | 7.2 s |
+| `prepare` | computed, 2 objects | `41837eb54e2f…` | 5.8 s |
+| `export-event` (shg-storms, signed mirror: `dss-precipitation` with temperature, `netcdf`) | computed, 4 objects | `1e43f485bfe7…` | 2.5 s |
+| `export-event` (shg-storms, published cache: `storms-csv`, `hms-grid`, `hms-met`, `dss-precipitation` with temperature, `netcdf`) | computed, 10 objects | `c78dce5ff77f…` | 3.4 s |
+| `resample-catalog` | computed, 4 objects | `94bad66e66b4…` | 1.2 s |
+| `sample-events` | computed, 12 objects | `fef4cef02175…` | 6.9 s |
+| `export-event` (event manifests) | computed, 5 objects | `6cdc15a66fe5…` | 1.2 s |
 
-The plugin sized itself at 1 worker in every container (cgroup v1). The HEC export of event 1 ran HEC-HMS at the
-storm's own date (`.control` start `1980-05-01T20:00:00`, time shift 0 minutes) and wrote `storms-csv/storms.csv`
-(`98c4860d…`), `storms.weights.csv`, `storms.crs.json`, `hms-grid/shg.grid` (`1ff5bc3b…`), `hms-met/SST.met`
-(`235789a1…`) and `SST.control` (`46cc77ed…`), `dss-precipitation/19800501_6hr_st1_r003.dss` (12 records: 6
-precipitation, 6 temperature) and `netcdf/AORC.19800501.nc` (`aa1d75ae…`) and `AORC.19800502.nc` (`dfe43e6e…`).
+The mirror job logged `AORC source: signed mirror s3://aorc-mirror at http://host.docker.internal:9000 (us-east-1)
+(credentials profile)`, fetched 18 precipitation chunks and 8 temperature chunks from the mirror, and wrote
+`dss-precipitation/19800501_6hr_st1_r003.dss` and `netcdf/AORC.19800501.nc` (`aa1d75ae…`) and `AORC.19800502.nc`
+(`dfe43e6e…`): the NetCDF days are byte-identical to the cache route's, and the DSS file's 12 records (6
+precipitation, 6 temperature) equal the cache route's bit for bit (read back with hecdss in the image; the files
+differ only by HEC-DSS write times). No log line holds the mirror's secret. The cache-route export ran HEC-HMS at the
+storm's own date as before (`storms.csv` `98c4860d…`, `shg.grid` `1ff5bc3b…`, `SST.met` `235789a1…`, `SST.control`
+`46cc77ed…`).
 
-The same six manifests run on Windows with `run-local` (each manifest's payload, `CC_EVENT_NUMBER=1`) give equal run
-keys for all six actions, and 45 of the 48 output objects are byte-identical. The three others are the DSS file and,
-through its digest, the export's `.files.json` and marker: HEC-DSS records its write times in the file (Stochastics
-finding F3). Its 12 records are equal on both platforms: pathnames, lower-left cell, maximum and mean, and every
-cell bit for bit.
+The same seven manifests run on Windows with `run-local` (each manifest's payload, `CC_EVENT_NUMBER=1`, the mirror job
+reading the same moto bucket at `http://localhost:9000`) give equal run keys for all seven actions, and 47 of the 53
+output objects are byte-identical; the six others are the two DSS files and, through their digests, their exports'
+`.files.json` and markers (HEC-DSS write times, Stochastics finding F3). The mirror job's run key is also the run key
+of the anonymous route of the same request: `aorc_source` is not part of the run identity (tested:
+`test_export_event_reads_the_signed_mirror_with_the_anonymous_run_key`, where the mirror run of a request computed
+anonymously skips on its checkpoint).
 
-Second run, compute `5b1aa2a6-177a-4133-a285-6b815d165771`, new payload identifiers and the same manifests: all six
-jobs logged "outputs of run … are complete" and skipped; cccli exit 0.
+Second run, compute `6a8ac6b1-03ab-4e52-b7ca-2d4d1e2ce8bc`, new payload identifiers and the same manifests: all seven
+jobs logged "outputs of run … are complete" and skipped (the mirror job read nothing); cccli exit 0.

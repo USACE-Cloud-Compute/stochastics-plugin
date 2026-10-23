@@ -26,8 +26,10 @@ Status: scaffold for the December 2026 cloud test. Stubs: [docs/stubs.md](docs/s
   the non-root user `stochastics` and writes only below `/tmp`. Plugin manifests: `manifests/plugin/`; compute
   manifests: `manifests/compute/`.
 - Network egress: the payload's S3 stores; `build-domain` and `build-catalog` also read the AORC archive at
-  `archive_base_url` (the public NOAA bucket by default). `export-event` reads the chunk cache `build-catalog`
-  published, and the archive only with the fallback `aorc_chunk_source: archive`.
+  `archive_base_url` (the public NOAA bucket by default), or, with `aorc_source: signed-mirror`, a credentialed
+  mirror bucket (signed requests; the `AORC` credentials profile or the job role). `export-event` reads the chunk
+  cache `build-catalog` published, and the archive (anonymous or the mirror) only with the fallback
+  `aorc_chunk_source: archive`.
 - Scaling: one CC event per job; the actions are single-process except the archive commands of `build-domain` and
   `build-catalog`, whose worker count comes from the cgroup limits (`worker_count`, `CC_NUM_WORKERS` override).
   The compute environment of the manifests (2 vCPU, 8 GiB) is a placeholder until measured (STD-PLG-030).
@@ -40,16 +42,19 @@ before any action runs. Set each action's `type` to its name (see the SDK note b
 | Action | Engine calls | Inputs | Outputs |
 |---|---|---|---|
 | `build-domain` | `stochastics archive geometry`, `sampling-map` | `transposition_domain`, `watershed` (GeoJSON) | `domain/geometry`, `domain/sampling_map` (directories) |
-| `build-catalog` | `stochastics archive fetch`, `stats`, `rank`, `catalog` (with `--forced-dates`); `TemperatureExtractor.required_chunks` and `StoreFetcher` for temperature chunks; or `read_stormhub_catalog` and `write_catalog_blob` | `domain` (aorc-archive) or `stormhub_events` (zip) | `catalog/default` (blob), `catalog/reports`, `catalog/forced_storms` (the forced-storms record), `catalog/aorc_cache` (the chunk cache, published once) |
+| `build-catalog` | `stochastics archive fetch` (or `StoreFetcher` with `S3ObjectSource` for the signed mirror), `stats`, `rank`, `catalog` (with `--forced-dates`); `TemperatureExtractor.required_chunks` and `StoreFetcher` for temperature chunks; `stochastics.exports.stac.write_storm_catalog`; or `read_stormhub_catalog` and `write_catalog_blob` | `domain` (aorc-archive) or `stormhub_events` (zip); `watershed`, `transposition_domain` (longitude-latitude GeoJSON, for `stac`) | `catalog/default` (blob), `catalog/reports`, `catalog/forced_storms` (the forced-storms record), `catalog/aorc_cache` (the chunk cache, published once), `catalog/stac` (the stormhub STAC tree) |
 | `prepare` | optional `read_normal_grid` and `normalize_catalog` (isopercentile); `rasterize`, `valid_placements`, `ResponseKernels`, the design's `prepare`, `save_prepared`; `write_catalog_blob` | `catalog`, `watershed`, `transposition_domain`, optional `normal_grid` | `prepared/default` (cache), `prepared/summary`, `normalized_catalog/default` and `/record` |
 | `sample-events` | `generate_sst_fixed_quota`, `write_recipe`, `to_event_manifest` | `catalog`, `watershed`, `transposition_domain`, optional `prepared` and `seeds` | `recipe` (directory), optional `event_manifest` |
-| `export-event` | `read_recipe`, `to_event_manifest`, `write_event_manifest`; `stochastics.exports` (`storms_csv`, `hms_grid`, `hms_met`, `dss`, `rainyday`), `StormExtractor`, `TemperatureExtractor`; `stochastics.normalization` for a normalized catalog | `recipe`, `catalog`; per format `meteorologic_model`, `control_specification`, `domain`, `aorc_cache` (the published cache), `sub_basin_hyetographs`, `normalization_record`, `normal_grid`, `source_catalog`, `watershed`, `transposition_domain` | `event_products` (directory) |
+| `export-event` | `read_recipe`, `to_event_manifest`, `write_event_manifest`; `stochastics.exports` (`storms_csv`, `hms_grid`, `hms_met`, `dss`, `rainyday`, `stac`), `StormExtractor`, `TemperatureExtractor`; `stochastics.normalization` for a normalized catalog | `recipe`, `catalog`; per format `meteorologic_model`, `control_specification`, `domain`, `aorc_cache` (the published cache), `sub_basin_hyetographs`, `normalization_record`, `normal_grid`, `source_catalog`, `watershed`, `transposition_domain`, `catalog_stac` (the `catalog/stac` tree) | `event_products` (directory; `stac-item/` holds the event's checksummed STAC item) |
 | `resample-catalog` | `StormCatalogSource`, `draw_knowledge`, `realization_table`, `chain_table` | `catalog`, optional `seeds` | `catalog_realizations` (directory) |
 
 HEC-HMS runs each event at its storm's own date with no time shift (`control_start_rule: storm-start`); the `.grid`
 time is the required `grid_modified_time`. Isopercentile normalization, forced storm dates and the cached-chunk DSS
-route are described in [docs/stubs.md](docs/stubs.md); `payloads/isopercentile.payload.json` and
-`payloads/hec-exports.payload.json` are worked examples.
+route, STAC metadata and the signed AORC mirror are described in [docs/stubs.md](docs/stubs.md);
+`payloads/isopercentile.payload.json`, `payloads/hec-exports.payload.json` and `payloads/catalog-stac.payload.json`
+are worked examples. Under isopercentile normalization the normal grid must cover the transposition domain and
+every cell a placement moves a storm's footprint to: with `normalization_outside_grid: refuse` (the default) a cell
+moved off the catalog grid is refused, so the catalog grid must reach beyond the domain by the storms' reach.
 
 Every attribute (name, type, default, whether required) is in the schemas under `src/stochastics_plugin/schemas/`.
 Compute manifests carry attributes as strings; the plugin parses them into the declared types (JSON for objects
@@ -74,6 +79,8 @@ standard error naming the failure class, the data source and the exit code.
 | `CC_AWS_*`, `<PROFILE>_AWS_*` | The CC store and each payload store profile (credentials through the manifest's `credentials` block). |
 | `CC_LOGGING_LEVEL` | Log level (default `INFO`). |
 | `CC_NUM_WORKERS` | Worker count override, below the payload's `worker_count` and above the cgroup sizing. |
+| `AORC_AWS_ACCESS_KEY_ID`, `AORC_AWS_SECRET_ACCESS_KEY`, `AORC_AWS_SESSION_TOKEN` | The optional `AORC` credentials profile of a signed AORC mirror (`aorc_source: signed-mirror`); without them the job role's credentials (boto3's default chain) sign the requests. Never logged or hashed. |
+| `AORC_AWS_S3_BUCKET` (or `AORC_S3_BASE_URL`), `AORC_S3_PREFIX`, `AORC_AWS_DEFAULT_REGION`, `AORC_AWS_ENDPOINT`, `AORC_S3_ALLOW_HTTP` | The mirror's bucket, key prefix, signing region, endpoint, and permission to use a plain-http endpoint (local emulators only). |
 
 ## Development
 
