@@ -5,7 +5,7 @@ An AORC-shaped chunk cache for the SLAM build-domain tests (`tests/test_slam_dom
 bytes):
 
 ```
-.venv/Scripts/python tests/fixtures/slam/make_fixture.py --stochastics C:/GIT/HydroForcing --commit 5d07dc2
+.venv/Scripts/python tests/fixtures/slam/make_fixture.py --stochastics <Stochastics checkout> --commit 5d07dc2
 ```
 
 | File | Content |

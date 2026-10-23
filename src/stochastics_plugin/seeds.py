@@ -46,7 +46,13 @@ class SeedSet:
     block_seed: int | None = None
 
     def as_dict(self) -> dict[str, int | None]:
-        """Return the seeds as a dictionary."""
+        """Return the seeds as a dictionary.
+
+        Returns
+        -------
+        dict
+            ``event_seed``, ``realization_seed`` and ``block_seed`` (None when absent).
+        """
         return {"event_seed": self.event_seed, "realization_seed": self.realization_seed,
                 "block_seed": self.block_seed}
 

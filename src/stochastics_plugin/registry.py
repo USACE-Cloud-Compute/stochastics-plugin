@@ -30,6 +30,16 @@ def action_name(action: object) -> str | None:
     The action's ``type`` is read first: cc-py-sdk 05aa719 overwrites ``Action.name`` with a data source name
     while it substitutes templates in an action that declares its own inputs or outputs
     (``PluginManager._substituteActionTemplates``), so ``type`` is the reliable field; ``name`` is the fallback.
+
+    Parameters
+    ----------
+    action : cc.plugin_manager.Action
+        The SDK action.
+
+    Returns
+    -------
+    str or None
+        The registered action name, or None when neither field names one.
     """
     for field in ("type", "name"):
         value = getattr(action, field, None)
@@ -39,5 +49,21 @@ def action_name(action: object) -> str | None:
 
 
 def get(name: str) -> ActionSpec:
-    """Return a registered action."""
+    """Return a registered action.
+
+    Parameters
+    ----------
+    name : str
+        The action name.
+
+    Returns
+    -------
+    ActionSpec
+        The action's specification.
+
+    Raises
+    ------
+    KeyError
+        If no action of that name is registered.
+    """
     return ACTIONS[name]

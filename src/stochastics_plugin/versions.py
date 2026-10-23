@@ -68,7 +68,13 @@ def engine_identity() -> dict[str, Any]:
 
 
 def identity_digest() -> str:
-    """Return the SHA-256 of the canonical JSON of ``engine_identity`` (part of every checkpoint key)."""
+    """Return the SHA-256 of the canonical JSON of ``engine_identity`` (part of every checkpoint key).
+
+    Returns
+    -------
+    str
+        The lower-case hexadecimal digest.
+    """
     text = json.dumps(engine_identity(), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 

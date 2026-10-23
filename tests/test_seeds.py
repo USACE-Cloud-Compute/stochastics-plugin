@@ -46,7 +46,7 @@ def test_malformed_seeds_are_input_errors(tmp_path: Path, content: str, message:
 
 
 def test_an_entry_becomes_the_engines_cloud_compute_seeds() -> None:
-    """The HYDRO-1334 stub is gone: the engine takes this module's entry as it is (from_seed_set)."""
+    """The engine takes this module's entry as it is (from_seed_set)."""
     from stochastics.random import CloudComputeSeeds
 
     entry = read_seed_set(FIXTURE / "seeds.json", "stochastics-plugin", 2)

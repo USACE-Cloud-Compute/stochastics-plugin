@@ -1,6 +1,6 @@
 """The exit-code registry and the one mapping from exceptions to exit codes.
 
-The codes are the cloud-compute registry (cc-standards STD-PLG-011, the program plan's Workstream E):
+The codes are the cloud-compute registry (cc-standards STD-PLG-011):
 
 ====  ==========================  =================  ==================================================
 Code  Class                       Retryable          Meaning
@@ -16,7 +16,7 @@ Code  Class                       Retryable          Meaning
 ====  ==========================  =================  ==================================================
 
 ``classify`` decides the code of any exception in a fixed order, so the same exception always ends the process
-with the same code (HYDRO-4007): the plugin's own classes first (``stochastics_plugin.errors``), then memory and
+with the same code: the plugin's own classes first (``stochastics_plugin.errors``), then memory and
 disk exhaustion, then object-store failures (botocore, urllib3), then .NET exceptions that reached Python
 untranslated (pythonnet types from the ``System`` namespace), then the Stochastics engine's named failures, then
 HTTP and socket failures (``urllib.error``, ``http.client``, ``ConnectionError``, ``TimeoutError``), then
@@ -90,7 +90,18 @@ _CLASS_NAMES = {
 
 
 def describe(code: int) -> str:
-    """Return the registry class name of an exit code."""
+    """Return the registry class name of an exit code.
+
+    Parameters
+    ----------
+    code : int
+        An exit code of the registry (0 to 7).
+
+    Returns
+    -------
+    str
+        The class name, for example ``"input error"``.
+    """
     return _CLASS_NAMES[ExitCode(code)]
 
 

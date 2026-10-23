@@ -2,7 +2,7 @@
 
 Run once from the repository root with the plugin's virtual environment and a Stochastics checkout:
 
-    .venv/Scripts/python tests/fixtures/slam/make_fixture.py --stochastics C:/GIT/HydroForcing --commit 5d07dc2
+    .venv/Scripts/python tests/fixtures/slam/make_fixture.py --stochastics <Stochastics checkout> --commit 5d07dc2
 
 Eight synthetic yearly stores (1980 to 1987) of the AORC v1.1 layout, each holding the 72 hourly stamps from
 ``<year>-05-01T00`` over 16 latitudes from 37.004166666666666 and 20 longitudes from -105.99583333333334, one 120th

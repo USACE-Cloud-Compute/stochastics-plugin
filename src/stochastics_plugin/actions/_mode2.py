@@ -1,6 +1,6 @@
-"""The rainfall-frequency (Mode 2) family of ``sample-events``, as the owner-accepted input contract specifies it.
+"""The rainfall-frequency (Mode 2) family of ``sample-events``, as its input contract specifies it.
 
-``docs/design/mode2-input-contract.md`` (owner, 2026-10-22, all fourteen recommended answers) is the specification:
+``docs/design/mode2-input-contract.md`` is the specification:
 
 - the frequency curve is the ``frequency_curve`` record, dispatched on its ``contract`` field
   (``hydroforcing.frequency.curve`` 1.0 ``FrequencyCurve.from_json``, ``hydroforcing.frequency.tabular`` 1.0
@@ -16,7 +16,7 @@
 - ``Predictive`` runs in the whole-run mode only; the per-event mode (``seeds-json``) decides one row with
   ``cc_seeds``/``cc_event``;
 - the exit codes of contract section 4: precheck and generation refusals 2, unreadable inputs 3, an unrepresentable
-  quantile or scale (the generator's bare ``RuntimeError``, gap G10) 6, a written recipe that does not bind to its
+  quantile or scale (the generator's bare ``RuntimeError``) 6, a written recipe that does not bind to its
   inputs 1.
 
 Every computation is a Stochastics call; this module reads the records and routes them.
@@ -33,7 +33,8 @@ from stochastics_plugin.cc_runs import cc_position, read_cc_seeds
 from stochastics_plugin.errors import ConfigurationError, NumericalError, PluginError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 
-__all__ = ["CURVE_CONTRACTS", "MODE2_ONLY", "SST_ONLY", "precheck", "run"]
+__all__ = ["CURVE_CONTRACTS", "MODE2_ONLY", "SST_ONLY", "magnitude_of", "precheck", "read_curve", "read_patterns",
+           "run", "set_attributes"]
 
 SST_ONLY = ("transposition_design", "events_per_stratum", "catalog_uncertainty", "knowledge_group_count",
             "minimum_basin_depth", "basin_hit_probability", "realizations_per_chunk",
@@ -61,7 +62,20 @@ CURVE_CONTRACTS = {
 
 
 def set_attributes(attributes: dict[str, Any], names: tuple[str, ...]) -> list[str]:
-    """The attributes among ``names`` that are given and differ from their schema default."""
+    """Return the attributes among ``names`` that are given and differ from their schema default.
+
+    Parameters
+    ----------
+    attributes : dict
+        The validated ``sample-events`` attributes, defaults included.
+    names : tuple of str
+        The attribute names to look for.
+
+    Returns
+    -------
+    list of str
+        The names, in the order given, of the attributes the payload set to a value other than the default.
+    """
     from stochastics_plugin.validation import load_schema
 
     declared = load_schema("sample-events")["properties"]["attributes"]["properties"]
@@ -73,7 +87,23 @@ def set_attributes(attributes: dict[str, Any], names: tuple[str, ...]) -> list[s
 
 
 def magnitude_of(attributes: dict[str, Any]) -> Any:
-    """The ``MagnitudeStratification`` of the attribute (``from_dict``; a refusal is a configuration error)."""
+    """Return the ``MagnitudeStratification`` the ``magnitude_stratification`` attribute describes.
+
+    Parameters
+    ----------
+    attributes : dict
+        The validated attributes.
+
+    Returns
+    -------
+    stochastics.sampling.stratify.MagnitudeStratification
+        The stratification, read with ``from_dict``.
+
+    Raises
+    ------
+    ConfigurationError
+        When ``from_dict`` refuses the object.
+    """
     from stochastics.sampling.stratify import MagnitudeStratification
 
     with refusals("magnitude_stratification"):
@@ -81,7 +111,19 @@ def magnitude_of(attributes: dict[str, Any]) -> Any:
 
 
 def precheck(attributes: dict[str, Any]) -> None:
-    """The precheck rows of contract §4 for the rainfall-frequency family (exit 2)."""
+    """Refuse a rainfall-frequency request the contract's precheck rows (§4) refuse.
+
+    Parameters
+    ----------
+    attributes : dict
+        The validated attributes.
+
+    Raises
+    ------
+    ConfigurationError
+        For a storm-transposition attribute, inconsistent areal-reduction attributes, a stratification
+        ``from_dict`` refuses, or a CC event outside the run (exit 2).
+    """
     given = set_attributes(attributes, SST_ONLY)
     if given:
         raise ConfigurationError(f"{', '.join(given)} belong to the storm-transposition family; a rainfall-frequency "
@@ -107,7 +149,24 @@ def precheck(attributes: dict[str, Any]) -> None:
 
 
 def read_curve(path: Path) -> tuple[Any, str]:
-    """Read the ``frequency_curve`` record by its ``contract`` field; return the curve and the contract."""
+    """Read the ``frequency_curve`` record by its ``contract`` field.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The local copy of the record.
+
+    Returns
+    -------
+    tuple
+        ``(curve, contract)``: the Stochastics curve object (``FrequencyCurve``, ``TabularFrequencyCurve``,
+        ``StoredPointMean`` or ``StoredPointMedian``) and the record's contract identifier.
+
+    Raises
+    ------
+    InputError
+        For a record that is not JSON, names another contract or version, or fails its reader (exit 3).
+    """
     from stochastics.frequency.curve import FrequencyCurve
     from stochastics.frequency.tabular import TabularFrequencyCurve
     from stochastics.recipe.point_table import StoredPointMedian
@@ -133,7 +192,13 @@ def read_curve(path: Path) -> tuple[Any, str]:
 
 
 def read_patterns(context: ActionContext) -> dict[str, Any]:
-    """The grid, units and pattern summary of the run, from the archive or from the two documents.
+    """Read the grid, units and pattern summary of the run, from the archive or from the two documents.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The action's context: the ``storm_patterns`` input, or the ``pattern_summary`` and ``forcing_units``
+        inputs.
 
     Returns
     -------
@@ -168,7 +233,7 @@ def read_patterns(context: ActionContext) -> dict[str, Any]:
 
 
 def _check_grid(attributes: dict[str, Any], grid: Any) -> None:
-    """Refuse payload grid attributes that differ from the pattern documents' grid (owner answer 6)."""
+    """Refuse payload grid attributes that differ from the pattern documents' grid (contract question 6)."""
     fields = {"time_step_hours": float, "window_steps": int, "critical_duration_hours": float, "anchor_year": int,
               "anchor_day_of_month": int}
     differ = [f"{name} {attributes[name]!r} (grid {getattr(grid, name)!r})" for name, kind in fields.items()
@@ -240,7 +305,7 @@ def _level_grids(context: ActionContext, per_event: bool) -> Any:
     if path is None:
         return None
     if per_event or context.attributes["uncertainty_mode"] != "FullUncertainty":
-        raise ConfigurationError("level_grids belongs to a whole-run FullUncertainty recipe (owner answer 14).",
+        raise ConfigurationError("level_grids belongs to a whole-run FullUncertainty recipe (contract question 14).",
                                  data_source="level_grids")
     with reading_input("level_grids"):
         grids = json.loads(path.read_bytes().decode("utf-8"))
@@ -250,7 +315,7 @@ def _level_grids(context: ActionContext, per_event: bool) -> Any:
 
 
 def _generate(**arguments: Any) -> Any:
-    """Call the generator: refusals exit 2, an unrepresentable value (bare RuntimeError, gap G10) exit 6."""
+    """Call the generator: refusals exit 2, an unrepresentable value (bare RuntimeError) exit 6."""
     from stochastics.recipe.rainfall import generate_rainfall_frequency
 
     with refusals("the rainfall-frequency recipe"):
@@ -278,7 +343,18 @@ def _post_conditions(recipe: Any, documents: tuple[Any, ...]) -> None:
 
 
 def run(context: ActionContext) -> Any:
-    """Generate the rainfall-frequency recipe of the run (whole run) or of one CC event; return the recipe."""
+    """Generate the rainfall-frequency recipe of the run (whole run) or of one CC event.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The ``sample-events`` context: the validated attributes, the inputs and the ``recipe`` output.
+
+    Returns
+    -------
+    stochastics.recipe.model.Recipe
+        The recipe written to the ``recipe`` output.
+    """
     a = context.attributes
     declared = [name for name in SST_INPUTS if name in context.inputs]
     if declared:
@@ -286,7 +362,7 @@ def run(context: ActionContext) -> Any:
                                  data_source=declared[0])
     if "event_manifest" in context.outputs:
         raise ConfigurationError("A rainfall-frequency recipe has no event-manifest view (a storm-transposition "
-                                 "view); the recipe is the event record (owner answer 13).",
+                                 "view); the recipe is the event record (contract question 13).",
                                  data_source="event_manifest")
     curve, contract = read_curve(context.input("frequency_curve"))
     inputs = read_patterns(context)

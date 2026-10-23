@@ -3,7 +3,7 @@
 Run once from the repository root with the plugin's virtual environment (hydrostochastics of the recorded commit
 installed) and a Stochastics checkout holding that commit:
 
-    .venv/Scripts/python tests/fixtures/shg-storms/make_fixture.py --stochastics C:/GIT/HydroForcing --commit 5d07dc2
+    .venv/Scripts/python tests/fixtures/shg-storms/make_fixture.py --stochastics <Stochastics checkout> --commit 5d07dc2
 
 The synthetic Zarr store (precipitation and 2-m temperature) is written with ``build_synthetic_store`` and
 ``put_synthetic_store`` of the Stochastics test suite (``tests/archive/conftest.py`` of that commit, read with

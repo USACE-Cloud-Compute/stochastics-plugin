@@ -131,6 +131,16 @@ _STORMS_TABLE = "storms.csv"
 def engine_module(export_format: str) -> ModuleType:
     """Return the Stochastics module that writes a format, or raise its stub.
 
+    Parameters
+    ----------
+    export_format : str
+        A key of ``ENGINE_EXPORTERS`` or ``NORMALIZATION_EXPORTERS``.
+
+    Returns
+    -------
+    types.ModuleType
+        The imported module, which provides every public name the plugin calls.
+
     Raises
     ------
     UnsupportedRequestError
@@ -165,7 +175,18 @@ def _event_scoped(attributes: dict[str, Any]) -> list[str]:
 
 
 def precheck(attributes: dict[str, Any]) -> None:
-    """Refuse a missing engine module, a stub request and a per-event format without ``event_index``."""
+    """Refuse a missing engine module, a stub request and a per-event format without ``event_index``.
+
+    Parameters
+    ----------
+    attributes : dict
+        The validated attributes, defaults included.
+
+    Raises
+    ------
+    ConfigurationError
+        For a request the action refuses (exit 2); a stub is an ``UnsupportedRequestError``.
+    """
     precheck_source(attributes)
     formats = list(attributes["export_formats"])
     for export_format in formats:
@@ -852,7 +873,14 @@ def _stac_item(study: _Study, directory: Path, event: _Event, written: list[str]
 
 
 def run(context: ActionContext) -> None:
-    """Write every requested format."""
+    """Write every requested format.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The ``export-event`` context: the ``recipe`` and ``catalog`` inputs, the inputs of each format, and the
+        ``event_products`` output.
+    """
     a = context.attributes
     precheck(a)
     formats = list(a["export_formats"])
@@ -904,4 +932,4 @@ def run(context: ActionContext) -> None:
 
 
 SPEC = ActionSpec("export-event", "Write the runner inputs of one event, one realization or the catalog of a recipe.",
-                  "HYDRO-4005", run, precheck)
+                  run, precheck)

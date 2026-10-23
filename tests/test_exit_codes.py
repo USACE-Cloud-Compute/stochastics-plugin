@@ -1,4 +1,4 @@
-"""The exit-code mapping, one deterministic regression per code (HYDRO-4007).
+"""The exit-code mapping, one deterministic regression per code.
 
 Each case names an exception the plugin can meet and the code it must end the process with; ``classify`` is
 pure, so every case is checked twice for determinism. The process-level cases run the command itself.

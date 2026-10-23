@@ -1,6 +1,6 @@
 """``build-domain`` with ``domain_method: slam``: SLAM transposition domains through ``stochastics.domain``.
 
-``stochastics.domain`` is the port of SLAM-SIGSIM and slam-plugin (both MIT licensed; their licence texts ship with
+``stochastics.domain`` is derived from SLAM-SIGSIM and slam-plugin (both MIT licensed; their licence texts ship with
 the package in ``stochastics/domain/LICENSES/``). This module routes the plugin's inputs into it; every computation
 is a Stochastics call:
 
@@ -58,7 +58,25 @@ def _mmdd(text: str, name: str) -> tuple[int, int]:
 
 
 def record_days(first_year: int, last_year: int, season_start: str, season_end: str) -> list[Any]:
-    """Every calendar day of the record: each year's season, ``season_start`` through ``season_end`` (MMDD)."""
+    """Return every calendar day of the record: each year's season, ``season_start`` through ``season_end``.
+
+    Parameters
+    ----------
+    first_year, last_year : int
+        The record's first and last years, inclusive.
+    season_start, season_end : str
+        The season's first and last days, ``MMDD``, within one calendar year.
+
+    Returns
+    -------
+    list of numpy.datetime64
+        The days in order, at day resolution.
+
+    Raises
+    ------
+    ConfigurationError
+        If the season ends before it starts or holds no day.
+    """
     import numpy as np
 
     start, end = _mmdd(season_start, "season_start"), _mmdd(season_end, "season_end")
@@ -78,7 +96,19 @@ def record_days(first_year: int, last_year: int, season_start: str, season_end: 
 
 
 def precheck(attributes: dict[str, Any]) -> None:
-    """The SLAM method's attribute rules (exit 2), before any input is fetched."""
+    """Refuse SLAM attributes that contradict each other (exit 2), before any input is fetched.
+
+    Parameters
+    ----------
+    attributes : dict
+        The validated attributes.
+
+    Raises
+    ------
+    ConfigurationError
+        For a seed missing or given against ``compatibility``, ``domain_values`` missing or given against
+        ``domain_mode``, a malformed season or record range, or attributes of the other ``domain_method``.
+    """
     from stochastics_plugin.actions._aorc_source import precheck_source
 
     precheck_source(attributes)
@@ -197,7 +227,14 @@ def _reader(directory: Path, factor: int, reducer: str) -> Any:
 
 
 def run(context: ActionContext) -> None:
-    """Draw the transposition domains of the watershed and write them with the run metadata."""
+    """Draw the transposition domains of the watershed and write them with the run metadata.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The ``build-domain`` context: the ``watershed`` input, the AORC route, and the
+        ``domain/transposition_domains`` and optional ``domain/run_metadata`` outputs.
+    """
     from stochastics.domain import (
         TRANSPOSITION_DOMAIN_FORMAT,
         TRANSPOSITION_DOMAIN_VERSION,

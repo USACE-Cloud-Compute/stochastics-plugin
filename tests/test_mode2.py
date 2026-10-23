@@ -1,4 +1,4 @@
-"""The rainfall-frequency (Mode 2) family of sample-events, per the owner-accepted input contract.
+"""The rainfall-frequency (Mode 2) family of sample-events, per its input contract.
 
 The fixture (``tests/fixtures/mode2``) holds the persisted inputs as their Stochastics writers write them. Every
 recipe the action writes is compared with ``generate_rainfall_frequency`` called directly on the records' readers;

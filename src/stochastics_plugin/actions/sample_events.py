@@ -7,7 +7,7 @@ Two families (``recipe_design_family``):
   ``StormCatalogSource`` for the year-block catalog bootstrap and ``stochastics.recipe.sst.generate_sst_fixed_quota``;
   for the optional event-manifest output ``stochastics.recipe.views.to_event_manifest`` with
   ``stochastics.archive.manifest.write_event_manifest``;
-- ``rainfall-frequency`` (Mode 2): ``stochastics_plugin.actions._mode2`` (the owner-accepted input contract,
+- ``rainfall-frequency`` (Mode 2): ``stochastics_plugin.actions._mode2`` (the Mode 2 input contract,
   ``docs/design/mode2-input-contract.md``) and ``stochastics.recipe.rainfall.generate_rainfall_frequency``.
 
 The recipe is written with ``stochastics.recipe.parquet.write_recipe``.
@@ -59,7 +59,18 @@ def _design(attributes: dict[str, Any]) -> Any:
 
 
 def precheck(attributes: dict[str, Any]) -> None:
-    """Refuse, before any input is fetched, what the families and seed sources cannot serve (exit 2)."""
+    """Refuse, before any input is fetched, what the families and seed sources cannot serve (exit 2).
+
+    Parameters
+    ----------
+    attributes : dict
+        The validated attributes, defaults included.
+
+    Raises
+    ------
+    ConfigurationError
+        For a request the action refuses (exit 2); a stub is an ``UnsupportedRequestError``.
+    """
     mode, per_event = attributes["uncertainty_mode"], attributes["seed_source"] == "seeds-json"
     if per_event and mode == "Predictive":
         raise ConfigurationError("uncertainty_mode 'Predictive' draws one knowledge value per event of one whole-run "
@@ -125,7 +136,13 @@ def _storm_transposition(context: ActionContext) -> tuple[Any, Any]:
 
 
 def run(context: ActionContext) -> None:
-    """Generate the recipe (and the event-manifest views) of the configured run or CC event."""
+    """Generate the recipe (and the event-manifest views) of the configured run or CC event.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The ``sample-events`` context: the family's inputs and the ``recipe`` output.
+    """
     from stochastics.recipe.parquet import write_recipe
 
     a = context.attributes
@@ -165,4 +182,4 @@ def run(context: ActionContext) -> None:
 
 
 SPEC = ActionSpec("sample-events", "Generate the event recipe of a storm-transposition or rainfall-frequency run.",
-                  "HYDRO-4004", run, precheck)
+                  run, precheck)

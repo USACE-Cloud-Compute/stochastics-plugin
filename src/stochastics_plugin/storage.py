@@ -30,11 +30,24 @@ __all__ = [
     "SdkObjectStore",
     "check_key",
     "join_key",
+    "local_store_factory",
+    "posix_relative",
+    "sdk_store_factory",
 ]
 
 
 def check_key(key: str) -> str:
     """Return a store key without its leading slash, refusing traversal, empty parts and control characters.
+
+    Parameters
+    ----------
+    key : str
+        A store key.
+
+    Returns
+    -------
+    str
+        The key without leading or trailing slashes.
 
     Raises
     ------
@@ -52,38 +65,136 @@ def check_key(key: str) -> str:
 
 
 def join_key(*parts: str) -> str:
-    """Join key components with ``/`` and check the result (``check_key``)."""
+    """Join key components with ``/`` and check the result (``check_key``).
+
+    Parameters
+    ----------
+    *parts : str
+        The key components; their leading and trailing slashes are dropped, and empty components are skipped.
+
+    Returns
+    -------
+    str
+        The joined key.
+
+    Raises
+    ------
+    ConfigurationError
+        If the joined key fails ``check_key``.
+    """
     return check_key("/".join(part.strip("/") for part in parts if part.strip("/")))
 
 
 class ObjectStore(Protocol):
-    """The object operations the plugin needs from a data store."""
+    """The object operations the plugin needs from a data store.
+
+    Attributes
+    ----------
+    name : str
+        The data store name, as the payload declares it.
+    """
 
     name: str
 
     def full_key(self, relative: str) -> str:
-        """Return the store key of a data-source path."""
+        """Return the store key of a data-source path.
+
+        Parameters
+        ----------
+        relative : str
+            A data-source path.
+
+        Returns
+        -------
+        str
+            The data-source path below the store's root, checked by ``check_key``.
+        """
 
     def exists(self, key: str) -> bool:
-        """Whether an object exists."""
+        """Return whether an object exists.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+
+        Returns
+        -------
+        bool
+            True when the object exists.
+        """
 
     def download(self, key: str, local: Path) -> None:
-        """Copy an object to a local file; raise ``InputError`` when it is absent."""
+        """Copy an object to a local file.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+        local : pathlib.Path
+            The local file to write; its parent directories are created.
+
+        Raises
+        ------
+        InputError
+            When the object is absent.
+        """
 
     def read_bytes(self, key: str) -> bytes | None:
-        """Return an object's bytes, or None when it is absent."""
+        """Return an object's bytes, or None when it is absent.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+
+        Returns
+        -------
+        bytes or None
+            The object's content, or None when it is absent.
+        """
 
     def upload(self, local: Path, key: str) -> None:
-        """Write a local file to an object."""
+        """Write a local file to an object.
+
+        Parameters
+        ----------
+        local : pathlib.Path
+            The local file to read.
+        key : str
+            The store key of the object.
+        """
 
     def write_bytes(self, key: str, data: bytes) -> None:
-        """Write bytes to an object."""
+        """Write bytes to an object.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+        data : bytes
+            The object's content.
+        """
 
     def promote(self, source: str, target: str) -> None:
-        """Move an object to its final key, replacing the target (atomic where the store allows)."""
+        """Move an object to its final key, replacing the target (atomic where the store allows).
+
+        Parameters
+        ----------
+        source : str
+            The store key of the object to move (a temporary key).
+        target : str
+            The final store key; an object already there is replaced.
+        """
 
     def delete(self, key: str) -> None:
-        """Remove an object if it exists."""
+        """Remove an object if it exists.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+        """
 
 
 class LocalDirectoryStore:
@@ -105,6 +216,18 @@ class LocalDirectoryStore:
         self.key_root = key_root
 
     def full_key(self, relative: str) -> str:
+        """Return the store key of a data-source path.
+
+        Parameters
+        ----------
+        relative : str
+            A data-source path.
+
+        Returns
+        -------
+        str
+            The data-source path below the store's root, checked by ``check_key``.
+        """
         return join_key(self.key_root, relative)
 
     def _path(self, key: str) -> Path:
@@ -115,9 +238,35 @@ class LocalDirectoryStore:
         return path
 
     def exists(self, key: str) -> bool:
+        """Return whether an object exists.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+
+        Returns
+        -------
+        bool
+            True when the object exists.
+        """
         return self._path(key).is_file()
 
     def download(self, key: str, local: Path) -> None:
+        """Copy an object to a local file.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+        local : pathlib.Path
+            The local file to write; its parent directories are created.
+
+        Raises
+        ------
+        InputError
+            When the object is absent.
+        """
         source = self._path(key)
         if not source.is_file():
             raise InputError(f"Object {key!r} is absent from store {self.name!r}.")
@@ -125,10 +274,31 @@ class LocalDirectoryStore:
         shutil.copyfile(source, local)
 
     def read_bytes(self, key: str) -> bytes | None:
+        """Return an object's bytes, or None when it is absent.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+
+        Returns
+        -------
+        bytes or None
+            The object's content, or None when it is absent.
+        """
         path = self._path(key)
         return path.read_bytes() if path.is_file() else None
 
     def upload(self, local: Path, key: str) -> None:
+        """Write a local file to an object.
+
+        Parameters
+        ----------
+        local : pathlib.Path
+            The local file to read.
+        key : str
+            The store key of the object.
+        """
         target = self._path(key)
         target.parent.mkdir(parents=True, exist_ok=True)
         partial = target.with_name(target.name + ".upload")
@@ -136,6 +306,15 @@ class LocalDirectoryStore:
         os.replace(partial, target)
 
     def write_bytes(self, key: str, data: bytes) -> None:
+        """Write bytes to an object.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+        data : bytes
+            The object's content.
+        """
         target = self._path(key)
         target.parent.mkdir(parents=True, exist_ok=True)
         partial = target.with_name(target.name + ".upload")
@@ -143,11 +322,27 @@ class LocalDirectoryStore:
         os.replace(partial, target)
 
     def promote(self, source: str, target: str) -> None:
+        """Move an object to its final key, replacing the target (atomic where the store allows).
+
+        Parameters
+        ----------
+        source : str
+            The store key of the object to move (a temporary key).
+        target : str
+            The final store key; an object already there is replaced.
+        """
         destination = self._path(target)
         destination.parent.mkdir(parents=True, exist_ok=True)
         os.replace(self._path(source), destination)
 
     def delete(self, key: str) -> None:
+        """Remove an object if it exists.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+        """
         path = self._path(key)
         if path.is_file():
             path.unlink()
@@ -181,9 +376,33 @@ class SdkObjectStore:
         self._session = session
 
     def full_key(self, relative: str) -> str:
+        """Return the store key of a data-source path.
+
+        Parameters
+        ----------
+        relative : str
+            A data-source path.
+
+        Returns
+        -------
+        str
+            The data-source path below the store's root, checked by ``check_key``.
+        """
         return check_key(self._data_store.full_path(check_key(relative)))
 
     def exists(self, key: str) -> bool:
+        """Return whether an object exists.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+
+        Returns
+        -------
+        bool
+            True when the object exists.
+        """
         try:
             self._session.filestore.get_object_info(check_key(key)).size()
         except Exception as error:  # botocore.exceptions.ClientError
@@ -193,6 +412,20 @@ class SdkObjectStore:
         return True
 
     def download(self, key: str, local: Path) -> None:
+        """Copy an object to a local file.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+        local : pathlib.Path
+            The local file to write; its parent directories are created.
+
+        Raises
+        ------
+        InputError
+            When the object is absent.
+        """
         local.parent.mkdir(parents=True, exist_ok=True)
         try:
             body = self._session.get(check_key(key), None)
@@ -204,6 +437,18 @@ class SdkObjectStore:
             shutil.copyfileobj(body, handle)
 
     def read_bytes(self, key: str) -> bytes | None:
+        """Return an object's bytes, or None when it is absent.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+
+        Returns
+        -------
+        bytes or None
+            The object's content, or None when it is absent.
+        """
         try:
             return self._session.get(check_key(key), None).read()
         except Exception as error:
@@ -212,15 +457,42 @@ class SdkObjectStore:
             raise
 
     def upload(self, local: Path, key: str) -> None:
+        """Write a local file to an object.
+
+        Parameters
+        ----------
+        local : pathlib.Path
+            The local file to read.
+        key : str
+            The store key of the object.
+        """
         with open(local, "rb") as handle:
             self._session.put(handle, check_key(key), None)
 
     def write_bytes(self, key: str, data: bytes) -> None:
+        """Write bytes to an object.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+        data : bytes
+            The object's content.
+        """
         import io
 
         self._session.put(io.BytesIO(data), check_key(key), None)
 
     def promote(self, source: str, target: str) -> None:
+        """Move an object to its final key, replacing the target (atomic where the store allows).
+
+        Parameters
+        ----------
+        source : str
+            The store key of the object to move (a temporary key).
+        target : str
+            The final store key; an object already there is replaced.
+        """
         filestore = self._session.filestore
         source_key, target_key = check_key(source), check_key(target)
         filestore.client.copy_object(Bucket=filestore.bucket, Key=target_key,
@@ -228,6 +500,13 @@ class SdkObjectStore:
         filestore.client.delete_object(Bucket=filestore.bucket, Key=source_key)
 
     def delete(self, key: str) -> None:
+        """Remove an object if it exists.
+
+        Parameters
+        ----------
+        key : str
+            The store key of the object.
+        """
         filestore = self._session.filestore
         filestore.client.delete_object(Bucket=filestore.bucket, Key=check_key(key))
 
@@ -256,7 +535,23 @@ class ResolvedSource:
     store: ObjectStore
 
     def key(self, path_key: str) -> str:
-        """Return the store key of one path of the data source."""
+        """Return the store key of one path of the data source.
+
+        Parameters
+        ----------
+        path_key : str
+            The path key (``default``, or a named path of the data source).
+
+        Returns
+        -------
+        str
+            The store key of that path.
+
+        Raises
+        ------
+        ConfigurationError
+            If the data source has no such path.
+        """
         try:
             relative = self.paths[path_key]
         except KeyError:
@@ -289,7 +584,23 @@ class DataSourceResolver:
         yield from _sources(getattr(self._payload, "stores", None))
 
     def store(self, name: str) -> ObjectStore:
-        """Return the object store of a data store name."""
+        """Return the object store of a data store name.
+
+        Parameters
+        ----------
+        name : str
+            The data store name; the action's stores are searched before the payload's.
+
+        Returns
+        -------
+        ObjectStore
+            The store, built once per name by the store factory.
+
+        Raises
+        ------
+        ConfigurationError
+            If no data store of that name is declared.
+        """
         if name not in self._stores:
             for data_store in self._data_stores():
                 if data_store.name == name:
@@ -300,9 +611,19 @@ class DataSourceResolver:
         return self._stores[name]
 
     def declared(self, kind: str) -> dict[str, dict[str, str]]:
-        """Return every declared data source of a kind (``"inputs"`` or ``"outputs"``): name to paths.
+        """Return every declared data source of a kind: name to paths.
 
         The action's own data sources shadow the payload's of the same name.
+
+        Parameters
+        ----------
+        kind : str
+            ``"inputs"`` or ``"outputs"``.
+
+        Returns
+        -------
+        dict
+            Data source name to its path key to data-source path mapping.
         """
         found: dict[str, dict[str, str]] = {}
         for owner in (self._payload, self._action):
@@ -311,7 +632,25 @@ class DataSourceResolver:
         return found
 
     def resolve(self, kind: str, name: str) -> ResolvedSource:
-        """Return one data source of a kind with its store."""
+        """Return one data source of a kind with its store.
+
+        Parameters
+        ----------
+        kind : str
+            ``"inputs"`` or ``"outputs"``.
+        name : str
+            The data source name; the action's data sources are searched before the payload's.
+
+        Returns
+        -------
+        ResolvedSource
+            The data source's paths and the store that holds them.
+
+        Raises
+        ------
+        ConfigurationError
+            If no data source of that kind and name is declared.
+        """
         candidates: Sequence[Any] = (_sources(getattr(self._action, kind, None))
                                      + _sources(getattr(self._payload, kind, None)))
         for source in candidates:
@@ -321,7 +660,23 @@ class DataSourceResolver:
 
 
 def sdk_store_factory(data_store: Any) -> ObjectStore:
-    """Build the object store of an SDK data store connected by ``PluginManager``."""
+    """Build the object store of an SDK data store connected by ``PluginManager``.
+
+    Parameters
+    ----------
+    data_store : cc.datastore.DataStore
+        The SDK data store.
+
+    Returns
+    -------
+    ObjectStore
+        A ``SdkObjectStore`` over it.
+
+    Raises
+    ------
+    ConfigurationError
+        If the store is not an ``S3`` store.
+    """
     if str(data_store.store_type).upper() != "S3":
         raise ConfigurationError(f"Data store {data_store.name!r} has type {data_store.store_type!r}; the plugin "
                                  "supports S3 stores.")
@@ -329,7 +684,19 @@ def sdk_store_factory(data_store: Any) -> ObjectStore:
 
 
 def local_store_factory(root: Path) -> Any:
-    """Return a factory that maps every SDK data store to ``<root>/<store name>``."""
+    """Return a factory that maps every SDK data store to ``<root>/<store name>``.
+
+    Parameters
+    ----------
+    root : pathlib.Path
+        The directory that holds one subdirectory per data store.
+
+    Returns
+    -------
+    callable
+        ``factory(data_store)``, returning a ``LocalDirectoryStore`` whose key root is the store's
+        ``params["root"]``.
+    """
 
     def factory(data_store: Any) -> ObjectStore:
         params = data_store.params or {}
@@ -340,5 +707,18 @@ def local_store_factory(root: Path) -> Any:
 
 
 def posix_relative(path: Path, root: Path) -> str:
-    """Return a file's path below ``root`` with forward slashes."""
+    """Return a file's path below ``root`` with forward slashes.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        A file below ``root``.
+    root : pathlib.Path
+        The directory the path is relative to.
+
+    Returns
+    -------
+    str
+        The relative path with ``/`` separators.
+    """
     return PurePosixPath(*path.relative_to(root).parts).as_posix()

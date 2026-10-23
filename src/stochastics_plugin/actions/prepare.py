@@ -30,7 +30,18 @@ __all__ = ["SPEC", "normalization_record_text", "run"]
 
 
 def normalization_record_text(record: Any) -> str:
-    """The record file's text: ``to_dict()`` in its field order, two-space indentation, a final line feed."""
+    """Return the normalization record file's text.
+
+    Parameters
+    ----------
+    record : stochastics.normalization.IsopercentileNormalization
+        The record of the normalized catalog (``NormalizedCatalog.record``).
+
+    Returns
+    -------
+    str
+        ``to_dict()`` as JSON in its field order, with two-space indentation and a final line feed.
+    """
     return json.dumps(record.to_dict(), indent=2) + "\n"
 
 
@@ -86,7 +97,14 @@ def _floats(values: Any) -> list[float]:
 
 
 def run(context: ActionContext) -> None:
-    """Compute the prepared-kernels cache and its summary."""
+    """Compute the prepared-kernels cache and its summary.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The ``prepare`` context: the ``catalog``, ``watershed`` and ``transposition_domain`` inputs (and
+        ``normal_grid``), and the ``prepared`` output.
+    """
     from stochastics.transposition.designs import EnumeratedDepthDesign, TranspositionSamplingDesign
     from stochastics.transposition.enumeration import TranspositionEnumeration
     from stochastics.transposition.kernels import ResponseKernels
@@ -125,4 +143,4 @@ def run(context: ActionContext) -> None:
 
 
 SPEC = ActionSpec("prepare", "Prepare placements, kernels and design weights for a catalog and watershed.",
-                  "HYDRO-4003", run)
+                  run)

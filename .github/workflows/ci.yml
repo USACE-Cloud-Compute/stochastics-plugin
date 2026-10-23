@@ -13,7 +13,7 @@ env:
   STOCHASTICS_COMMIT: dacd4ba4d50542aa683f635ff7fa4357e07f1c9c
   NUMERICS_REPOSITORY: USACE-RMC/Numerics
   # The interim Numerics.dll (rmc-numerics 2.3.0.dev1) is staged into python/rmc-numerics by its build script;
-  # this job cannot reproduce the local build until RMC.Numerics 2.3.0 is published (see the hand-over note).
+  # this job cannot reproduce the local build until RMC.Numerics 2.3.0 is published.
   NUMERICS_REF: main
   DOTNET_RUNTIME_VERSION: 10.0.11
   PY_COLORS: "0"

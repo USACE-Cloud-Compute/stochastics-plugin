@@ -25,6 +25,11 @@ log = logging.getLogger("stochastics_plugin.archive")
 def run_archive(arguments: Sequence[str]) -> None:
     """Run one ``stochastics archive`` command and log its output.
 
+    Parameters
+    ----------
+    arguments : sequence of str
+        The command's arguments after ``stochastics archive`` (the subcommand first).
+
     Raises
     ------
     ConfigurationError
@@ -53,16 +58,36 @@ def run_archive(arguments: Sequence[str]) -> None:
 
 
 def copy_tree(source: Path, target: Path) -> None:
-    """Copy a directory's contents into ``target`` (created)."""
+    """Copy a directory's contents into ``target`` (created).
+
+    Parameters
+    ----------
+    source : pathlib.Path
+        The directory to copy.
+    target : pathlib.Path
+        The directory to copy into; existing files of the same name are replaced.
+    """
     target.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, target, dirs_exist_ok=True)
 
 
 def publish_chunk_cache(cache_root: Path, target: Path) -> int:
-    """Copy a chunk cache to an output directory without its lock files; return the number of files copied.
+    """Copy a chunk cache to an output directory without its lock files.
 
     ``ChunkCache`` recreates its ``*.lock`` files on use, so a published cache carries only the stores' objects,
     manifests and the availability snapshot.
+
+    Parameters
+    ----------
+    cache_root : pathlib.Path
+        The chunk cache.
+    target : pathlib.Path
+        The output directory (created).
+
+    Returns
+    -------
+    int
+        The number of files in the published cache.
     """
     target.mkdir(parents=True, exist_ok=True)
     shutil.copytree(cache_root, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.lock"))
@@ -90,6 +115,24 @@ def fetch_scan_chunks(cache_root: Path, geometry: Path, first_start: str, last_s
     (``ensure_metadata``), the chunk keys (``scan_chunk_keys``), the budget, then the fetch. The command itself
     builds its credentialed source from the process environment only, so it cannot take the job-role credential
     function; the anonymous route keeps running the command.
+
+    Parameters
+    ----------
+    cache_root : pathlib.Path
+        The chunk cache to fill.
+    geometry : pathlib.Path
+        The scan geometry directory (``<name>.geometry``).
+    first_start, last_start : str
+        The first and last window starts, in the hour form ``stochastics archive fetch`` takes.
+    duration_hours : int
+        The window length in hours.
+    source : stochastics.archive.s3.S3ObjectSource
+        The object source to read (the signed mirror).
+    workers : int
+        The fetch worker count.
+    confirm : bool
+        Whether the download is confirmed (``confirm_archive_download``); without it the budget is logged and the
+        request is refused.
 
     Returns
     -------
@@ -132,6 +175,26 @@ def fetch_temperature_chunks(cache_root: Path, sampling_map: Any, starts: Sequen
     ``StoreFetcher`` into the same cache, whose stores' metadata the precipitation fetch already holds. The budget
     is logged first; without ``confirm`` nothing is downloaded and the request is refused as a configuration error.
     ``source`` (the signed mirror) replaces the anonymous ``HttpObjectSource(base_url)``.
+
+    Parameters
+    ----------
+    cache_root : pathlib.Path
+        The chunk cache that holds the windows' precipitation stores.
+    sampling_map : stochastics.archive.mirror.extract.SamplingMap
+        The sampling map (``read_sampling_map``) the temperature extractor reads.
+    starts : sequence of datetime.datetime
+        The window starts.
+    duration_hours : int
+        The window length in hours.
+    workers : int
+        The fetch worker count.
+    confirm : bool
+        Whether the download is confirmed (``confirm_archive_download``); without it the budget is logged and the
+        request is refused.
+    base_url : str, optional
+        The anonymous archive root; the public NOAA bucket when omitted.
+    source : object, optional
+        An object source that replaces the anonymous one (the signed mirror).
 
     Returns
     -------
