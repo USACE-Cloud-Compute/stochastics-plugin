@@ -1,0 +1,78 @@
+{
+  "attributes": {
+    "study": "mode2-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [],
+  "outputs": [],
+  "actions": [
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Decide one CC event's row of a three-realization FullUncertainty Mode 2 run (cc-per-event): the event's seeds from seeds.json, its position from the event number (numbered from 0, four events per realization), the run's Latin hypercube from run_seed (the areal-reduction consumer), the patterns archive.",
+      "attributes": {
+        "recipe_design_family": "rainfall-frequency",
+        "uncertainty_mode": "FullUncertainty",
+        "realization_count": "3",
+        "seed_source": "seeds-json",
+        "event_number": "5",
+        "first_event_number": "0",
+        "run_seed": "7346509873450981237",
+        "magnitude_stratification": "{\"type\": \"MagnitudeStratification\", \"min_aep\": 0.002, \"max_aep\": 0.5, \"number_of_bins\": 2, \"scale\": \"normal\", \"rule\": \"midpoint\", \"skip_event_aep\": null}",
+        "events_per_magnitude_bin": "2",
+        "seasonality_month_weights": "[1, 1, 1, 2, 3, 4, 5, 5, 4, 3, 2, 1]",
+        "areal_reduction_source": "supplied",
+        "areal_reduction_factor": "{\"fixed_factor\": 0.9}",
+        "areal_reduction_uncertainty": "{\"curve\": {\"distributions\": [{\"family\": \"Normal\", \"parameters\": [0.8, 0.04000000000000001]}, {\"family\": \"Normal\", \"parameters\": [0.88, 0.044000000000000004]}, {\"family\": \"Normal\", \"parameters\": [0.95, 0.0475]}], \"x_values\": [6.0, 24.0, 72.0]}, \"extrapolation\": \"NONE\", \"type\": \"UncertainCurve\"}"
+      },
+      "stores": [],
+      "inputs": [
+        {
+          "name": "frequency_curve",
+          "paths": {
+            "default": "{ATTR::scenario}/data/mode2/frequency-curve.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "storm_patterns",
+          "paths": {
+            "default": "{ATTR::scenario}/data/mode2/patterns.stochastics-patterns"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "seeds",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/seeds.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "recipe",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/mode2-run/events/5"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    }
+  ]
+}

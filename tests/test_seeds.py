@@ -1,4 +1,4 @@
-"""Reading seeds.json as seed-generator-plugin writes it, and the cc-per-event stub."""
+"""Reading seeds.json as seed-generator-plugin writes it, and handing an entry to the engine."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from stochastics_plugin.errors import InputError, UnsupportedRequestError
-from stochastics_plugin.seeds import read_seed_set, require_cc_per_event_generator
+from stochastics_plugin.errors import InputError
+from stochastics_plugin.seeds import read_seed_set
 from tests.conftest import FIXTURE
 
 
@@ -45,7 +45,11 @@ def test_malformed_seeds_are_input_errors(tmp_path: Path, content: str, message:
     assert caught.value.exit_code == 3
 
 
-def test_cc_per_event_is_a_documented_stub() -> None:
-    with pytest.raises(UnsupportedRequestError, match="HYDRO-1334") as caught:
-        require_cc_per_event_generator("sample-events")
-    assert caught.value.exit_code == 2 and caught.value.issue == "HYDRO-1334"
+def test_an_entry_becomes_the_engines_cloud_compute_seeds() -> None:
+    """The HYDRO-1334 stub is gone: the engine takes this module's entry as it is (from_seed_set)."""
+    from stochastics.random import CloudComputeSeeds
+
+    entry = read_seed_set(FIXTURE / "seeds.json", "stochastics-plugin", 2)
+    seeds = CloudComputeSeeds.from_seed_set(entry.as_dict())
+    assert (seeds.event_seed, seeds.realization_seed, seeds.block) == (6050128673802997517, 7896273520871236257,
+                                                                      4037200794235010051)

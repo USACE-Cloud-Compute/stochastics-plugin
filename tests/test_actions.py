@@ -168,7 +168,6 @@ def test_engine_refusal_is_a_configuration_error(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("name", "attributes", "issue"), [
     ("build-domain", {"domain_method": "slam"}, "HYDRO-2368"),
-    ("sample-events", {"recipe_design_family": "rainfall-frequency"}, "HYDRO-4004"),
 ])
 def test_engine_gaps_are_stubs(tmp_path: Path, name: str, attributes: dict, issue: str) -> None:
     store_root = tmp_path / "stores"

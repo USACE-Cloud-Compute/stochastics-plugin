@@ -12,3 +12,4 @@
 # The AORC chunk cache fixture is hashed object by object; the HEC-HMS fixtures keep their CRLF.
 tests/fixtures/shg-storms/aorc-cache/** binary
 tests/fixtures/shg-storms/hms/** -text
+*.stochastics-patterns binary

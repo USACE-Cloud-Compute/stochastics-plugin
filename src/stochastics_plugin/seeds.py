@@ -6,12 +6,10 @@ over the events in order (its ``file`` output, the first element being event ``f
 default). ``read_seed_set`` returns this plugin's entry for one event, the 64-bit seeds unchanged.
 
 Under the split design's ``cc-per-event`` stream layout (Hydrologics split design §9.3) the knowledge-uncertainty
-draws of a realization come from ``realization_seed`` and the aleatory draws of the event from ``event_seed``, each
-split by ``stochastics.random.split_cc_seed`` into a 31-bit master and its high bits, the high bits folded into the
-stream name (``f"{name}#{high}"``). Stochastics is the seed authority: the plugin never composes a stream itself,
-and no Stochastics function composes the folded streams or generates a ``cc-per-event`` recipe yet (the stream
-registry lists ``{name}#{high}`` as reserved, "nothing composes the name yet"). ``require_cc_per_event_generator``
-therefore raises the documented stub (HYDRO-1334) until the engine provides it.
+draws of a realization come from ``realization_seed`` and the aleatory draws of the event from ``event_seed``.
+Stochastics is the seed authority: ``stochastics.random.CloudComputeSeeds.from_seed_set`` takes the entry this
+module returns and composes every stream (``cc_stream_seed``); the plugin never composes a stream itself
+(``stochastics_plugin.cc_runs.read_cc_seeds``).
 """
 
 from __future__ import annotations
@@ -22,9 +20,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from stochastics_plugin.errors import InputError, UnsupportedRequestError
+from stochastics_plugin.errors import InputError
 
-__all__ = ["SeedSet", "read_seed_set", "require_cc_per_event_generator"]
+__all__ = ["SeedSet", "read_seed_set"]
 
 _INT64_MIN, _INT64_MAX = -(2**63), 2**63 - 1
 
@@ -110,24 +108,3 @@ def read_seed_set(path: Path, plugin_name: str, event_number: int, first_event_n
     return SeedSet(_seed(entry, "event_seed", where), _seed(entry, "realization_seed", where),
                    _seed(entry, "block_seed", where, required=False))
 
-
-def require_cc_per_event_generator(what: str) -> None:
-    """Raise the ``cc-per-event`` stub: Stochastics composes no folded stream and no ``cc-per-event`` recipe yet.
-
-    Parameters
-    ----------
-    what : str
-        The request, for example ``"sample-events with seed_source 'seeds-json'"``.
-
-    Raises
-    ------
-    UnsupportedRequestError
-        Always, naming HYDRO-1334 (the cross-repository seed registry and random-slot authority).
-    """
-    raise UnsupportedRequestError(
-        f"{what} needs the cc-per-event stream layout (split design §9.3): seeds.json was read, but Stochastics "
-        "has no function that derives the folded '{name}#{high}' streams from a CC seed or generates a "
-        "cc-per-event recipe, and the plugin does not compose seeds itself. Use seed_source 'master-seed' for now.",
-        issue="HYDRO-1334",
-        missing="a Stochastics cc-per-event recipe generator (split_cc_seed fold composer, stochastics.random)",
-    )

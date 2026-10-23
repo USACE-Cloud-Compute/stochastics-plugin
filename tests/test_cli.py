@@ -57,11 +57,17 @@ def test_missing_input_exits_3(tmp_path: Path) -> None:
     assert _run_local(payload, tmp_path / "empty-store", tmp_path / "work") == 3
 
 
-def test_seeds_json_reads_the_seeds_then_stops_at_the_stub(tmp_path: Path, store_root: Path, caplog) -> None:
+def test_a_stub_ends_with_one_terminal_record(tmp_path: Path, store_root: Path, caplog) -> None:
+    document = payload_document("build-domain")
+    document["actions"][0]["attributes"]["domain_method"] = "slam"
     with caplog.at_level(logging.INFO):
-        assert _run_local(PAYLOADS / "sample-events-seeds.payload.json", store_root, tmp_path / "work") == 2
+        assert _run_local(write_payload(document, tmp_path), store_root, tmp_path / "work") == 2
     terminal = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
-    assert len(terminal) == 1 and "HYDRO-1334" in terminal[0] and "exit_code=2" in terminal[0]
+    assert len(terminal) == 1 and "HYDRO-2368" in terminal[0] and "exit_code=2" in terminal[0]
+
+
+def test_seeds_json_decides_the_events_row(tmp_path: Path, store_root: Path) -> None:
+    assert _run_local(PAYLOADS / "sample-events-seeds.payload.json", store_root, tmp_path / "work") == 0
 
 
 def test_unset_environment_template_is_a_configuration_error(tmp_path: Path, monkeypatch) -> None:
@@ -113,10 +119,12 @@ def test_process_exit_code_and_terminal_record_on_stderr(tmp_path: Path) -> None
 def test_process_runs_a_payload_with_a_stub_and_exits_2(tmp_path: Path) -> None:
     store_root = tmp_path / "stores"
     seed_store(store_root)
-    completed = _process(["run-local", "--payload", str(PAYLOADS / "sample-events-seeds.payload.json"),
+    document = payload_document("build-domain")
+    document["actions"][0]["attributes"]["domain_method"] = "slam"
+    completed = _process(["run-local", "--payload", str(write_payload(document, tmp_path)),
                           "--store-root", str(store_root), "--work-directory", str(tmp_path / "w")], tmp_path)
     assert completed.returncode == 2, completed.stderr
-    assert "HYDRO-1334" in completed.stderr
+    assert "HYDRO-2368" in completed.stderr
 
 
 def test_load_payload_file_uses_the_sdk_substitution() -> None:

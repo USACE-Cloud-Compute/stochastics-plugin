@@ -2,55 +2,32 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/sample-events.schema.json",
   "title": "sample-events",
-  "description": "Make every sampling decision of a storm-transposition run and write it as an event recipe (contract stochastics.recipe 1.0) through stochastics.recipe.sst.generate_sst_fixed_quota, optionally with the event-manifest view (contract pyhydrologics.forcing.event-manifest 1.0) of every realization. The cc-per-event layout from seeds.json (HYDRO-1334) and the rainfall-frequency (Mode 2) generator's plugin inputs (HYDRO-4004) are stubs.",
+  "description": "Make every sampling decision of a run and write it as an event recipe (contract stochastics.recipe 1.0): a storm-transposition run through stochastics.recipe.sst.generate_sst_fixed_quota (optionally with the event-manifest view, contract pyhydrologics.forcing.event-manifest 1.0), or a rainfall-frequency (Mode 2) run through stochastics.recipe.rainfall.generate_rainfall_frequency (docs/design/mode2-input-contract.md). With seed_source master-seed one job decides the whole run (the engine layouts); with seeds-json one job decides one CC event, one recipe row (the cc-per-event layout).",
   "type": "object",
   "required": ["attributes", "inputs", "outputs"],
   "properties": {
     "attributes": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["transposition_design", "events_per_stratum", "time_step_hours", "window_steps", "critical_duration_hours"],
+      "required": [],
       "properties": {
-        "recipe_design_family": {
-          "type": "string",
-          "enum": ["storm-transposition", "rainfall-frequency"],
-          "default": "storm-transposition",
-          "description": "storm-transposition: a fixed-quota transposition design; rainfall-frequency: Mode 2 (stub, HYDRO-4004)."
-        },
-        "transposition_design": {
-          "type": "object",
-          "required": ["type"],
-          "properties": {"type": {"type": "string", "enum": ["UniformTranspositionDesign", "EnumeratedDepthDesign", "ParametricTranspositionDesign"]}},
-          "description": "The design dictionary (TranspositionSamplingDesign.from_dict)."
-        },
-        "events_per_stratum": {"type": "integer", "minimum": 1, "description": "Events drawn in each stratum of each realization."},
-        "uncertainty_mode": {
-          "type": "string",
-          "enum": ["PointEstimate", "FullUncertainty", "Predictive"],
-          "default": "PointEstimate",
-          "description": "PointEstimate (layout engine-single-pass), FullUncertainty (engine-full-uncertainty) or Predictive with a knowledge source and knowledge_group_count."
-        },
-        "realization_count": {"type": "integer", "minimum": 1, "default": 1, "description": "Realizations R (1 in PointEstimate)."},
-        "catalog_uncertainty": {
-          "type": "string",
-          "enum": ["none", "year-block-bootstrap"],
-          "default": "none",
-          "description": "year-block-bootstrap: each realization draws a catalog variant (StormCatalogSource, stream Catalog.Uncertainty)."
-        },
+        "recipe_design_family": {"type": "string", "enum": ["storm-transposition", "rainfall-frequency"], "default": "storm-transposition", "description": "storm-transposition: a fixed-quota transposition design over a storm catalog; rainfall-frequency: Mode 2, a frequency curve with a magnitude stratification and storm patterns."},
+        "transposition_design": {"type": "object", "required": ["type"], "properties": {"type": {"type": "string", "enum": ["UniformTranspositionDesign", "EnumeratedDepthDesign", "ParametricTranspositionDesign"]}}, "description": "The design dictionary (TranspositionSamplingDesign.from_dict). Storm-transposition only."},
+        "events_per_stratum": {"type": "integer", "minimum": 1, "description": "Events drawn in each stratum of each realization (storm-transposition)."},
+        "uncertainty_mode": {"type": "string", "enum": ["PointEstimate", "FullUncertainty", "Predictive"], "default": "PointEstimate", "description": "PointEstimate (layout engine-single-pass), FullUncertainty (engine-full-uncertainty) or Predictive (one knowledge draw per event; whole-run master-seed only). Under seeds-json: PointEstimate, or FullUncertainty with the event's realization of realization_count."},
+        "realization_count": {"type": "integer", "minimum": 1, "default": 1, "description": "Realizations R of the run (1 outside FullUncertainty). Under seeds-json each CC event decides one row of one of them."},
+        "catalog_uncertainty": {"type": "string", "enum": ["none", "year-block-bootstrap"], "default": "none", "description": "year-block-bootstrap: each realization draws a catalog variant (StormCatalogSource, stream Catalog.Uncertainty)."},
         "knowledge_group_count": {"type": "integer", "minimum": 1, "description": "Knowledge draws G of a Predictive recipe; events_per_stratum must be a multiple of it."},
-        "seed_source": {
-          "type": "string",
-          "enum": ["master-seed", "seeds-json"],
-          "default": "master-seed",
-          "description": "master-seed: the master_seed attribute under the engine layouts; seeds-json: this plugin's seeds from seeds.json under the cc-per-event layout (stub, HYDRO-1334)."
-        },
+        "seed_source": {"type": "string", "enum": ["master-seed", "seeds-json"], "default": "master-seed", "description": "master-seed: the master_seed attribute under the engine layouts (one job, the whole run); seeds-json: this plugin's seeds for the CC event from seeds.json under the cc-per-event layout (one job per CC event, one recipe row)."},
         "master_seed": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The run's master seed (seed_source master-seed)."},
         "seeds_plugin_name": {"type": "string", "minLength": 1, "default": "stochastics-plugin", "description": "The plugin name seed-generator-plugin wrote the seeds under."},
-        "event_number": {"type": "integer", "minimum": 0, "description": "The CC event number, usually {ENV::CC_EVENT_NUMBER} (seeds-json)."},
-        "first_event_number": {"type": "integer", "minimum": 0, "default": 1, "description": "The event number of the first element of a seeds.json array."},
-        "time_step_hours": {"type": "number", "exclusiveMinimum": 0, "description": "The model routing step, in hours; every storm's step must equal it."},
-        "window_steps": {"type": "integer", "minimum": 1, "description": "The event window length, in steps."},
-        "critical_duration_hours": {"type": "number", "exclusiveMinimum": 0, "description": "The critical duration, an integral multiple of the step."},
+        "event_number": {"type": "integer", "minimum": 0, "description": "The CC event number, usually {ENV::CC_EVENT_NUMBER} (seeds-json): offset = event_number - first_event_number, realization_index = offset // E, event_index = offset mod E."},
+        "first_event_number": {"type": "integer", "minimum": 0, "default": 1, "description": "The run's first CC event number and the event number of the first element of a seeds.json array."},
+        "run_seed": {"type": "integer", "minimum": -9223372036854775808, "maximum": 9223372036854775807, "description": "One signed 64-bit seed shared by every CC event of the run (seeds-json): the Latin-hypercube epistemic design is drawn once from it over the run's realizations. Required when that design has consumers."},
+        "seed_generator_events_per_realization": {"type": "integer", "minimum": 1, "description": "seed-generator-plugin's events_per_realization (seeds-json; default the run's E). Its RealizationModel gives event n the realization seed of floor(n / this); a recipe that reads the realization seed is refused when that realization is not the event's."},
+        "time_step_hours": {"type": "number", "exclusiveMinimum": 0, "description": "The model routing step, in hours; every storm's step must equal it. Required for storm-transposition; optional for rainfall-frequency, where it must equal the pattern documents' grid."},
+        "window_steps": {"type": "integer", "minimum": 1, "description": "The event window length, in steps. Required for storm-transposition; optional for rainfall-frequency, where it must equal the pattern documents' grid."},
+        "critical_duration_hours": {"type": "number", "exclusiveMinimum": 0, "description": "The critical duration, an integral multiple of the step. Required for storm-transposition; optional for rainfall-frequency, where it must equal the pattern documents' grid."},
         "antecedent_offset_steps": {"type": "integer", "minimum": 0, "default": 0, "description": "The storm offset within the window, in steps."},
         "unit_system": {"type": "string", "enum": ["USCustomary", "Metric"], "default": "USCustomary", "description": "The model unit system (the depth unit of the recipe)."},
         "minimum_basin_depth": {"type": "number", "minimum": 0, "default": 0, "description": "Events below this basin-average depth are sampled non-exceeding draws (status 2), in the catalog's depth unit."},
@@ -60,22 +37,82 @@
         "coverage_tolerance": {"type": "number", "minimum": 0, "default": 1e-12, "description": "Cover-rule tolerance of the valid placements."},
         "restrict_domain_to_observed_cells": {"type": "boolean", "default": true, "description": "Remove the catalog's cells without observations from the domain."},
         "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (reported only)."},
-        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."},
+        "magnitude_stratification": {"type": "object", "required": ["type"], "description": "rainfall-frequency: MagnitudeStratification.to_dict (type, min_aep, max_aep, number_of_bins, scale, rule, skip_event_aep)."},
+        "events_per_magnitude_bin": {"type": "integer", "minimum": 1, "description": "rainfall-frequency: events per magnitude bin M."},
+        "seasonality_month_weights": {"type": "array", "minItems": 12, "maxItems": 12, "items": {"type": "number", "minimum": 0}, "description": "rainfall-frequency: twelve month weights, January first (normalized by the generator)."},
+        "seasonality_uncertainty": {"type": "object", "required": ["type"], "properties": {"type": {"type": "string", "enum": ["WilsonScore", "Dirichlet"]}}, "description": "rainfall-frequency knowledge modes: {type: WilsonScore, month_counts: [12], confidence_level} or {type: Dirichlet, alpha: [12]} (SeasonalitySource)."},
+        "areal_reduction_source": {"type": "string", "enum": ["none", "nureg-cr7271-table", "supplied"], "description": "rainfall-frequency: none (basin-average curves), nureg-cr7271-table (estimate_areal_reduction from drainage_area and hydrologic_unit_region) or supplied (areal_reduction_factor)."},
+        "drainage_area": {"type": "number", "exclusiveMinimum": 0, "description": "Drainage area for nureg-cr7271-table, in square miles (USCustomary) or square kilometres (Metric)."},
+        "hydrologic_unit_region": {"type": "string", "minLength": 1, "description": "The two-digit hydrologic unit (HUC-2) region for nureg-cr7271-table: 01 to 18, a number, or the region name (the contract's huc2_region, spelled out)."},
+        "areal_reduction_factor": {"type": "object", "description": "ArealReductionFactor.to_dict (fixed_factor, durations_hours, factors, extrapolation), with areal_reduction_source supplied."},
+        "areal_reduction_uncertainty": {"type": "object", "required": ["type"], "description": "ArealReductionSource.to_dict (knowledge modes, point curves): the epistemic consumer ArealReduction."},
+        "pattern_scaling_mode": {"type": "string", "enum": ["entire_pattern", "peak_duration_window"], "default": "entire_pattern", "description": "rainfall-frequency: how a pattern is scaled to the target depth."},
+        "epistemic_scheme": {"type": "string", "enum": ["LatinHypercube", "MonteCarlo"], "default": "LatinHypercube", "description": "rainfall-frequency knowledge modes: the epistemic design."},
+        "model_configuration_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "rainfall-frequency: the data holder's configuration SHA-256, recorded in the recipe; must equal the random_slots document's."},
+        "anchor_year": {"type": "integer", "description": "rainfall-frequency: checked against the pattern documents' grid when given."},
+        "anchor_day_of_month": {"type": "integer", "minimum": 1, "maximum": 31, "description": "rainfall-frequency: checked against the pattern documents' grid when given."}
       },
       "allOf": [
         {"if": {"properties": {"seed_source": {"const": "master-seed"}}}, "then": {"required": ["master_seed"]}},
-        {"if": {"required": ["seed_source"], "properties": {"seed_source": {"const": "seeds-json"}}}, "then": {"required": ["event_number"]}}
+        {
+          "if": {"required": ["seed_source"], "properties": {"seed_source": {"const": "seeds-json"}}},
+          "then": {"required": ["event_number"]}
+        },
+        {
+          "if": {
+            "properties": {"recipe_design_family": {"const": "rainfall-frequency"}},
+            "required": ["recipe_design_family"]
+          },
+          "then": {
+            "required": [
+              "magnitude_stratification",
+              "events_per_magnitude_bin",
+              "seasonality_month_weights",
+              "areal_reduction_source"
+            ]
+          },
+          "else": {
+            "required": [
+              "transposition_design",
+              "events_per_stratum",
+              "time_step_hours",
+              "window_steps",
+              "critical_duration_hours"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {"areal_reduction_source": {"const": "nureg-cr7271-table"}},
+            "required": ["areal_reduction_source"]
+          },
+          "then": {"required": ["drainage_area", "hydrologic_unit_region"]}
+        },
+        {
+          "if": {
+            "properties": {"areal_reduction_source": {"const": "supplied"}},
+            "required": ["areal_reduction_source"]
+          },
+          "then": {"required": ["areal_reduction_factor"]}
+        }
       ]
     },
     "inputs": {
       "type": "object",
-      "required": ["catalog", "watershed", "transposition_domain"],
+      "required": [],
       "properties": {
-        "catalog": {"type": "object", "description": "The catalog blob.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
-        "watershed": {"type": "object", "description": "GeoJSON polygon of the watershed.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
-        "transposition_domain": {"type": "object", "description": "GeoJSON polygon of the transposition domain.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "catalog": {"type": "object", "description": "The catalog blob (storm-transposition).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "watershed": {"type": "object", "description": "GeoJSON polygon of the watershed (storm-transposition).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "transposition_domain": {"type": "object", "description": "GeoJSON polygon of the transposition domain (storm-transposition).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "prepared": {"type": "object", "description": "The prepare action's cache of the same binding (optional; restored instead of re-preparing).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
-        "seeds": {"type": "object", "description": "seeds.json from seed-generator-plugin (seed_source seeds-json).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
+        "seeds": {"type": "object", "description": "seeds.json from seed-generator-plugin (seed_source seeds-json).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "frequency_curve": {"type": "object", "description": "rainfall-frequency: one JSON record, dispatched on its contract field: hydroforcing.frequency.curve 1.0, hydroforcing.frequency.tabular 1.0, stochastics.recipe.stored-point-mean 1.0 or stochastics.recipe.stored-point-table 1.0.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "storm_patterns": {"type": "object", "description": "rainfall-frequency: the patterns archive (stochastics.patterns 1.0); or give pattern_summary and forcing_units.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "pattern_summary": {"type": "object", "description": "rainfall-frequency: the pattern-summary document (stochastics.pattern-summary 1.0), with forcing_units.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "forcing_units": {"type": "object", "description": "rainfall-frequency: the forcing-units document (stochastics.forcing-units 1.0), with pattern_summary.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "random_slots": {"type": "object", "description": "rainfall-frequency, optional: the model's random slots (stochastics.random-slots 1.0).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "level_grids": {"type": "object", "description": "rainfall-frequency, optional: a JSON list of {target, levels} (whole-run FullUncertainty only).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
       }
     },
     "outputs": {
@@ -86,5 +123,19 @@
         "event_manifest": {"type": "object", "description": "The event-manifest view of every realization: realization-<r>.events.parquet and .csv.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}}
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "attributes": {
+            "properties": {"recipe_design_family": {"const": "rainfall-frequency"}},
+            "required": ["recipe_design_family"]
+          }
+        }
+      },
+      "then": {"properties": {"inputs": {"required": ["frequency_curve"]}}},
+      "else": {"properties": {"inputs": {"required": ["catalog", "watershed", "transposition_domain"]}}}
+    }
+  ]
 }

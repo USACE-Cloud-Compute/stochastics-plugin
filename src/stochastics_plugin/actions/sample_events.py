@@ -1,28 +1,38 @@
-"""``sample-events``: make every sampling decision of a storm-transposition run and write the event recipe.
+"""``sample-events``: make every sampling decision of a run and write the event recipe.
 
-Engine calls: the binding of ``stochastics_plugin.actions._engine`` (or ``load_prepared`` of the prepare action's
-cache over the same binding), ``TranspositionSamplingDesign.from_dict``, ``GridDeclaration``,
-``StormCatalogSource`` for the year-block catalog bootstrap, ``stochastics.recipe.sst.generate_sst_fixed_quota``,
-``stochastics.recipe.parquet.write_recipe``, and, for the optional event-manifest output,
-``stochastics.recipe.views.to_event_manifest`` with ``stochastics.archive.manifest.write_event_manifest``.
+Two families (``recipe_design_family``):
 
-Seeds: ``seed_source`` ``master-seed`` runs the engine layouts (``engine-single-pass`` for ``PointEstimate`` and
-``Predictive``, ``engine-full-uncertainty`` for ``FullUncertainty``) from the ``master_seed`` attribute.
-``seeds-json`` reads this plugin's seeds for the CC event and stops at the documented stub (HYDRO-1334): the
-``cc-per-event`` layout has no generator in Stochastics yet, and the plugin never composes streams itself.
-The rainfall-frequency (Mode 2) generator exists in the engine (``generate_rainfall_frequency``) but needs a
-frequency curve, a magnitude stratification and pattern summaries that the plugin has no input contract for yet
-(HYDRO-4004); it is a stub too.
+- ``storm-transposition``: the binding of ``stochastics_plugin.actions._engine`` (or ``load_prepared`` of the prepare
+  action's cache over the same binding), ``TranspositionSamplingDesign.from_dict``, ``GridDeclaration``,
+  ``StormCatalogSource`` for the year-block catalog bootstrap and ``stochastics.recipe.sst.generate_sst_fixed_quota``;
+  for the optional event-manifest output ``stochastics.recipe.views.to_event_manifest`` with
+  ``stochastics.archive.manifest.write_event_manifest``;
+- ``rainfall-frequency`` (Mode 2): ``stochastics_plugin.actions._mode2`` (the owner-accepted input contract,
+  ``docs/design/mode2-input-contract.md``) and ``stochastics.recipe.rainfall.generate_rainfall_frequency``.
+
+The recipe is written with ``stochastics.recipe.parquet.write_recipe``.
+
+Seeds (``seed_source``):
+
+- ``master-seed``: one job decides the whole run from ``master_seed`` (layouts ``engine-single-pass`` for
+  ``PointEstimate`` and ``Predictive``, ``engine-full-uncertainty`` for ``FullUncertainty``);
+- ``seeds-json``: one job per CC event decides that event's one recipe row (layout ``cc-per-event``, split design
+  §9.3): the event's seeds from ``seeds.json`` (``CloudComputeSeeds.from_seed_set``), its position from the offset
+  ``event_number - first_event_number`` (``stochastics_plugin.cc_runs``), the run's ``run_seed`` attribute, and
+  the generator's ``cc_seeds``/``cc_event``. ``PointEstimate``, or ``FullUncertainty`` with the event's realization
+  of ``realization_count``; ``Predictive`` is whole-run only. The recipe key carries the event number
+  (``recipes/<run>/events/{ENV::CC_EVENT_NUMBER}/``).
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from stochastics_plugin.actions import _mode2
 from stochastics_plugin.actions._engine import bind_geometry, storm_dates
-from stochastics_plugin.errors import ConfigurationError, UnsupportedRequestError
+from stochastics_plugin.cc_runs import cc_position, read_cc_seeds
+from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
-from stochastics_plugin.seeds import read_seed_set, require_cc_per_event_generator
 
 __all__ = ["SPEC", "precheck", "run"]
 
@@ -41,41 +51,66 @@ def _kernels(context: ActionContext, binding: Any) -> Any:
         return ResponseKernels(binding.catalog, binding.watershed, binding.region).prepare()
 
 
-def precheck(attributes: dict[str, Any]) -> None:
-    """Refuse the rainfall-frequency (Mode 2) family before any input is fetched."""
-    if attributes["recipe_design_family"] == "rainfall-frequency":
-        raise UnsupportedRequestError(
-            "sample-events with recipe_design_family 'rainfall-frequency' (Mode 2) needs a frequency curve, a "
-            "magnitude stratification and pattern summaries as plugin inputs.",
-            issue="HYDRO-4004",
-            missing="the plugin input contract for stochastics.recipe.rainfall.generate_rainfall_frequency")
-
-
-def run(context: ActionContext) -> None:
-    """Generate the recipe (and the event-manifest views) of the configured run."""
-    a = context.attributes
-    precheck(a)
-    if a["seed_source"] == "seeds-json":
-        seeds_path = context.optional_input("seeds")
-        if seeds_path is None:
-            raise ConfigurationError("seed_source 'seeds-json' needs the seeds input.", data_source="seeds")
-        seeds = read_seed_set(seeds_path, a["seeds_plugin_name"], a["event_number"], a["first_event_number"])
-        context.summary["seeds"] = seeds.as_dict()
-        require_cc_per_event_generator("sample-events with seed_source 'seeds-json'")
-
-    from stochastics.catalog.bootstrap import StormCatalogSource
-    from stochastics.recipe import GridDeclaration
-    from stochastics.recipe.parquet import write_recipe
-    from stochastics.recipe.sst import generate_sst_fixed_quota
+def _design(attributes: dict[str, Any]) -> Any:
     from stochastics.transposition.designs import TranspositionSamplingDesign
 
+    with refusals("the transposition design"):
+        return TranspositionSamplingDesign.from_dict(attributes["transposition_design"])
+
+
+def precheck(attributes: dict[str, Any]) -> None:
+    """Refuse, before any input is fetched, what the families and seed sources cannot serve (exit 2)."""
+    mode, per_event = attributes["uncertainty_mode"], attributes["seed_source"] == "seeds-json"
+    if per_event and mode == "Predictive":
+        raise ConfigurationError("uncertainty_mode 'Predictive' draws one knowledge value per event of one whole-run "
+                                 "recipe; it runs with seed_source 'master-seed' only.")
+    if mode != "FullUncertainty" and int(attributes["realization_count"]) != 1:
+        raise ConfigurationError(f"A {mode} run holds one realization; realization_count is "
+                                 f"{attributes['realization_count']}.")
+    if not per_event:
+        stray = [name for name in ("run_seed", "seed_generator_events_per_realization") if name in attributes]
+        if stray:
+            raise ConfigurationError(f"{', '.join(stray)} belong to seed_source 'seeds-json'.")
+    if attributes["recipe_design_family"] == "rainfall-frequency":
+        _mode2.precheck(attributes)
+        return
+    given = _mode2.set_attributes(attributes, _mode2.MODE2_ONLY)
+    if given:
+        raise ConfigurationError(f"{', '.join(given)} belong to the rainfall-frequency family.")
+    _design(attributes)
+
+
+def _storm_transposition(context: ActionContext) -> tuple[Any, Any]:
+    """Generate the storm-transposition recipe; return it with the binding."""
+    from stochastics.catalog.bootstrap import StormCatalogSource
+    from stochastics.recipe import GridDeclaration
+    from stochastics.recipe.sst import generate_sst_fixed_quota
+
+    a = context.attributes
+    declared = [name for name in _mode2.MODE2_INPUTS if name in context.inputs]
+    if declared:
+        raise ConfigurationError(f"Inputs {', '.join(declared)} belong to the rainfall-frequency family.",
+                                 data_source=declared[0])
+    design = _design(a)
     binding = bind_geometry(context)
     kernels = _kernels(context, binding)
+    options: dict[str, Any] = {}
+    if a["seed_source"] == "seeds-json":
+        # The stratum count is the prepared design's, as the generator prepares its own copy.
+        with refusals("the transposition design"):
+            work = design.clone()
+            work.prepare(binding.catalog, kernels)
+        events = int(work.stratum_count) * int(a["events_per_stratum"])
+        position = cc_position(int(a["event_number"]), int(a["first_event_number"]), events,
+                               int(a["realization_count"]))
+        knowledge = a["uncertainty_mode"] == "FullUncertainty"
+        seeds, event = read_cc_seeds(context, position, a.get("run_seed"), realization_seed_used=knowledge)
+        options.update({"cc_seeds": seeds, "cc_event": event, "realizations": 1})
+    else:
+        options.update({"master_seed": int(a["master_seed"]), "realizations": int(a["realization_count"])})
     with refusals("the transposition design, model grid or run configuration"):
-        design = TranspositionSamplingDesign.from_dict(a["transposition_design"])
         grid = GridDeclaration(float(a["time_step_hours"]), int(a["window_steps"]), float(a["critical_duration_hours"]),
                                antecedent_offset_steps=int(a["antecedent_offset_steps"]), unit_system=a["unit_system"])
-        options: dict[str, Any] = {}
         if a["catalog_uncertainty"] == "year-block-bootstrap":
             options["catalog_uncertainty"] = StormCatalogSource()
         if "knowledge_group_count" in a:
@@ -84,17 +119,37 @@ def run(context: ActionContext) -> None:
             options["realizations_per_chunk"] = int(a["realizations_per_chunk"])
         recipe = generate_sst_fixed_quota(
             design, binding.catalog, kernels, grid=grid, events_per_stratum=int(a["events_per_stratum"]),
-            master_seed=int(a["master_seed"]), mode=a["uncertainty_mode"], realizations=int(a["realization_count"]),
-            minimum_basin_depth=float(a["minimum_basin_depth"]),
+            mode=a["uncertainty_mode"], minimum_basin_depth=float(a["minimum_basin_depth"]),
             basin_hit_probability=float(a["basin_hit_probability"]), **options)
+    return recipe, binding
+
+
+def run(context: ActionContext) -> None:
+    """Generate the recipe (and the event-manifest views) of the configured run or CC event."""
+    from stochastics.recipe.parquet import write_recipe
+
+    a = context.attributes
+    precheck(a)
+    binding = None
+    if a["recipe_design_family"] == "rainfall-frequency":
+        recipe = _mode2.run(context)
+    else:
+        recipe, binding = _storm_transposition(context)
     with refusals("writing the recipe"):
         manifest = write_recipe(context.output("recipe"), recipe)
     counts = recipe.manifest.counts
-    context.summary.update(binding.summary())
+    if binding is not None:
+        context.summary.update(binding.summary())
     context.summary.update({"recipe_design": recipe.manifest.design, "uncertainty_mode": recipe.manifest.mode,
+                            "stream_layout": recipe.manifest.seeds.stream_layout,
                             "realizations": counts.realizations,
                             "events_per_realization": counts.events_per_realization,
                             "recipe_fingerprint": manifest.fingerprint})
+    cc = recipe.manifest.configuration.get("cc_event")
+    if cc is not None:
+        context.summary["cc_event"] = {key: cc.get(key) for key in (
+            "event_index", "event_count", "realization_index", "realization_count", "run_seed", "stratum",
+            "strata", "within_stratum_weights", "assembled_normalization")}
     if context.has_output("event_manifest"):
         from stochastics.archive.manifest import write_event_manifest
         from stochastics.recipe.views import to_event_manifest
@@ -109,5 +164,5 @@ def run(context: ActionContext) -> None:
                 write_event_manifest(directory / f"realization-{realization}", table, metadata)
 
 
-SPEC = ActionSpec("sample-events", "Generate the event recipe of a storm-transposition run.", "HYDRO-4004", run,
-                  precheck)
+SPEC = ActionSpec("sample-events", "Generate the event recipe of a storm-transposition or rainfall-frequency run.",
+                  "HYDRO-4004", run, precheck)

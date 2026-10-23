@@ -88,3 +88,26 @@ def store_root(tmp_path: Path) -> Path:
     root = tmp_path / "stores"
     seed_store(root)
     return root
+
+
+MODE2_FIXTURE = ROOT / "tests" / "fixtures" / "mode2"
+MODE2_STUDY_ROOT = "model-library/mode2-fixture"
+"""The store key root of the rainfall-frequency payloads (``payloads/rainfall-frequency*.payload.json``)."""
+
+MODE2_DATA = f"{MODE2_STUDY_ROOT}/baseline/data/mode2"
+MODE2_OUTPUT = f"{MODE2_STUDY_ROOT}/baseline/simulations"
+
+
+def seed_mode2_store(store_root: Path) -> Path:
+    """Copy the mode2 fixture into ``<store_root>/FFRD`` at the keys the rainfall-frequency payloads read."""
+    store = store_root / "FFRD"
+    data = store / MODE2_DATA
+    data.mkdir(parents=True, exist_ok=True)
+    for name in ("frequency-curve.json", "stored-point-mean.json", "patterns.stochastics-patterns",
+                 "areal-reduction-uncertainty.json"):
+        shutil.copyfile(MODE2_FIXTURE / name, data / name)
+    for name in ("pattern-summary", "forcing-units"):
+        _seed_directory(MODE2_FIXTURE / name, data / name)
+    (store / MODE2_OUTPUT).mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(MODE2_FIXTURE / "seeds.json", store / MODE2_OUTPUT / "seeds.json")
+    return store

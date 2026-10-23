@@ -62,7 +62,7 @@
     {
       "name": "sample-events",
       "type": "sample-events",
-      "description": "Generate the recipe of CC event 1 from seeds.json (cc-per-event layout; stub HYDRO-1334).",
+      "description": "Decide the recipe row of CC event 1 (the first event of the run) from seeds.json under the cc-per-event layout.",
       "attributes": {
         "transposition_design": "{\"type\": \"UniformTranspositionDesign\", \"strata_count\": 2}",
         "events_per_stratum": "5",

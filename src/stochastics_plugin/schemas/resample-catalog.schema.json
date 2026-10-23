@@ -12,13 +12,15 @@
       "required": ["realization_count"],
       "properties": {
         "resampling_method": {"type": "string", "enum": ["year-block-bootstrap"], "default": "year-block-bootstrap", "description": "The catalog resampling scheme."},
-        "realization_count": {"type": "integer", "minimum": 1, "description": "The number of catalog realizations to draw."},
+        "realization_count": {"type": "integer", "minimum": 1, "description": "The number of catalog realizations to draw (seeds-json: the run's R; the event draws one)."},
         "basin_hit_probability": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 1, "description": "p in lambda_basin = p * operative arrival rate * rate scale."},
-        "seed_source": {"type": "string", "enum": ["master-seed", "seeds-json"], "default": "master-seed", "description": "master-seed: the master_seed attribute; seeds-json: realization_seed from seeds.json (stub, HYDRO-1334)."},
+        "seed_source": {"type": "string", "enum": ["master-seed", "seeds-json"], "default": "master-seed", "description": "master-seed: the master_seed attribute (every realization); seeds-json: the CC event's realization drawn from its realization_seed (cc-per-event; stochastics.recipe.sst.cc_knowledge_draws)."},
         "master_seed": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The master seed (seed_source master-seed)."},
         "seeds_plugin_name": {"type": "string", "minLength": 1, "default": "stochastics-plugin", "description": "The plugin name seed-generator-plugin wrote the seeds under."},
         "event_number": {"type": "integer", "minimum": 0, "description": "The CC event number (seeds-json)."},
-        "first_event_number": {"type": "integer", "minimum": 0, "default": 1, "description": "The event number of the first element of a seeds.json array."},
+        "first_event_number": {"type": "integer", "minimum": 0, "default": 1, "description": "The run's first CC event number and the event number of the first element of a seeds.json array."},
+        "events_per_realization": {"type": "integer", "minimum": 1, "description": "The CC events of one realization E (seeds-json): realization_index = (event_number - first_event_number) // E."},
+        "seed_generator_events_per_realization": {"type": "integer", "minimum": 1, "description": "seed-generator-plugin's events_per_realization (seeds-json; default E): it gives event n the realization seed of floor(n / this), which must be the event's realization."},
         "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (reported only)."},
         "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
       },
