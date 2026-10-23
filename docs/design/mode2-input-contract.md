@@ -1,14 +1,13 @@
-# Mode 2 input contract for `sample-events` (HYDRO-4004): design proposal
+# Mode 2 input contract for `sample-events` (HYDRO-4004)
 
-Status: proposal for the owner's review. Nothing here is implemented. Until the owner accepts it,
-`sample-events` keeps refusing `recipe_design_family: rainfall-frequency` with the HYDRO-4004 stub
-(`docs/stubs.md`).
+Status: accepted and implemented. `sample-events` serves `recipe_design_family: rainfall-frequency` with both seed
+sources (`stochastics_plugin.actions._mode2`); `docs/stubs.md` records how the plugin wires it.
 
 References:
 
 - Stochastics `main` 3fd72fb, for the Mode 2 generator and its inputs.
-- Stochastics branch `s4/w5-cc-per-event` at b8a8902, for the cloud-compute (CC) per-event API. This
-  branch is not merged into `main` (HYDRO-1334).
+- Stochastics `main`, which also holds the cloud-compute (CC) per-event API; the plugin stages the commit
+  `build/stochastics-src/STOCHASTICS_COMMIT` records.
 - The Hydrologics split design `docs/superpowers/specs/2026-10-17-stochastics-split-design.md`,
   sections 5, 6, 9.3 and 9.4.
 - This plugin's `main` 50d3db4.
@@ -27,8 +26,7 @@ It does no routing and no science of its own. Every value comes from an existing
 the stratified sampler, the Numerics quantile, the areal-reduction interpolation, the
 month and pattern pools, and `compute_scale_factor`.
 
-These are its keyword inputs (3fd72fb; `cc_seeds` and `cc_event` exist only on the
-`s4/w5-cc-per-event` branch):
+These are its keyword inputs (`cc_seeds` and `cc_event` select the per-event layout):
 
 | Keyword | Type | Required |
 |---|---|---|
@@ -51,7 +49,7 @@ These are its keyword inputs (3fd72fb; `cc_seeds` and `cc_event` exist only on t
 | `per_event_seam` | bool | optional; usually taken from the slots document |
 | `level_grids` | sequence of `{"target", "levels"}` | optional, `FullUncertainty` |
 | `model_configuration_hash` | SHA-256 | optional |
-| `cc_seeds`, `cc_event` | `CloudComputeSeeds`, `CloudComputeEvent` | `cc-per-event` layout (branch only) |
+| `cc_seeds`, `cc_event` | `CloudComputeSeeds`, `CloudComputeEvent` | `cc-per-event` layout |
 
 Some inputs are not needed for Mode 2: the catalog, the watershed and transposition-domain polygons,
 the prepared kernels and the transposition design. These are the SST inputs, and Mode 2 reads none of
@@ -120,7 +118,7 @@ This is one of three choices:
 | `areal_reduction_source` | Extra attributes | Stochastics call | Valid for |
 |---|---|---|---|
 | `none` | none | (no factor) | basin-average curves only (the generator refuses a factor for them) |
-| `nureg-cr7271-table` | `drainage_area` (mi² or km², following `unit_system`), `huc2_region` (`01` to `18`, a number, or the region name) | `stochastics.frequency.arf_table.estimate_areal_reduction(drainage_area, region, unit_system)`. It reads the bundled `hydroforcing.frequency.arf-table` 1.0 (section 27). Its warnings go into the job summary. | point curves |
+| `nureg-cr7271-table` | `drainage_area` (mi² or km², following `unit_system`), `hydrologic_unit_region` (`01` to `18`, a number, or the region name) | `stochastics.frequency.arf_table.estimate_areal_reduction(drainage_area, region, unit_system)`. It reads the bundled `hydroforcing.frequency.arf-table` 1.0 (section 27). Its warnings go into the job summary. | point curves |
 | `supplied` | `areal_reduction_factor`: the `ArealReductionFactor.to_dict` object (`fixed_factor`, `durations_hours`, `factors`, `extrapolation`) | `stochastics.frequency.arf_table.ArealReductionFactor.from_dict` | point curves |
 
 Optional attribute `areal_reduction_uncertainty` (knowledge modes, point curves): the
@@ -158,7 +156,7 @@ This is used only by whole-run `FullUncertainty` recipes whose holder auto-range
 ### 2.8 Seeds (existing data source `seeds`)
 
 This is the seed-generator-plugin's `seeds.json`, read by this plugin's `read_seed_set`, then turned
-into the engine's seeds by `stochastics.random.CloudComputeSeeds.from_seed_set` (branch).
+into the engine's seeds by `stochastics.random.CloudComputeSeeds.from_seed_set`.
 `block_seed` is required there.
 
 ## 3. Payload attributes
@@ -197,7 +195,7 @@ things.
 | `seasonality_month_weights` | array of 12 numbers ≥ 0 | yes | `seasonality` |
 | `seasonality_uncertainty` | object (section 2.5) | no | `seasonality_uncertainty` |
 | `areal_reduction_source` | `none`, `nureg-cr7271-table`, `supplied` | yes | `areal_reduction` |
-| `drainage_area`, `huc2_region` | number, string | with `nureg-cr7271-table` | (to `estimate_areal_reduction`) |
+| `drainage_area`, `hydrologic_unit_region` | number, string | with `nureg-cr7271-table` | (to `estimate_areal_reduction`) |
 | `areal_reduction_factor` | object (section 2.4) | with `supplied` | `areal_reduction` |
 | `areal_reduction_uncertainty` | object (section 2.4) | no | `areal_reduction_uncertainty` |
 | `pattern_scaling_mode` | `entire_pattern`, `peak_duration_window` | no (default `entire_pattern`) | `scaling_mode` |
@@ -220,7 +218,7 @@ fetched. The engine refusals keep their stable codes (`RecipeValidationError.cod
 | precheck | `uncertainty_mode: Predictive` with `seed_source: seeds-json` | plugin (mirrors the engine's `cc-seeds` refusal) | 2 |
 | precheck | `realization_count` ≠ 1 outside `FullUncertainty` | plugin (mirrors the engine) | 2 |
 | precheck | `areal_reduction_source` and its companion attributes are consistent | plugin | 2 |
-| precheck | `event_manifest` output declared (no section 10 view of a Mode 2 recipe: `MANIFEST_VIEW_DESIGNS` is SST only) | plugin | 2 |
+| configuration | `event_manifest` output declared (no section 10 view of a Mode 2 recipe: `MANIFEST_VIEW_DESIGNS` is SST only); refused when the action starts, after its inputs are fetched and before any is read | plugin | 2 |
 | precheck | `magnitude_stratification` parses (`from_dict`) | `MagnitudeStratification.from_dict` under `refusals` | 2 |
 | precheck | With `seeds-json`: offset = `event_number − first_event_number` lies in `[0, realization_count × number_of_bins × events_per_magnitude_bin)` | plugin | 2 |
 | input | `seeds.json` unreadable, the event is outside the array, no entry for the plugin, a seed is not 64-bit, `block_seed` is absent | `read_seed_set`, `CloudComputeSeeds.from_seed_set` under `reading_input` | 3 |
@@ -239,12 +237,7 @@ fetched. The engine refusals keep their stable codes (`RecipeValidationError.cod
 | post-condition | The written recipe binds to its inputs | `PatternSummaryDocument.check_recipe`, `ForcingUnitsDocument.check_recipe`, `RandomSlotsDocument.check_recipe` | 1 (a defect) |
 | store | Read or write failures, throttling, termination | existing classification | 3 or 4 |
 
-The stub changes as follows:
-
-- **Before the CC branch merges:** `rainfall-frequency` with `master-seed` lights up once the plugin
-  implements this contract. With `seeds-json` it keeps the HYDRO-1334 stub (`require_cc_per_event_generator`).
-- **After the CC branch merges and the plugin's Stochastics pin moves to that release:** both seed
-  sources light up.
+Both seed sources are served: `master-seed` (the whole run) and `seeds-json` (one CC event).
 
 ## 5. Per-event and whole-run modes
 
@@ -275,7 +268,7 @@ occurrence. Let:
 - `realization_index` = offset // E;
 - `event_index` = offset mod E (the row within its realization).
 
-The plugin calls the following (all `cc-per-event` names are on the branch):
+The plugin calls the following:
 
 ```python
 seeds = CloudComputeSeeds.from_seed_set(entry)              # event_seed, realization_seed, block (recorded only)
@@ -339,7 +332,7 @@ This is the ordinary path. Failed events are the responses' status 2 (the missin
   - it reads the recipe at its key (no prefix listing, the plugin's existing rule);
   - it reads the responses when present.
 
-It then calls (branch) `stochastics.postprocess.cc_events.event_table_from_cc_events(pairs,
+It then calls `stochastics.postprocess.cc_events.event_table_from_cc_events(pairs,
 failed_events=...)` and `assemble_cc_events(run, StratifiedAnnual(...))`, or `assemble` on
 `run.table`.
 
@@ -367,18 +360,18 @@ The curves' `provenance["cloud_compute"]` records the missing and absent events.
 | Seasonality | `SeasonalitySource(...)` (constructor) | `main` |
 | Patterns and units | `PatternsArchive.read` (`.prepared`), `ForcingUnitsDocument.read`, `PatternSummaryDocument.read`, `PatternSummaryDocument.check_units` | `main` |
 | Slots | `RandomSlotsDocument.read` | `main` |
-| Seeds | `CloudComputeSeeds.from_seed_set`, `CloudComputeEvent` | branch `s4/w5-cc-per-event` (HYDRO-1334) |
-| Generation | `generate_rainfall_frequency` (with `cc_seeds`, `cc_event` on the branch) | `main` / branch |
+| Seeds | `CloudComputeSeeds.from_seed_set`, `CloudComputeEvent` | `main` |
+| Generation | `generate_rainfall_frequency` (with `cc_seeds`, `cc_event` for one CC event) | `main` |
 | Post-conditions | `PatternSummaryDocument.check_recipe`, `ForcingUnitsDocument.check_recipe`, `RandomSlotsDocument.check_recipe` | `main` |
 | Writing | `stochastics.recipe.parquet.write_recipe` | `main` |
 | Export (downstream) | `read_recipe`, `stochastics.apply.write_rainfall_event`, `stochastics.exports.dss.write_gage_series` | `main` |
-| Fan-in (post-processor) | `responses.parquet.read_responses`, `responses.join`, `postprocess.assemble`; `postprocess.cc_events.event_table_from_cc_events`, `assemble_cc_events` | `main` / branch |
+| Fan-in (post-processor) | `responses.parquet.read_responses`, `responses.join`, `postprocess.assemble`; `postprocess.cc_events.event_table_from_cc_events`, `assemble_cc_events` | `main` |
 
 ## 9. Gaps
 
 | # | Gap | Effect | Issue |
 |---|---|---|---|
-| G1 | The cc-per-event API (`cc_seeds`/`cc_event` in `generate_rainfall_frequency`, `CloudComputeSeeds`, `CloudComputeEvent`, `cc_knowledge_draws`, `postprocess.cc_events`) is on `s4/w5-cc-per-event` b8a8902, not on Stochastics `main` 3fd72fb. | Per-event mode stays a stub until it merges and the plugin's pin moves. | HYDRO-1334 |
+| G1 | Closed: the cc-per-event API (`cc_seeds`/`cc_event` in `generate_rainfall_frequency`, `CloudComputeSeeds`, `CloudComputeEvent`, `cc_knowledge_draws`, `postprocess.cc_events`) is on Stochastics `main`. | The per-event mode is served. | HYDRO-1334 |
 | G2 | `ArealReductionFactor` and `ArealReductionSource` have `to_dict`/`from_dict`, but no contract identifier or version. | Carried as attributes. A versioned record (`stochastics.frequency.areal-reduction` 1.0, say) would let a study author publish them as files. | none on record; propose a child of HYDRO-4004 |
 | G3 | `SeasonalitySource` has no `to_dict`/`from_dict`; the fixed month weights have no record. | The plugin builds the source from the recipe's recorded form with the constructor. | none on record; propose a child of HYDRO-4004 |
 | G4 | The `MagnitudeStratification` dictionary has a `type` but no contract or version. | Attribute only (like `transposition_design`). | none on record; low priority |
