@@ -121,3 +121,18 @@ def test_schema_command_prints_the_schema(capsys) -> None:
 
     assert main(["schema", "prepare"]) == 0
     assert json.loads(capsys.readouterr().out)["title"] == "prepare"
+
+
+@pytest.mark.parametrize("kind, source, misspelled",
+                         [("outputs", "recipe", "recipes"), ("inputs", "catalog", "catalogs")])
+def test_an_undeclared_action_data_source_is_refused(kind: str, source: str, misspelled: str, tmp_path) -> None:
+    # A data source the action declares itself and does not take is a misspelling, refused with exit 2; the
+    # payload's own data sources may serve other actions and are not checked.
+    document = json.loads((PAYLOADS / "sample-events.payload.json").read_text(encoding="utf-8"))
+    entry = dict(next(item for item in document[kind] if item["name"] == source), name=misspelled)
+    document["actions"][0].setdefault(kind, []).append(entry)
+    path = tmp_path / "payload.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(ConfigurationError, match=f"declares {kind} {misspelled}") as caught:
+        validate_payload(load_payload_file(path))
+    assert caught.value.exit_code == 2 and caught.value.data_source == misspelled

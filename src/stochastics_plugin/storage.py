@@ -310,6 +310,10 @@ class DataSourceResolver:
                 found[source.name] = dict(source.paths or {})
         return found
 
+    def action_declared(self, kind: str) -> list[str]:
+        """Return the names of the data sources of a kind the action itself declares (not the payload's)."""
+        return [source.name for source in _sources(getattr(self._action, kind, None))]
+
     def resolve(self, kind: str, name: str) -> ResolvedSource:
         """Return one data source of a kind with its store."""
         candidates: Sequence[Any] = (_sources(getattr(self._action, kind, None))

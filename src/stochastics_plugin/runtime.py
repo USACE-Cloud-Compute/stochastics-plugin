@@ -230,6 +230,14 @@ def validate_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataS
     schema = load_schema(spec.name)
     input_kinds, _ = _kinds(schema, "inputs")
     output_kinds, _ = _kinds(schema, "outputs")
+    # The payload's data sources are shared by its actions, so a name another action reads is not refused there;
+    # a data source the action declares itself is meant for it, and an unknown name is a misspelling.
+    for kind, known in (("inputs", input_kinds), ("outputs", output_kinds)):
+        unknown = sorted({name for name in resolver.action_declared(kind) if name not in known})
+        if unknown:
+            raise ConfigurationError(f"The {spec.name} action declares {kind} {', '.join(unknown)}, which it does "
+                                     f"not take (it takes {', '.join(sorted(known)) or 'none'}).",
+                                     data_source=unknown[0])
     declared_inputs = {k: v for k, v in resolver.declared("inputs").items() if k in input_kinds}
     declared_outputs = {k: v for k, v in resolver.declared("outputs").items() if k in output_kinds}
     attributes = coerce_attributes(_merged_attributes(payload, action, schema), schema)
