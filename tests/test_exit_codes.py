@@ -166,3 +166,11 @@ def test_reading_input_still_makes_an_unreadable_input_an_input_error() -> None:
     with pytest.raises(errors.InputError):
         with reading_input("catalog"):
             raise OSError(errno.ENOENT, "No such file")
+
+
+def test_a_refused_coordinate_reference_system_is_a_configuration_error() -> None:
+    import pyproj
+
+    with pytest.raises(pyproj.exceptions.CRSError) as caught:
+        pyproj.CRS("not-a-crs")
+    assert classify(caught.value).code == ExitCode.CONFIGURATION
