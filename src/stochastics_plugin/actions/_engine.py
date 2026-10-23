@@ -14,7 +14,7 @@ from typing import Any
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 
-__all__ = ["Binding", "bind_geometry", "load_catalog", "storm_dates"]
+__all__ = ["Binding", "bind_geometry", "load_catalog", "normal_grid_margin", "storm_dates", "storm_reach"]
 
 
 def load_catalog(path: Path) -> tuple[Any, Any, Any]:
@@ -75,6 +75,28 @@ def _polygon(path: Path, name: str, source_crs: str, target_crs: str) -> Any:
     if not valid:
         raise ConfigurationError(f"The {name} polygon is invalid: {'; '.join(messages)}", data_source=name)
     return polygon
+
+
+def storm_reach(region: Any) -> int:
+    """The farthest any valid placement moves a storm, in whole cells: the largest ``|rows|`` or ``|columns|`` of
+    ``stochastics.normalization.storm_displacement`` over the region's placements (0 for the identity alone)."""
+    from stochastics.normalization import storm_displacement
+
+    with refusals("the storm displacements"):
+        return max((max(abs(r), abs(c)) for r, c in (storm_displacement(region, int(p))
+                                                      for p in region.placement_indices)), default=0)
+
+
+def normal_grid_margin(attributes: dict[str, Any], region: Any) -> int:
+    """The ``margin_cells`` of ``read_normal_grid``: ``normal_grid_margin_cells`` when given, else the storms' reach.
+
+    A normal grid widened by the reach holds the normal depth of every cell a valid placement moves a storm's
+    footprint to, so the engine's default ``refuse`` (cells moved off the normal grid) refuses nothing on a catalog
+    whose grid only covers its storms. ``prepare`` and ``export-event`` derive it from the same binding, so the
+    normal grid's fingerprint they record and check agree.
+    """
+    given = attributes.get("normal_grid_margin_cells")
+    return int(given) if given is not None else storm_reach(region)
 
 
 def bind_geometry(context: ActionContext, loaded: tuple[Any, Any] | None = None) -> Binding:

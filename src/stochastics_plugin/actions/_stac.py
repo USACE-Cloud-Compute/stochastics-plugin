@@ -10,9 +10,9 @@ rank, the window start the storm date, ``aorc:statistics`` and the moved watersh
 also lists the catalog blob with its SHA-256 (``file:checksum``), which ties the tree to the blob.
 
 The domains: the watershed and the transposition region are the GeoJSON polygons (longitude and latitude, as
-``build-domain`` read them) given as inputs, copied as written; the valid transposition region is stormhub's: the
-union of the stormhub-binary kernel's footprints at the scan geometry's valid ``stride-4`` placements,
-polygonized with ``rasterio.features.shapes`` on the domain grid's transform (``valid_transposition_region``).
+``build-domain`` read them) given as inputs, copied as written; the valid transposition region is stormhub's,
+computed by the engine (``stochastics.archive.mirror.stats.valid_transposition_region``) from the scan geometry and
+the coordinates of the first window's store in the run's chunk cache.
 
 Not written: ``aorc:transform`` and ``aorc:max_precip_location`` (the statistics table does not carry the placement
 shift, and the location of the largest accumulation is not computed by Stochastics, HYDRO-2367), and thumbnails
@@ -85,39 +85,21 @@ def read_domain_polygon(path: Path, name: str) -> dict[str, Any]:
     return document
 
 
-def valid_transposition_region(geometry: Any) -> dict[str, Any]:
+def valid_transposition_region(geometry: Any, coordinates: Any) -> dict[str, Any]:
     """Return stormhub's valid transposition region of a scan geometry, a GeoJSON Polygon in longitude and latitude.
 
-    stormhub 0.5.0 polygonizes the union of the ``stormhub-binary`` kernel's footprints at the valid ``stride-4``
-    placements with ``rasterio.features.shapes`` on the domain grid's transform, ``Affine.translation(lon0 - dx / 2,
-    lat0 - dy / 2) * Affine.scale(dx, dy)`` (rioxarray's transform of the grid's own coordinates), and requires one
-    polygon. ``stochastics.archive.mirror.stats.statistics_grid`` builds the same union and polygon but returns only
-    the statistics grid; this function repeats those steps to obtain the polygon itself (a Stochastics helper is
-    drafted, HYDRO-2367).
+    The engine's ``stochastics.archive.mirror.stats.valid_transposition_region`` (the polygon ``statistics_grid``
+    clips the statistics to), on the coordinates of a store the run cached; its refusal (no valid stride-4
+    placement, footprints that form more than one polygon, coordinates that do not reproduce the domain grid) is an
+    input error.
     """
-    import numpy as np
-    import rasterio.features
-    from affine import Affine
+    from stochastics.archive.mirror.stats import valid_transposition_region as engine_region
 
-    grid, kernel = geometry.grid, geometry.binary
-    height, width = kernel.shape
-    rows, columns = np.nonzero(kernel.valid_stride4)
-    if rows.size == 0:
-        raise InputError("The scan geometry has no valid stride-4 placement, so it has no valid transposition region.",
-                         data_source="domain")
-    union = np.zeros(grid.shape, dtype=bool)
-    for row, column in zip(rows.tolist(), columns.tolist(), strict=True):
-        footprint = union[row:row + height, column:column + width]
-        np.logical_or(footprint, kernel.mask, out=footprint)
-    dx, dy = grid.resolution_x, grid.resolution_y
-    # Affine.translation(lon0 - dx / 2, lat0 - dy / 2) * Affine.scale(dx, dy), written out.
-    transform = Affine(dx, 0.0, grid.lon_first - dx / 2, 0.0, dy, grid.lat_first - dy / 2)
-    shapes = [shape for shape, _ in rasterio.features.shapes(union.astype(np.uint8), union, transform=transform)]
-    if len(shapes) != 1:
-        raise InputError(f"The kernel's footprints at the geometry's {rows.size} valid stride-4 placements form "
-                         f"{len(shapes)} polygons; stormhub builds a valid transposition region from one polygon only.",
-                         data_source="domain")
-    return json.loads(json.dumps(shapes[0]))
+    try:
+        return engine_region(geometry, coordinates)
+    except ValueError as error:
+        raise InputError(f"The scan geometry has no valid transposition region: {error}", data_source="domain") \
+            from error
 
 
 def _statistics_rows(path: Path) -> dict[str, list[str]]:
@@ -155,9 +137,12 @@ def _storm_items(stac: Any, catalog: Any, header: list[Any], statistics_path: Pa
     return items
 
 
-def write_catalog_stac(context: ActionContext, blob: Path, reports: Path, geometry_path: Path) -> dict[str, Any]:
+def write_catalog_stac(context: ActionContext, blob: Path, reports: Path, geometry_path: Path,
+                       cache_root: Path) -> dict[str, Any]:
     """Write the catalog's STAC tree into the ``catalog/stac`` output; return its summary."""
+    from stochastics.archive.cache import ChunkCache
     from stochastics.archive.scan_geometry import read_geometry
+    from stochastics.archive.stamps import read_store_coordinates
     from stochastics.catalog.blob import load_blob
     from stochastics.exports import stac
 
@@ -169,6 +154,9 @@ def write_catalog_stac(context: ActionContext, blob: Path, reports: Path, geomet
                              data_source=name)
     with reading_input("domain"):
         geometry = read_geometry(geometry_path)
+    year = int(a["first_window_start"][:4])
+    with reading_input("aorc_cache"):
+        coordinates = read_store_coordinates(ChunkCache(cache_root), year)
     from stochastics_plugin.checkpoint import sha256_file
 
     recorded = {"watershed": geometry.watershed.sha256, "transposition_domain": geometry.domain.sha256}
@@ -187,7 +175,8 @@ def write_catalog_stac(context: ActionContext, blob: Path, reports: Path, geomet
             stac.HydroDomain(region_id, "transposition_region",
                              read_domain_polygon(context.input("transposition_domain"), "transposition_domain"),
                              "Transposition Region", f"Transposition region {region_id}"),
-            stac.HydroDomain(f"{region_id}_valid", "valid_transposition_region", valid_transposition_region(geometry),
+            stac.HydroDomain(f"{region_id}_valid", "valid_transposition_region",
+                             valid_transposition_region(geometry, coordinates),
                              "Valid Transposition Region", f"Valid transposition region for {watershed_id} watershed"))
     storms = _storm_items(stac, catalog, header, reports / "storm-stats.csv")
     root = context.output("catalog", "stac")

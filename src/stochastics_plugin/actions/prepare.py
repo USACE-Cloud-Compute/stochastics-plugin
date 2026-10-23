@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from stochastics_plugin.actions._engine import bind_geometry, load_catalog
+from stochastics_plugin.actions._engine import bind_geometry, load_catalog, normal_grid_margin
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
@@ -52,11 +52,12 @@ def _normalize(context: ActionContext) -> tuple[Any, Any] | None:
     catalog, header, data_valid = load_catalog(context.input("catalog"))
     with reading_input("catalog"):
         provenance = read_blob_header(context.input("catalog")).provenance
+    margin = normal_grid_margin(a, bind_geometry(context, (catalog, data_valid)).region)
     with reading_input("normal_grid"):
         normal = read_normal_grid(normal_path, catalog.grid, duration_hours=float(a["normal_grid_duration_hours"]),
                                   annual_exceedance_probability=float(a["normal_grid_annual_exceedance_probability"]),
                                   units=a["normal_grid_units"], resampling=a["normal_grid_resampling"],
-                                  band=int(a["normal_grid_band"]))
+                                  band=int(a["normal_grid_band"]), margin_cells=margin)
     with refusals("the isopercentile normalization"):
         result = normalize_catalog(catalog, normal, applied_by=a["normalization_applied_by"],
                                    ratio_direction=a["normalization_ratio_direction"])
@@ -73,7 +74,7 @@ def _normalize(context: ActionContext) -> tuple[Any, Any] | None:
     context.output("normalized_catalog", "record").write_bytes(normalization_record_text(record).encode("utf-8"))
     context.summary["normalization"] = {
         "applied_by": record.applied_by, "ratio_direction": record.ratio_direction,
-        "normal_grid_fingerprint": record.normal_grid_fingerprint,
+        "normal_grid_fingerprint": record.normal_grid_fingerprint, "normal_grid_margin_cells": margin,
         "normal_grid_file_sha256": record.normal_grid_file_sha256,
         "source_catalog_fingerprint": record.source_catalog_fingerprint,
         "normalized_catalog_fingerprint": record.normalized_catalog_fingerprint}

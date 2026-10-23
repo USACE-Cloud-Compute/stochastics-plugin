@@ -44,6 +44,7 @@
         "normal_grid_units": {"type": "string", "minLength": 1, "description": "The normal grid's depth units (recorded; the ratio does not depend on them), for example in or 0.001 in."},
         "normal_grid_resampling": {"type": "string", "enum": ["average", "bilinear", "nearest"], "default": "average", "description": "The GDAL resampling of the raster onto the catalog grid (stochastics.normalization.read_normal_grid)."},
         "normal_grid_band": {"type": "integer", "minimum": 1, "default": 1, "description": "The raster band to read."},
+        "normal_grid_margin_cells": {"type": "integer", "minimum": 0, "description": "Cells the normal grid is read beyond the catalog grid on every side (read_normal_grid margin_cells); default the storms' reach, the largest row or column move of a valid placement, so moved storm cells stay on the normal grid and the default refuse refuses nothing. prepare and export-event must read it alike (the record's normal-grid fingerprint)."},
         "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (reported only; the preparation is single-threaded)."},
         "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
       }

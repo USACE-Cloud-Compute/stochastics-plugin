@@ -248,7 +248,8 @@ def run(context: ActionContext) -> None:
     if context.has_output("catalog", "stac"):
         work = context.work_directory
         reports = context.output("catalog", "reports") if context.has_output("catalog", "reports") else work / "reports"
-        context.summary["stac"] = write_catalog_stac(context, blob, reports, work / "domain.geometry")
+        context.summary["stac"] = write_catalog_stac(context, blob, reports, work / "domain.geometry",
+                                                     work / "aorc-cache")
     context.summary.update({"catalog_source": source, "content_fingerprint": header.content_fingerprint,
                             "storm_count": len(header.storms)})
 

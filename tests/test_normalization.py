@@ -34,8 +34,10 @@ def _run(document: dict[str, Any], store_root: Path, work: Path):
 def _document(catalog: str | None = None, applied_by: str | None = None) -> dict[str, Any]:
     """The isopercentile payload, on another source catalog or applier (the sampling attributes follow the unit).
 
-    The fixture's narrow catalogs are the storms' covering grid, so every moved storm leaves it: their exports leave
-    the cells moved off the grid unscaled (``unit_ratio``); the payload's wide catalog refuses nothing.
+    These tests compare with the engine's normalization by the normal grid on the catalog grid itself, so they read
+    it without a margin (``normal_grid_margin_cells: 0``); every moved storm then leaves the normal grid and their
+    exports leave the moved-off cells unscaled (``unit_ratio``). The payload's own route (a margin of the storms'
+    reach under ``refuse``) is tested separately.
     """
     document = payload_document("isopercentile")
     prepare, sample, export = document["actions"]
@@ -43,6 +45,8 @@ def _document(catalog: str | None = None, applied_by: str | None = None) -> dict
         prepare["inputs"][0]["paths"]["default"] = catalog
         sample["attributes"]["unit_system"] = "Metric"
         export["attributes"]["normalization_outside_grid"] = "unit_ratio"
+        for action in (prepare, export):
+            action["attributes"]["normal_grid_margin_cells"] = "0"
     if applied_by is not None:
         prepare["attributes"]["normalization_applied_by"] = applied_by
     return document
@@ -387,35 +391,91 @@ def test_the_inch_payload_runs_end_to_end(tmp_path: Path) -> None:
     assert [o.status for o in again] == ["skipped", "skipped", "skipped"]
 
 
-def test_the_payload_refuses_off_grid_cells_and_its_wide_catalog_keeps_every_move_on_the_grid(tmp_path: Path) -> None:
-    """With refuse (the default), every event of the wide catalog exports: no moved footprint leaves its grid."""
+def _every_event_exports(tmp_path: Path, catalog_name: str, margin: str | None) -> dict[str, Any]:
+    """prepare and sample-events of the payload on a catalog, then export-event of every event under refuse."""
     from stochastics.catalog.blob import load_blob
-    from stochastics.normalization import read_normal_grid, storm_displacement
+    from stochastics.normalization import storm_displacement
     from stochastics.recipe.parquet import read_recipe
 
     document = payload_document("isopercentile")
     prepare, sample, export = document["actions"]
     assert export["attributes"]["normalization_outside_grid"] == "refuse"
-    assert prepare["inputs"][0]["paths"]["default"].endswith("shg-storms-wide.pyhcatlg")
+    prepare["inputs"][0]["paths"]["default"] = f"{{ATTR::scenario}}/data/catalog/{catalog_name}"
+    if margin is not None:
+        prepare["attributes"]["normal_grid_margin_cells"] = margin
     store_root = tmp_path / "stores"
     store = seed_shg_store(store_root)
     document["actions"] = [prepare, sample]
-    _run(document, store_root, tmp_path / "work")
-    catalog, _, data_valid = load_blob(SHG_FIXTURE / "shg-storms-wide.pyhcatlg")
-    # The normal grid covers the wide catalog grid (read_normal_grid refuses a grid it does not cover).
-    read_normal_grid(SHG_FIXTURE / "normal-grid.tif", catalog.grid, duration_hours=72.0,
-                     annual_exceedance_probability=0.01, units="in")
+    outcomes = _run(document, store_root, tmp_path / "work")
+    catalog, _, data_valid = load_blob(SHG_FIXTURE / catalog_name)
     region = _region(catalog, data_valid)
     columns = read_recipe(store / SHG_OUTPUT / "recipes" / "shg-normalized").events().columns
-    moved = 0
+    exports = {}
     for row, event in enumerate(columns["event_index"]):
         displacement = storm_displacement(region, int(columns["placement_index"][row]))
-        moved += displacement != (0, 0)
         single = payload_document("isopercentile")
         single["actions"] = [single["actions"][2]]
         action = single["actions"][0]
+        if margin is not None:
+            action["attributes"]["normal_grid_margin_cells"] = margin
         action["attributes"]["event_index"] = str(int(event))
-        action["outputs"][0]["paths"]["default"] = f"{{ATTR::scenario}}/{{ATTR::output_root}}/events/wide-{event}"
+        action["outputs"][0]["paths"]["default"] = f"{{ATTR::scenario}}/{{ATTR::output_root}}/events/every-{event}"
         outcome, = _run(single, store_root, tmp_path / f"work-{event}")
         assert outcome.summary["dss"]["normalized_by"] == "stochastics"
-    assert moved > 0
+        exports[int(event)] = {"displacement": displacement, "storm": int(columns["storm_index"][row]),
+                               "file": store / SHG_OUTPUT / "events" / f"every-{event}" / "dss-precipitation" /
+                               outcome.summary["dss"]["file"], "margin": outcome.summary.get(
+                                   "normal_grid_margin_cells")}
+    return {"prepare": outcomes[0], "exports": exports, "catalog": catalog, "data_valid": data_valid,
+            "region": region}
+
+
+def test_the_wide_catalog_keeps_every_move_on_its_own_grid(tmp_path: Path) -> None:
+    """With refuse and no margin, every event of the wide catalog exports: no moved footprint leaves its grid."""
+    from stochastics.normalization import read_normal_grid
+
+    run = _every_event_exports(tmp_path, "shg-storms-wide.pyhcatlg", "0")
+    # The normal grid covers the wide catalog grid (read_normal_grid refuses a grid it does not cover).
+    read_normal_grid(SHG_FIXTURE / "normal-grid.tif", run["catalog"].grid, duration_hours=72.0,
+                     annual_exceedance_probability=0.01, units="in")
+    assert any(item["displacement"] != (0, 0) for item in run["exports"].values())
+
+
+def test_a_covering_grid_catalog_runs_under_refuse_with_a_margin_widened_normal_grid(tmp_path: Path) -> None:
+    """The payload as written: the narrow catalog, the normal grid widened by the storms' reach, refuse.
+
+    Every event exports, and a moved storm's DSS equals the engine's normalized_shg_grids by the margin-widened
+    normal grid (cells moved off the catalog grid scaled by the normal depths of their new cells).
+    """
+    from stochastics.normalization import normalize_catalog, normalized_shg_grids, read_normal_grid
+
+    from stochastics_plugin.actions._engine import storm_reach
+
+    run = _every_event_exports(tmp_path, "shg-storms.pyhcatlg", None)
+    catalog = run["catalog"]
+    reach = storm_reach(run["region"])
+    assert reach > 0 and run["prepare"].summary["normalization"]["normal_grid_margin_cells"] == reach
+    normal = read_normal_grid(SHG_FIXTURE / "normal-grid.tif", catalog.grid, duration_hours=72.0,
+                              annual_exceedance_probability=0.01, units="in", margin_cells=reach)
+    result = normalize_catalog(catalog, normal, applied_by="stochastics")
+    record = result.record
+    assert run["prepare"].summary["normalization"]["normal_grid_fingerprint"] == record.normal_grid_fingerprint
+    moved = [item for item in run["exports"].values() if item["displacement"] != (0, 0)]
+    assert moved and all(item["margin"] == reach for item in moved)
+    from stochastics.archive.cache import ChunkCache
+    from stochastics.archive.mirror.extract import StormExtractor, read_sampling_map
+    from stochastics.exports.dss import grids_from_extracted_storm
+
+    sampling_map = read_sampling_map(SHG_FIXTURE / "shg.shg4k")
+    for item in moved:
+        storm = catalog.storms[item["storm"]]
+        with StormExtractor(ChunkCache(SHG_FIXTURE / "aorc-cache"), sampling_map, duration_hours=6,
+                            depth_unit="mm") as extractor:
+            raw = grids_from_extracted_storm(extractor.extract(np.datetime64(storm.storm_date, "s")))
+        grids = normalized_shg_grids(raw, result.catalog, item["storm"], item["displacement"], normal, record,
+                                     outside_grid="refuse")
+        expected = _cells_of_grids(grids)
+        cells = _cells_of(item["file"])
+        assert sorted(cells) == sorted(expected)
+        for pathname, values in expected.items():
+            assert np.array_equal(cells[pathname].view(np.uint32), values.view(np.uint32)), pathname

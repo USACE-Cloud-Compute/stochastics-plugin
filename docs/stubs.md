@@ -58,14 +58,17 @@ samples the normalized blob. `export-event` declares the record as `normalizatio
   HEC-HMS applies no bias grid (`hms_applies_bias_grid: false`).
 - `applied_by: hec_hms`: the raw storm is written and `hms-bias-grid` stages the `normal_grid` file unchanged after
   `require_bias_grid_file` checks its SHA-256 against the record (`hms_applies_bias_grid: true`).
-- The normal grid must cover the transposition domain and every cell a placement moves a storm's footprint to:
-  `read_normal_grid` warps it onto the catalog grid and refuses a grid it does not cover, and with
-  `normalization_outside_grid: refuse` (the default, owner 2026-10-22) the engine refuses a storm cell the event's
-  placement moves off the catalog grid. A catalog whose grid is only its storms' covering grid therefore refuses
-  every moved storm; the catalog grid has to reach beyond the transposition domain by the storms' reach.
-  `payloads/isopercentile.payload.json` normalizes `shg-storms-wide.pyhcatlg` (the fixture storms on a grid two cells
-  wider on every side) by a normal grid over that grid and exports with `refuse`; every event of its recipe exports.
-  `unit_ratio` leaves moved-off cells unscaled.
+- The normal grid must cover the transposition domain and every cell a placement moves a storm's footprint to.
+  `prepare` and `export-event` read it with `read_normal_grid(..., margin_cells=N)` (Stochastics f44dccc): the
+  catalog grid widened by N cells on every side, `normal_grid_margin_cells` when given, else the storms' reach (the
+  largest row or column move `storm_displacement` gives any valid placement of the bound watershed and domain;
+  both actions derive it from the same binding, so the record's normal-grid fingerprint agrees). The engine refuses
+  (`normalization_outside_grid: refuse`, the default, owner 2026-10-22) only cells moved off the normal grid, so a
+  catalog whose grid is its storms' covering grid runs under `refuse`, provided the raster covers the widened grid
+  (`read_normal_grid` refuses gaps, exit 3). `payloads/isopercentile.payload.json` normalizes the covering-grid
+  catalog `shg-storms.pyhcatlg` this way and every event of its recipe exports; `shg-storms-wide.pyhcatlg` (a
+  catalog grid two cells wider, margin 0) is the other way to reach the same cells. `unit_ratio` leaves moved-off
+  cells unscaled.
 - Refused (exit 2): normalizing a catalog that already carries a climatology adjustment; a run whose
   `hms_applies_bias_grid` would apply the ratio twice or never (`require_single_application`); `hms-bias-grid` for
   a record applied by Stochastics; a DSS export of a normalized catalog without its record; a storm cell moved off

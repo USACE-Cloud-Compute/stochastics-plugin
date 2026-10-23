@@ -17,7 +17,7 @@ Status: scaffold for the December 2026 cloud test. Stubs: [docs/stubs.md](docs/s
 ## Runtime
 
 - Python 3.12 on `python:3.12-slim` (Linux), with the **.NET 10 runtime** (RMC.Numerics through `rmc-numerics`).
-- `hydrostochastics` 0.2.0 from Stochastics commit `61e8a4c` (staged by `scripts/stage_stochastics.py`, recorded
+- `hydrostochastics` 0.2.0 from Stochastics commit `f44dccc` (staged by `scripts/stage_stochastics.py`, recorded
   in the image as `/opt/stochastics-plugin/STOCHASTICS_COMMIT`) until 0.3.0 is released, with the `archive`,
   `catalogs`, `geo` and `netcdf` extras (`hecdss` for DSS, `netCDF4` for the RainyDay archive); `rmc-numerics`
   2.3.0.dev1 (the interim Numerics build); `cc-py-sdk` at commit `05aa719`; transitive pins in
@@ -53,8 +53,9 @@ time is the required `grid_modified_time`. Isopercentile normalization, forced s
 route, STAC metadata and the signed AORC mirror are described in [docs/stubs.md](docs/stubs.md);
 `payloads/isopercentile.payload.json`, `payloads/hec-exports.payload.json` and `payloads/catalog-stac.payload.json`
 are worked examples. Under isopercentile normalization the normal grid must cover the transposition domain and
-every cell a placement moves a storm's footprint to: with `normalization_outside_grid: refuse` (the default) a cell
-moved off the catalog grid is refused, so the catalog grid must reach beyond the domain by the storms' reach.
+every cell a placement moves a storm's footprint to: it is read with a margin of the storms' reach beyond the
+catalog grid (`normal_grid_margin_cells`, default derived from the placements), and with
+`normalization_outside_grid: refuse` (the default) only a cell moved off that normal grid is refused.
 
 Every attribute (name, type, default, whether required) is in the schemas under `src/stochastics_plugin/schemas/`.
 Compute manifests carry attributes as strings; the plugin parses them into the declared types (JSON for objects

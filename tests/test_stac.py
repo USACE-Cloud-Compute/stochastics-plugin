@@ -181,7 +181,7 @@ def test_build_catalog_writes_the_stormhub_tree_of_its_catalog(built, tmp_path: 
         storms.append(stac.StormItem(rank=entry.source_rank, start=storm.storm_date,
                                      statistics=(float(minimum), float(mean), float(maximum)),
                                      centroid=(float(x), float(y)), thumbnail=False))
-    geometry, _ = _stac_geometry()
+    geometry, coordinates = _stac_geometry()
     blob = stac.ExportFile(key="catalog_blob", path=store / CATALOG / "shg.catalog", href="../../shg.catalog",
                            media_type="application/octet-stream", title="shg.catalog",
                            description="The storm catalog blob (pyhydrologics.forcing.catalog-blob) the items "
@@ -195,7 +195,8 @@ def test_build_catalog_writes_the_stormhub_tree_of_its_catalog(built, tmp_path: 
                                               {"type": "Polygon", "coordinates": [LONLAT_DOMAIN]},
                                               "Transposition Region", "Transposition region shg"),
         valid_transposition_region=stac.HydroDomain("shg_valid", "valid_transposition_region",
-                                                    valid_transposition_region(geometry), "Valid Transposition Region",
+                                                    valid_transposition_region(geometry, coordinates),
+                                                    "Valid Transposition Region",
                                                     "Valid transposition region for upper watershed"),
         duration_hours=6, storms=storms, created=datetime.datetime.fromisoformat(CREATED),
         collection_exports=(blob,))
@@ -241,7 +242,7 @@ def test_the_valid_transposition_region_is_the_engine_statistics_region() -> Non
     from stochastics_plugin.actions._stac import valid_transposition_region
 
     geometry, coordinates = _stac_geometry()
-    polygon = valid_transposition_region(geometry)
+    polygon = valid_transposition_region(geometry, coordinates)
     grid = statistics_grid(geometry, coordinates)
     mask = rasterio.features.geometry_mask([shapely.geometry.shape(polygon)], out_shape=grid.shape,
                                            transform=Affine(*grid.transform), all_touched=True, invert=True)
@@ -249,12 +250,18 @@ def test_the_valid_transposition_region_is_the_engine_statistics_region() -> Non
 
 
 def test_the_fixture_geometry_has_no_valid_region() -> None:
+    import dataclasses
+
     from stochastics.archive.scan_geometry import read_geometry
 
     from stochastics_plugin.actions._stac import valid_transposition_region
 
-    with pytest.raises(InputError, match="9 polygons"):
-        valid_transposition_region(read_geometry(SHG_FIXTURE / "shg.geometry"))
+    # The fixture geometry's 2-by-3 kernel at its stride-4 placements forms 9 polygons (stormhub refuses it too).
+    stac_geometry, coordinates = _stac_geometry()
+    geometry = dataclasses.replace(read_geometry(SHG_FIXTURE / "shg.geometry"), grid=stac_geometry.grid)
+    with pytest.raises(InputError, match="9 polygons") as caught:
+        valid_transposition_region(geometry, coordinates)
+    assert caught.value.exit_code == 3
 
 
 @pytest.mark.parametrize(("change", "error", "match"), [

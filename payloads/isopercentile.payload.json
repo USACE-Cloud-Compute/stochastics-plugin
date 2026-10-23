@@ -21,7 +21,7 @@
     {
       "name": "prepare",
       "type": "prepare",
-      "description": "Normalize the wide SHG catalog (the storms on a grid two cells wider than the transposition domain on every side) by the 72-hour 1-percent normal grid that covers it (isopercentile, applied by Stochastics), then prepare the uniform design on it.",
+      "description": "Normalize the SHG catalog (its grid is the storms' covering grid) by the 72-hour 1-percent normal grid read with a margin of the storms' reach (the default normal_grid_margin_cells), then prepare the uniform design on it.",
       "attributes": {
         "transposition_design": "{\"type\": \"UniformTranspositionDesign\", \"strata_count\": 2}",
         "normalization_applied_by": "stochastics",
@@ -34,7 +34,7 @@
         {
           "name": "catalog",
           "paths": {
-            "default": "{ATTR::scenario}/data/catalog/shg-storms-wide.pyhcatlg"
+            "default": "{ATTR::scenario}/data/catalog/shg-storms.pyhcatlg"
           },
           "data_paths": {},
           "store_name": "FFRD"
@@ -147,7 +147,7 @@
     {
       "name": "export-event",
       "type": "export-event",
-      "description": "Write event 2's DSS storm scaled by the isopercentile ratio of its placement (HEC-HMS applies no bias grid). Every moved footprint stays on the wide catalog grid, which the normal grid covers, so the default refuse rule refuses nothing.",
+      "description": "Write event 2's DSS storm scaled by the isopercentile ratio of its placement (HEC-HMS applies no bias grid). The normal grid reaches the storms' reach beyond the catalog grid, so every moved cell has a normal depth and the default refuse rule refuses nothing.",
       "attributes": {
         "export_formats": "[\"dss-precipitation\"]",
         "event_index": "2",

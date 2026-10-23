@@ -83,7 +83,7 @@ from typing import Any
 
 from stochastics_plugin.actions._aorc_source import aorc_object_source, precheck_source
 from stochastics_plugin.actions._archive import copy_tree, fetch_scan_chunks, fetch_temperature_chunks, run_archive
-from stochastics_plugin.actions._engine import bind_geometry, load_catalog, storm_dates
+from stochastics_plugin.actions._engine import bind_geometry, load_catalog, normal_grid_margin, storm_dates
 from stochastics_plugin.actions._stac import STAC_FORMAT, catalog_stac_item, write_event_item
 from stochastics_plugin.errors import ConfigurationError, InputError, UnsupportedRequestError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
@@ -396,17 +396,26 @@ class _Study:
             from stochastics.normalization import read_normal_grid
 
             record, a = self.normalization, self.attributes
+            margin = normal_grid_margin(a, self.region())
             with reading_input("normal_grid"):
                 normal = read_normal_grid(_required_input(self.context, "normal_grid"), self.catalog.grid,
                                           duration_hours=record.duration_hours,
                                           annual_exceedance_probability=record.annual_exceedance_probability,
                                           units=record.normal_grid_units, resampling=a["normal_grid_resampling"],
-                                          band=int(a["normal_grid_band"]))
+                                          band=int(a["normal_grid_band"]), margin_cells=margin)
+            self.context.summary["normal_grid_margin_cells"] = margin
             if normal.fingerprint != record.normal_grid_fingerprint:
-                raise InputError("The normal_grid raster, read with normal_grid_resampling and normal_grid_band, is "
-                                 "not the normal grid the normalization record names.", data_source="normal_grid")
+                raise InputError("The normal_grid raster, read with normal_grid_resampling, normal_grid_band and "
+                                 "the margin, is not the normal grid the normalization record names.",
+                                 data_source="normal_grid")
             self._loaded["normal_grid"] = normal
         return self._loaded["normal_grid"]
+
+    def region(self) -> Any:
+        """The valid placements of the watershed and transposition_domain inputs on the catalog (bound once)."""
+        if "region" not in self._loaded:
+            self._loaded["region"] = bind_geometry(self.context, (self.catalog, self.data_valid)).region
+        return self._loaded["region"]
 
     def displacement(self, event: _Event) -> tuple[int, int]:
         """How far the event's placement moves its storm (``storm_displacement`` over the bound placement region)."""
@@ -415,9 +424,7 @@ class _Study:
         if event.placement_index is None:
             raise ConfigurationError("The recipe events carry no placement_index; the isopercentile ratio needs the "
                                      "event's placement.")
-        if "region" not in self._loaded:
-            self._loaded["region"] = bind_geometry(self.context, (self.catalog, self.data_valid)).region
-        region = self._loaded["region"]
+        region = self.region()
         if event.placement_index not in {int(value) for value in region.placement_indices}:
             raise InputError(f"Event {event.index} is placed at {event.placement_index}, not a valid placement of the "
                              "watershed and transposition_domain inputs.", data_source="watershed")
