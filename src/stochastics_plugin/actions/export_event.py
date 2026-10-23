@@ -280,9 +280,45 @@ class _Study:
                                for storm, entry in zip(self.catalog.storms, self.header, strict=True)]
         return self._names
 
+    def cc_event_number(self) -> int | None:
+        """The CC event number of a ``cc-per-event`` recipe's one row, or None for a whole-run recipe.
+
+        The recipe records the event's place in its run (``configuration.cc_event``), so its CC event number is
+        the offset formula read backwards: ``first_event_number + realization_index x event_count + event_index``.
+        hms-runner matches a ``storms.csv`` row by this number, so ``first_event_number`` must be the one
+        sample-events placed the event with and is required here (exit 2 without it).
+        """
+        cc = (self.recipe.manifest.configuration or {}).get("cc_event")
+        if cc is None:
+            return None
+        a = self.attributes
+        if "first_event_number" not in a:
+            raise ConfigurationError("A cc-per-event recipe is numbered by its CC event number: set "
+                                     "first_event_number to the value sample-events placed the run's events with.")
+        if int(a["event_number_offset"]) != 1:
+            raise ConfigurationError("event_number_offset does not apply to a cc-per-event recipe: its storms.csv "
+                                     "row carries the CC event number (first_event_number plus the event's offset).")
+        return (int(a["first_event_number"]) + int(cc["realization_index"]) * int(cc["event_count"])
+                + int(cc["event_index"]))
+
+    def event_number_offset(self) -> int:
+        """``storms.csv event_number - event_index``: the attribute, or the CC event number of a cc-per-event row."""
+        number = self.cc_event_number()
+        if number is None:
+            return int(self.attributes["event_number_offset"])
+        return number - int(self.recipe.events().columns["event_index"][0])
+
     def event(self) -> _Event:
-        """The recipe row of the CC event ``event_index``: ``event_index - first_event_number``."""
-        return _event(self.recipe, _row_index(self.attributes))
+        """The recipe row of the CC event ``event_index``: ``event_index - first_event_number``, or the one row of
+        a ``cc-per-event`` recipe, whose CC event number must be ``event_index``."""
+        number = self.cc_event_number()
+        if number is None:
+            return _event(self.recipe, _row_index(self.attributes))
+        if int(self.attributes["event_index"]) != number:
+            raise ConfigurationError(f"event_index {self.attributes['event_index']} is not the CC event of this "
+                                     f"cc-per-event recipe ({number}, from first_event_number "
+                                     f"{self.attributes['first_event_number']}).", data_source="recipe")
+        return _event(self.recipe, int(self.recipe.events().columns["event_index"][0]))
 
     def storm_of(self, event: _Event) -> int:
         """Return the catalog storm of an event, or refuse an event without one."""
@@ -314,7 +350,7 @@ class _Study:
             return storms_csv.storms_rows_from_recipe(
                 self.recipe, grid=self.catalog.grid, storm_paths=self.storm_file_names(), basin_path=basin_path,
                 realization=realization, storm_center_unit=a["storm_center_unit"],
-                storm_center_rule=a["storm_center_rule"], event_number_offset=int(a["event_number_offset"]),
+                storm_center_rule=a["storm_center_rule"], event_number_offset=self.event_number_offset(),
                 **options)
 
     def domain_artifact(self, path_key: str, suffix: str) -> Path:
@@ -491,7 +527,7 @@ def _storms_csv(study: _Study, target: Path) -> list[str]:
         sidecar = storms_csv.crs_sidecar(source_crs=study.catalog.grid.crs, storm_center_unit=a["storm_center_unit"],
                                          storm_center_rule=a["storm_center_rule"],
                                          include_weight_columns=a["include_weight_columns"],
-                                         event_number_offset=int(a["event_number_offset"]), recipe=study.recipe)
+                                         event_number_offset=study.event_number_offset(), recipe=study.recipe)
         paths = storms_csv.write_storms_csv(target / _STORMS_TABLE, rows, sidecar=sidecar,
                                             include_weight_columns=a["include_weight_columns"],
                                             write_weights_table=a["write_weights_table"])
@@ -558,7 +594,7 @@ def _hms_met(study: _Study, target: Path, event: _Event) -> list[str]:
     a, context = study.attributes, study.context
     storm_index = study.storm_of(event)
     storm = study.catalog.storms[storm_index]
-    number = event.index + int(a["event_number_offset"])
+    number = event.index + study.event_number_offset()
     rows = [row for row in study.storms_rows(event.realization, "-") if row.event_number == number]
     if len(rows) != 1:
         raise ConfigurationError(f"The storms.csv rows of realization {event.realization} hold {len(rows)} rows for "
