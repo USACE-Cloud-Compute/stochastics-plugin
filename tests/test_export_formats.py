@@ -684,3 +684,14 @@ def test_a_whole_run_storms_csv_is_numbered_from_first_event_number(chain, tmp_p
                                           strict=True) if int(status) == 0]
     assert numbers["from-0"] == routed
     assert numbers["from-0-explicit-1"] == numbers["unnumbered"] == [i + 1 for i in routed]
+
+
+def test_a_rainyday_day_with_a_utc_offset_is_refused(chain, tmp_path: Path) -> None:
+    # The archive's days are naive UTC days; a day given with an offset names no single archive day.
+    document = _export_document(export_formats='["netcdf"]', event_index=None,
+                                rainyday_first_day="1980-05-03T00:00:00-05:00", rainyday_last_day="1980-05-03")
+    _set_output(document, "rainyday-offset")
+    with pytest.raises(ConfigurationError, match="rainyday_first_day .*naive UTC date") as caught:
+        _run(document, chain["store_root"], tmp_path / "work")
+    assert caught.value.exit_code == 2
+
