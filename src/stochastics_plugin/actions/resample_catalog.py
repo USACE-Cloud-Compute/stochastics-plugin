@@ -20,7 +20,7 @@ import json
 from typing import Any
 
 from stochastics_plugin.actions._engine import load_catalog
-from stochastics_plugin.cc_runs import cc_position, read_cc_seeds
+from stochastics_plugin.cc_runs import cc_position, check_run_alignment, read_cc_seeds
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, refusals
 
@@ -35,6 +35,10 @@ def precheck(attributes: dict[str, Any]) -> None:
                                      "realization) to place the event in its realization.")
         cc_position(int(attributes["event_number"]), int(attributes["first_event_number"]),
                     int(attributes["events_per_realization"]), int(attributes["realization_count"]))
+        check_run_alignment(int(attributes["event_number"]), int(attributes["first_event_number"]),
+                            events_per_realization=int(attributes["events_per_realization"]),
+                            seed_generator_events_per_realization=attributes.get(
+                                "seed_generator_events_per_realization"))
         return
     stray = [name for name in ("events_per_realization", "seed_generator_events_per_realization")
              if name in attributes]

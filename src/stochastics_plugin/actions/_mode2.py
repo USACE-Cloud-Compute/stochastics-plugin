@@ -29,7 +29,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from stochastics_plugin.cc_runs import cc_position, read_cc_seeds
+from stochastics_plugin.cc_runs import cc_position, check_run_alignment, read_cc_seeds
 from stochastics_plugin.errors import ConfigurationError, NumericalError, PluginError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 
@@ -101,6 +101,11 @@ def precheck(attributes: dict[str, Any]) -> None:
         events = int(magnitude.number_of_bins) * int(attributes["events_per_magnitude_bin"])
         cc_position(int(attributes["event_number"]), int(attributes["first_event_number"]), events,
                     int(attributes["realization_count"]))
+        if attributes["uncertainty_mode"] == "FullUncertainty":
+            check_run_alignment(int(attributes["event_number"]), int(attributes["first_event_number"]),
+                                events_per_realization=events,
+                                seed_generator_events_per_realization=attributes.get(
+                                    "seed_generator_events_per_realization"))
 
 
 # -- inputs ------------------------------------------------------------------------------------------------------

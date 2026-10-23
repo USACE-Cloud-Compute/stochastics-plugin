@@ -179,6 +179,37 @@ def test_a_misaligned_full_uncertainty_event_is_refused(sst_store, tmp_path: Pat
         _run(document, sst_store[0], tmp_path / "work")
 
 
+def test_a_misaligned_run_refuses_every_event_together() -> None:
+    # Numbered from 1 with E = 4: every event of the run is refused, not only those seed-generator misplaces.
+    for number in range(1, 13):
+        with pytest.raises(ConfigurationError, match="every event of this run is refused"):
+            check_seed_generator_alignment(cc_position(number, 1, 4, 3), 4, required=True)
+    # Numbered from 0 with seed-generator counting a different E: refused for every event too.
+    for number in range(12):
+        with pytest.raises(ConfigurationError, match="realization seed"):
+            check_seed_generator_alignment(cc_position(number, 0, 4, 3), 6, required=True)
+
+
+def test_a_misaligned_full_uncertainty_run_is_refused_before_any_input(tmp_path: Path) -> None:
+    # Event 1 of a run numbered from 1 lies in seed-generator's realization 0, as in the plugin's; the run still
+    # misplaces its event 10, so the payload is refused at validation, without a store.
+    document = _sst_event(1, uncertainty_mode="FullUncertainty", realization_count="3", first_event_number="1",
+                          catalog_uncertainty="year-block-bootstrap")
+    path = write_payload(document, tmp_path)
+    with pytest.raises(ConfigurationError, match="every event of this run is refused") as caught:
+        cli.validate_payload(cli.load_payload_file(path))
+    assert caught.value.exit_code == 2
+
+
+def test_a_misaligned_resample_catalog_run_is_refused_before_any_input(tmp_path: Path) -> None:
+    for number in (1, 2, EVENTS):
+        document = _resample(number)
+        document["actions"][0]["attributes"]["first_event_number"] = "1"
+        path = write_payload(document, tmp_path, f"payload-{number}.json")
+        with pytest.raises(ConfigurationError, match="every event of this run is refused"):
+            cli.validate_payload(cli.load_payload_file(path))
+
+
 # -- resample-catalog --------------------------------------------------------------------------------------------
 
 

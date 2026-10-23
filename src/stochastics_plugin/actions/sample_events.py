@@ -30,7 +30,7 @@ from typing import Any
 
 from stochastics_plugin.actions import _mode2
 from stochastics_plugin.actions._engine import bind_geometry, storm_dates
-from stochastics_plugin.cc_runs import cc_position, read_cc_seeds
+from stochastics_plugin.cc_runs import cc_position, check_run_alignment, read_cc_seeds
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
@@ -74,6 +74,9 @@ def precheck(attributes: dict[str, Any]) -> None:
     if attributes["recipe_design_family"] == "rainfall-frequency":
         _mode2.precheck(attributes)
         return
+    if per_event and mode == "FullUncertainty":
+        # The stratum count, hence E, is known only once the design is prepared; the run's numbering is not.
+        check_run_alignment(int(attributes["event_number"]), int(attributes["first_event_number"]))
     given = _mode2.set_attributes(attributes, _mode2.MODE2_ONLY)
     if given:
         raise ConfigurationError(f"{', '.join(given)} belong to the rainfall-frequency family.")

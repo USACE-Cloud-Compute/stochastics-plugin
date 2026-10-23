@@ -13,8 +13,9 @@ seed-generator-plugin (bedc5f7, ``internal/compute/seed-generator-model.go:29``)
 of ``floor(event_identifier / events_per_realization)``, counted from the CC event number itself. Its realization and
 the plugin's agree for every event only when ``first_event_number`` is a multiple of ``E`` lying at realization 0,
 that is when the identifiers start at 0; with 1-based numbers the last event of each realization gets the next
-realization's seed. ``check_seed_generator_alignment`` refuses that misalignment (exit 2) wherever the recipe reads
-the realization seed (knowledge-uncertainty draws); elsewhere it is recorded in the summary only.
+realization's seed. Wherever the recipe reads the realization seed (knowledge-uncertainty draws) a misaligned run
+is refused (exit 2) for every one of its events, at the precheck (``check_run_alignment``) and again when the seeds
+are read (``check_seed_generator_alignment``); elsewhere the alignment is recorded in the summary only.
 
 The seeds come from ``seeds.json`` (``stochastics_plugin.seeds.read_seed_set``) through the engine's
 ``stochastics.random.CloudComputeSeeds.from_seed_set``; ``run_seed`` (one seed for every event of the run, the
@@ -38,8 +39,8 @@ from stochastics_plugin.errors import ConfigurationError, InputError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 from stochastics_plugin.seeds import read_seed_set
 
-__all__ = ["CcPosition", "GatheredRun", "cc_event_numbers", "cc_position", "check_seed_generator_alignment",
-           "event_key", "gather_cc_events", "read_cc_seeds"]
+__all__ = ["CcPosition", "GatheredRun", "cc_event_numbers", "cc_position", "check_run_alignment",
+           "check_seed_generator_alignment", "event_key", "gather_cc_events", "read_cc_seeds"]
 
 FAILED_STATUSES = frozenset({"FAILED", "FAILURE", "ERROR", "CANCELLED", "TIMEOUT"})
 """Job statuses that make a CC event failed (case-insensitive): its responses, if any, are ignored."""
@@ -110,12 +111,56 @@ def cc_position(event_number: int, first_event_number: int, events_per_realizati
     return position
 
 
+_ALIGNMENT_ADVICE = ("Number the CC events from 0 (first_event_number 0) with seed-generator's "
+                     "events_per_realization equal to the run's.")
+
+
+def check_run_alignment(event_number: int, first_event_number: int, *, events_per_realization: int | None = None,
+                        seed_generator_events_per_realization: int | None = None) -> None:
+    """Refuse a run whose events seed-generator's ``RealizationModel`` would seed from the wrong realization.
+
+    ``floor(n / E)`` equals ``(n - first_event_number) // E`` for every event ``n`` of the run only when
+    ``first_event_number`` is 0 and seed-generator's ``events_per_realization`` is the run's ``E``. Any other run
+    misplaces some of its events, so the refusal is decided from the run's attributes alone and every event of the
+    run refuses together (at the precheck, before any input is fetched). ``E`` is compared when both are known.
+
+    Parameters
+    ----------
+    event_number : int
+        The CC event number (named in the refusal).
+    first_event_number : int
+        The run's first event number.
+    events_per_realization, seed_generator_events_per_realization : int, optional
+        The run's ``E`` and seed-generator's.
+
+    Raises
+    ------
+    ConfigurationError
+        When the run is misaligned.
+    """
+    if int(first_event_number) != 0:
+        raise ConfigurationError(
+            f"seed-generator gave CC event {event_number} the realization seed of floor(event_number / "
+            "events_per_realization), counted from 0 (its RealizationModel), but the run's first_event_number is "
+            f"{first_event_number}: the events of one realization would draw different knowledge values, so every "
+            "event of this run is refused. " + _ALIGNMENT_ADVICE)
+    if seed_generator_events_per_realization is not None and int(seed_generator_events_per_realization) < 1:
+        raise ConfigurationError("seed_generator_events_per_realization must be positive.")
+    if events_per_realization is not None and seed_generator_events_per_realization is not None \
+            and int(events_per_realization) != int(seed_generator_events_per_realization):
+        raise ConfigurationError(
+            f"seed-generator counts {seed_generator_events_per_realization} events per realization and the run "
+            f"{events_per_realization}: the events of one realization would draw different knowledge values, so "
+            "every event of this run is refused. " + _ALIGNMENT_ADVICE)
+
+
 def check_seed_generator_alignment(position: CcPosition, seed_generator_events_per_realization: int,
                                    required: bool) -> dict[str, Any]:
     """Compare the plugin's realization with the one seed-generator-plugin gave the event's realization seed.
 
     seed-generator's ``RealizationModel`` computes ``floor(event_identifier / events_per_realization)`` from the CC
-    event number. When ``required`` (the recipe reads the realization seed) a different realization is refused.
+    event number. When ``required`` (the recipe reads the realization seed) a misaligned run is refused for every
+    one of its events, not only for the events whose realization differs (``check_run_alignment``).
 
     Returns
     -------
@@ -125,7 +170,7 @@ def check_seed_generator_alignment(position: CcPosition, seed_generator_events_p
     Raises
     ------
     ConfigurationError
-        When ``required`` and the realizations differ.
+        When ``required`` and the run is misaligned.
     """
     if seed_generator_events_per_realization < 1:
         raise ConfigurationError("seed_generator_events_per_realization must be positive.")
@@ -138,8 +183,12 @@ def check_seed_generator_alignment(position: CcPosition, seed_generator_events_p
             f"(floor(event_number / {seed_generator_events_per_realization})), but the event is row "
             f"{position.event_index} of realization {position.realization_index} (offset from first_event_number "
             f"{position.first_event_number}, {position.events_per_realization} events per realization): the "
-            "events of one realization would draw different knowledge values. Number the CC events from 0 "
-            "(first_event_number 0) with seed-generator's events_per_realization equal to the run's.")
+            "events of one realization would draw different knowledge values, so every event of this run is "
+            "refused. " + _ALIGNMENT_ADVICE)
+    if required:
+        check_run_alignment(position.event_number, position.first_event_number,
+                            events_per_realization=position.events_per_realization,
+                            seed_generator_events_per_realization=seed_generator_events_per_realization)
     return {"seed_generator_realization": theirs, "aligned": aligned}
 
 
@@ -163,15 +212,15 @@ def read_cc_seeds(context: ActionContext, position: CcPosition, run_seed: int | 
     path = context.optional_input("seeds")
     if path is None:
         raise ConfigurationError("seed_source 'seeds-json' needs the seeds input.", data_source="seeds")
+    alignment = check_seed_generator_alignment(
+        position, int(a.get("seed_generator_events_per_realization", position.events_per_realization)),
+        required=realization_seed_used)
     entry = read_seed_set(path, a["seeds_plugin_name"], position.event_number, position.first_event_number)
     if entry.block_seed is None:
         raise InputError("The seeds entry holds no block_seed; the cc-per-event recipe records it.",
                          data_source="seeds")
     with reading_input("seeds"):
         seeds = CloudComputeSeeds.from_seed_set(entry.as_dict())
-    alignment = check_seed_generator_alignment(
-        position, int(a.get("seed_generator_events_per_realization", position.events_per_realization)),
-        required=realization_seed_used)
     with refusals("the CC event position"):
         event = CloudComputeEvent(position.event_index, position.events_per_realization, position.realization_index,
                                   position.realization_count, run_seed)
