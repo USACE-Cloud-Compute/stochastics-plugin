@@ -58,6 +58,13 @@ def _design(attributes: dict[str, Any]) -> Any:
         return TranspositionSamplingDesign.from_dict(attributes["transposition_design"])
 
 
+def _reads_realization_seed(attributes: dict[str, Any]) -> bool:
+    """Whether a storm-transposition CC event draws from its realization seed: a FullUncertainty run with a
+    knowledge-uncertainty source (the year-block catalog bootstrap). Without one the realizations differ only in
+    their aleatory draws, which come from the event seed."""
+    return attributes["uncertainty_mode"] == "FullUncertainty" and attributes["catalog_uncertainty"] != "none"
+
+
 def precheck(attributes: dict[str, Any]) -> None:
     """Refuse, before any input is fetched, what the families and seed sources cannot serve (exit 2)."""
     mode, per_event = attributes["uncertainty_mode"], attributes["seed_source"] == "seeds-json"
@@ -74,7 +81,7 @@ def precheck(attributes: dict[str, Any]) -> None:
     if attributes["recipe_design_family"] == "rainfall-frequency":
         _mode2.precheck(attributes)
         return
-    if per_event and mode == "FullUncertainty":
+    if per_event and _reads_realization_seed(attributes):
         # The stratum count, hence E, is known only once the design is prepared; the run's numbering is not.
         check_run_alignment(int(attributes["event_number"]), int(attributes["first_event_number"]))
     given = _mode2.set_attributes(attributes, _mode2.MODE2_ONLY)
@@ -106,8 +113,8 @@ def _storm_transposition(context: ActionContext) -> tuple[Any, Any]:
         events = int(work.stratum_count) * int(a["events_per_stratum"])
         position = cc_position(int(a["event_number"]), int(a["first_event_number"]), events,
                                int(a["realization_count"]))
-        knowledge = a["uncertainty_mode"] == "FullUncertainty"
-        seeds, event = read_cc_seeds(context, position, a.get("run_seed"), realization_seed_used=knowledge)
+        seeds, event = read_cc_seeds(context, position, a.get("run_seed"),
+                                     realization_seed_used=_reads_realization_seed(a))
         options.update({"cc_seeds": seeds, "cc_event": event, "realizations": 1})
     else:
         options.update({"master_seed": int(a["master_seed"]), "realizations": int(a["realization_count"])})

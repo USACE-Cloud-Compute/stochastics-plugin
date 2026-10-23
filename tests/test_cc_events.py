@@ -210,6 +210,18 @@ def test_a_misaligned_resample_catalog_run_is_refused_before_any_input(tmp_path:
             cli.validate_payload(cli.load_payload_file(path))
 
 
+def test_full_uncertainty_without_a_knowledge_source_reads_no_realization_seed(sst_store, tmp_path: Path) -> None:
+    # Without catalog_uncertainty the realization seed is never read, so a run numbered from 1 is not refused.
+    from stochastics.recipe.parquet import read_recipe
+
+    store_root, store = sst_store
+    document = _sst_event(EVENTS, uncertainty_mode="FullUncertainty", realization_count="3", first_event_number="1")
+    outcome = _run(document, store_root, tmp_path / "work")[0]
+    assert outcome.summary["seed_generator_alignment"] == {"seed_generator_realization": 1, "aligned": False}
+    recipe = read_recipe(store / OUTPUT / "recipes" / "run" / "events" / str(EVENTS))
+    assert recipe.manifest.configuration["cc_event"]["realization_index"] == 0
+
+
 # -- resample-catalog --------------------------------------------------------------------------------------------
 
 

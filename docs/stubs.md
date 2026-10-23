@@ -141,7 +141,7 @@ one-row recipe.
 
 seed-generator-plugin (bedc5f7, `seed-generator-model.go:29`) gives event n the realization seed of
 `floor(n / events_per_realization)`, counted from the CC event number. Wherever the recipe reads the realization
-seed (`FullUncertainty`, `resample-catalog`) a misaligned run is refused (exit 2) for every one of its events, at
+seed (`FullUncertainty` with `catalog_uncertainty` or Mode 2, `resample-catalog`) a misaligned run is refused (exit 2) for every one of its events, at
 the precheck before any input is fetched: number the CC events from 0 (`first_event_number: 0`) with
 seed-generator's `events_per_realization` equal to E (`seed_generator_events_per_realization` declares it when it
 differs). Elsewhere the alignment is recorded in the summary.
