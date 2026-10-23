@@ -181,3 +181,17 @@ def test_directory_outputs_round_trip_through_their_index(tmp_path: Path) -> Non
         checkpoint.fetch_directory(store, "prefix", tmp_path / "copy2", "recipe")
     with pytest.raises(InputError, match="has no index"):
         checkpoint.fetch_directory(store, "elsewhere", tmp_path / "copy3", "recipe")
+
+
+def test_worker_and_download_settings_are_left_out_of_the_run_identity(tmp_path: Path) -> None:
+    # How many workers run, their memory budget, and where and whether AORC is downloaded choose how a run executes,
+    # not what it computes: a rerun that changes only these skips with the same run key.
+    assert checkpoint.NON_IDENTITY_ATTRIBUTES == frozenset({
+        "aorc_source", "worker_count", "memory_per_worker_megabytes", "confirm_archive_download", "archive_base_url"})
+    _, _, action, counter, run = _setup(tmp_path, {"worker_count": "1", "memory_per_worker_megabytes": "512"})
+    first = run()
+    action.attributes.update({"worker_count": "2", "memory_per_worker_megabytes": "1024"})
+    second = run()
+    assert (second.status, second.run_key, counter.calls) == ("skipped", first.run_key, 1)
+    identity = json.loads((tmp_path / "stores" / "FFRD" / MARKER).read_text())["identity"]["attributes"]
+    assert not {"worker_count", "memory_per_worker_megabytes"} & set(identity)

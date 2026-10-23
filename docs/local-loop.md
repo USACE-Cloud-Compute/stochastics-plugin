@@ -96,7 +96,8 @@ an empty one that makes cccli panic (`assignment to entry in nil map`). The loca
 
 - Exit codes drive retries: 4 (transient: store or network) and 5 (resources) are retryable; 1, 2, 3, 6 and 7
   are not. The manifests set `retry_attempts`; the local plugin manifest sets 0 so failures stay visible.
-- A retry is idempotent: each action's run key is a SHA-256 of its attributes, input digests, output keys and the
+- A retry is idempotent: each action's run key is a SHA-256 of its attributes (without the worker count, the
+  memory budget and the AORC download settings, which do not change the outputs), input digests, output keys and the
   plugin and engine identities. A marker with the same run key and every listed object present skips the action;
   outputs are uploaded to `<key>.partial-<run key prefix>` and promoted before the marker is written, and a stale
   marker is deleted before any promotion. A retry inside the same container after a failed publish reuses the
