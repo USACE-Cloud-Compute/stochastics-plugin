@@ -75,17 +75,23 @@ def _set_output(document: dict[str, Any], name: str) -> None:
 def _engine(chain) -> dict[str, Any]:
     """The recipe, the catalog and the derived names, read directly through the engine."""
     from stochastics.catalog.blob import load_blob
+    from stochastics.catalog.readers import read_geojson_polygon
     from stochastics.exports.hms_grid import storm_file_name
+    from stochastics.geometry import rasterize, watershed_anchor
     from stochastics.recipe.parquet import read_recipe
 
     catalog, header, data_valid = load_blob(SHG_FIXTURE / "shg-storms.pyhcatlg")
+    polygon = read_geojson_polygon(SHG_FIXTURE / "watershed.geojson", source_crs="EPSG:5070",
+                                   target_crs=catalog.grid.crs)
     recipe = read_recipe(chain["out"] / "recipes" / "shg-point-estimate")
     names = [storm_file_name(storm.storm_date, 6, entry.source_rank) for storm, entry in
              zip(catalog.storms, header, strict=True)]
     columns = recipe.events().columns
     row = int(np.flatnonzero(np.asarray(columns["event_index"]) == EVENT_INDEX)[0])
     return {"catalog": catalog, "header": header, "recipe": recipe, "names": names,
-            "storm": int(columns["storm_index"][row]), "event_start": int(columns["event_start"][row])}
+            "storm": int(columns["storm_index"][row]), "event_start": int(columns["event_start"][row]),
+            "anchor": watershed_anchor(rasterize(polygon, catalog.grid)),
+            "sources": [catalog.grid.flat_index(s.source_row, s.source_column) for s in catalog.storms]}
 
 
 def test_chain_computes_then_skips(chain) -> None:
@@ -111,7 +117,8 @@ def test_storms_csv_equals_the_engine_tables(chain) -> None:
 
     engine = _engine(chain)
     rows = storms_rows_from_recipe(engine["recipe"], grid=engine["catalog"].grid, storm_paths=engine["names"],
-                                   basin_path=TEMPLATE, realization=0)
+                                   basin_path=TEMPLATE, realization=0, watershed_anchor=engine["anchor"],
+                                   source_placements=engine["sources"])
     folder = chain["products"] / "storms-csv"
     assert (folder / "storms.csv").read_bytes() == format_storms_csv(rows).encode("utf-8")
     assert (folder / "storms.weights.csv").read_bytes() == format_weights_csv(rows).encode("utf-8")
@@ -427,7 +434,7 @@ def test_hms_grid_413_metres_and_offset_rule(chain, tmp_path: Path) -> None:
                                 event_index=None, aorc_chunk_source=None,
                                 grid_modified_time="2026-10-22T04:00:00-05:00")
     action = document["actions"][0]
-    action["inputs"] = [s for s in action["inputs"] if s["name"] in ("recipe", "catalog")]
+    action["inputs"] = [s for s in action["inputs"] if s["name"] in ("recipe", "catalog", "watershed")]
     _set_output(document, "metres")
     _run(document, chain["store_root"], tmp_path / "work")
     folder = chain["store"] / SHG_OUTPUT / "events" / "metres"
@@ -439,8 +446,7 @@ def test_hms_grid_413_metres_and_offset_rule(chain, tmp_path: Path) -> None:
     rows = storms_rows_from_recipe(engine["recipe"], grid=catalog.grid, storm_paths=engine["names"],
                                    basin_path=TEMPLATE, realization=0, storm_center_unit="metre",
                                    storm_center_rule="grid-center-minus-offset", storm_centers=centers,
-                                   source_placements=[catalog.grid.flat_index(s.source_row, s.source_column)
-                                                      for s in catalog.storms])
+                                   watershed_anchor=engine["anchor"])
     assert (folder / "storms-csv" / "storms.csv").read_bytes() == format_storms_csv(rows).encode("utf-8")
 
 
@@ -517,6 +523,41 @@ def test_unrouted_event_writes_a_notice(chain, tmp_path: Path, monkeypatch) -> N
     assert outcome.summary["files"] == ["shg-event-2.not-routed.json"]
 
 
+def test_storms_csv_needs_the_watershed_for_its_anchor(chain, tmp_path: Path) -> None:
+    # The storm centre is measured from the watershed's anchor cell, which only the watershed gives.
+    document = _export_document(export_formats='["storms-csv"]', event_index=None)
+    action = document["actions"][0]
+    action["inputs"] = [s for s in action["inputs"] if s["name"] in ("recipe", "catalog")]
+    _set_output(document, "no-watershed")
+    with pytest.raises(InputError, match="watershed") as caught:
+        _run(document, chain["store_root"], tmp_path / "work")
+    assert caught.value.exit_code == 3
+
+
+def test_the_storms_csv_anchor_is_the_watersheds_whatever_the_placement(chain) -> None:
+    # Rows at the identity placement give the storm's own centre; any other placement moves it by anchor - placement.
+    from pyproj import Transformer
+    from stochastics.exports.hms_grid import STORM_CENTER_UNITS
+    from stochastics.exports.storms_csv import read_storms_csv
+
+    engine = _engine(chain)
+    catalog, recipe = engine["catalog"], engine["recipe"]
+    grid = catalog.grid
+    anchor_row, anchor_column = engine["anchor"]
+    events = recipe.events().columns
+    transformer = Transformer.from_crs(grid.crs, STORM_CENTER_UNITS["us-survey-foot"], always_xy=True)
+    rows = read_storms_csv((chain["products"] / "storms-csv" / "storms.csv").read_text(encoding="utf-8"))
+    routed = [i for i in range(len(events["event_index"])) if int(events["status"][i]) == 0]
+    assert len(rows) == len(routed)
+    for row, i in zip(rows, routed, strict=True):
+        storm = catalog.storms[int(events["storm_index"][i])]
+        placement_row, placement_column = divmod(int(events["placement_index"][i]), grid.columns)
+        x0, y0 = grid.cell_center(storm.source_row, storm.source_column)
+        x, y = transformer.transform(x0 + (anchor_column - placement_column) * grid.cell_width,
+                                     y0 + (anchor_row - placement_row) * grid.cell_height)
+        assert (row.x, row.y) == (pytest.approx(float(x), abs=1e-6), pytest.approx(float(y), abs=1e-6))
+
+
 def test_recipe_of_another_catalog_is_an_input_error(chain, tmp_path: Path) -> None:
     document = _export_document(export_formats='["storms-csv"]')
     document["actions"][0]["inputs"][1]["paths"]["default"] = "{ATTR::scenario}/data/catalog/shg-storms-mm.pyhcatlg"
@@ -549,3 +590,116 @@ def test_the_grid_is_byte_stable_across_runs(chain, tmp_path: Path) -> None:
         _run(document, chain["store_root"], tmp_path / name)
         texts.append((chain["store"] / SHG_OUTPUT / "events" / name / "hms-grid" / "shg.grid").read_bytes())
     assert texts[0] == texts[1] == (chain["products"] / "hms-grid" / "shg.grid").read_bytes()
+
+
+def test_a_cc_per_event_row_carries_its_cc_event_number(chain, tmp_path: Path) -> None:
+    # hms-runner matches a storms.csv row by EventNumber == the CC event identifier, so the row of CC event 9
+    # (realization 1, event 3 of a run of 2 x 6 events numbered from 0) must be numbered 9, not event_index + 1.
+    import json
+
+    from stochastics.exports.storms_csv import read_storms_csv
+
+    seeds = [{"seeds": {"stochastics-plugin": {"event_seed": 1000 + n, "block_seed": 7,
+                                               "realization_seed": 50 + n // 6}}} for n in range(12)]
+    (chain["out"] / "seeds-cc.json").write_text(json.dumps(seeds), encoding="utf-8")
+    document = payload_document("hec-exports")
+    sample, export = document["actions"]
+    sample["attributes"].pop("master_seed")
+    sample["attributes"].update({"seed_source": "seeds-json", "event_number": "9", "first_event_number": "0",
+                                 "uncertainty_mode": "FullUncertainty", "realization_count": "2"})
+    seeds_key = "{ATTR::scenario}/{ATTR::output_root}/seeds-cc.json"
+    sample["inputs"].append({"name": "seeds", "paths": {"default": seeds_key}, "data_paths": {}, "store_name": "FFRD"})
+    recipe_key = "{ATTR::scenario}/{ATTR::output_root}/recipes/cc/events/9"
+    sample["outputs"][0]["paths"]["default"] = recipe_key
+    export["inputs"][0]["paths"]["default"] = recipe_key
+    export["attributes"].update({"export_formats": '["storms-csv", "hms-met"]', "event_index": "9",
+                                 "first_event_number": "0"})
+    export["outputs"][0]["paths"]["default"] = "{ATTR::scenario}/{ATTR::output_root}/events/cc-event-9"
+    _run(document, chain["store_root"], tmp_path / "work")
+    folder = chain["out"] / "events" / "cc-event-9"
+    rows = read_storms_csv((folder / "storms-csv" / "storms.csv").read_text(encoding="utf-8"))
+    assert [row.event_number for row in rows] == [9]
+    assert (folder / "hms-met" / "SST.met").is_file()
+    # Without first_event_number the CC event number is unknown: refused (exit 2).
+    export["attributes"].pop("first_event_number")
+    export["outputs"][0]["paths"]["default"] = "{ATTR::scenario}/{ATTR::output_root}/events/cc-event-9-unnumbered"
+    with pytest.raises(ConfigurationError, match="set first_event_number") as caught:
+        _run(document, chain["store_root"], tmp_path / "work-unnumbered")
+    assert caught.value.exit_code == 2
+
+
+def test_the_export_time_and_grid_arithmetic_is_the_engines(chain, tmp_path: Path, spy) -> None:
+    """Ticks, record stamps, the grid start, SHG cells and RainyDay days come from Stochastics, not the plugin."""
+    ticks = spy("stochastics.identity", "datetime_from_ticks")
+    stamps = spy("stochastics.exports.dss", "storm_stamps")
+    grid_start = spy("stochastics.exports.dss", "storm_grid_start")
+    cell = spy("stochastics.archive.mirror.extract", "grid_lower_left_cell")
+    footprint = spy("stochastics.archive.mirror.extract", "footprint_lower_left")
+    storm_days = spy("stochastics.exports.rainyday", "storm_days")
+    day_range = spy("stochastics.exports.rainyday", "day_range")
+    windows = spy("stochastics.exports.rainyday", "day_windows")
+    document = _export_document()
+    _set_output(document, "engine-arithmetic")
+    outcome, = _run(document, chain["store_root"], tmp_path / "work")
+    engine = _engine(chain)
+    storm = engine["catalog"].storms[engine["storm"]]
+    assert ticks and ticks[0][0][0] == engine["event_start"]
+    assert any(args[1:] == (1,) for args, _ in stamps)  # the first record of each storm, for the .grid
+    assert grid_start == [((storm.storm_date,), {})]
+    assert cell and storm_days == [((storm.storm_date, storm.steps), {"step_hours": float(storm.step_hours)})]
+    assert windows and outcome.summary["netcdf"]["days"] == ["1980-05-01", "1980-05-02"]
+    range_document = _export_document(export_formats='["netcdf"]', event_index=None, rainyday_first_day="1980-05-03",
+                                      rainyday_last_day="1980-05-03", rainyday_file_prefix="SHG")
+    _set_output(range_document, "engine-day-range")
+    _run(range_document, chain["store_root"], tmp_path / "work-range")
+    assert day_range[-1] == ((datetime(1980, 5, 3), datetime(1980, 5, 3)), {})  # storm_days reads it too
+    inch = _export_document(export_formats='["dss-precipitation"]', dss_grid_source="catalog",
+                            dss_include_temperature=None)
+    _set_output(inch, "engine-footprint")
+    with pytest.raises(ConfigurationError):
+        _run(inch, chain["store_root"], tmp_path / "work-inch")
+    assert footprint and footprint[0][0][1:] == (storm.footprint_row, storm.footprint_column)
+
+
+def test_a_whole_run_storms_csv_is_numbered_from_first_event_number(chain, tmp_path: Path) -> None:
+    # hms-runner matches EventNumber == CC_EVENT_IDENTIFIER: under CC events numbered from first_event_number the
+    # row of the recipe's event e must carry e + first_event_number, so the offset defaults to first_event_number.
+    from stochastics.exports.storms_csv import read_storms_csv
+
+    numbers = {}
+    for name, attributes in (("from-0", {"first_event_number": "0"}),
+                             ("from-0-explicit-1", {"first_event_number": "0", "event_number_offset": "1"}),
+                             ("unnumbered", {})):
+        document = _export_document(export_formats='["storms-csv", "hms-met"]', **attributes)
+        _set_output(document, f"numbering-{name}")
+        outcome, = _run(document, chain["store_root"], tmp_path / f"work-{name}")
+        folder = chain["store"] / SHG_OUTPUT / "events" / f"numbering-{name}"
+        rows = read_storms_csv((folder / "storms-csv" / "storms.csv").read_text(encoding="utf-8"))
+        numbers[name] = [row.event_number for row in rows]
+        number = EVENT_INDEX + (0 if name == "from-0" else 1)
+        row = next(r for r in rows if r.event_number == number)
+        assert outcome.summary["hms_met"]["storm_center"] == [row.x, row.y]
+    engine = _engine(chain)
+    routed = [int(i) for i, status in zip(engine["recipe"].events()["event_index"], engine["recipe"].events()["status"],
+                                          strict=True) if int(status) == 0]
+    assert numbers["from-0"] == routed
+    assert numbers["from-0-explicit-1"] == numbers["unnumbered"] == [i + 1 for i in routed]
+
+
+def test_a_rainyday_day_with_a_utc_offset_is_refused(chain, tmp_path: Path) -> None:
+    # The archive's days are naive UTC days; a day given with an offset names no single archive day.
+    document = _export_document(export_formats='["netcdf"]', event_index=None,
+                                rainyday_first_day="1980-05-03T00:00:00-05:00", rainyday_last_day="1980-05-03")
+    _set_output(document, "rainyday-offset")
+    with pytest.raises(ConfigurationError, match="rainyday_first_day .*naive UTC date") as caught:
+        _run(document, chain["store_root"], tmp_path / "work")
+    assert caught.value.exit_code == 2
+
+
+def test_the_control_end_is_the_engines(chain, tmp_path: Path, spy) -> None:
+    calls = spy("stochastics.exports.hms_met", "control_end")
+    document = _export_document(export_formats='["hms-met"]', simulation_duration_hours="9")
+    _set_output(document, "control-end")
+    _run(document, chain["store_root"], tmp_path / "work")
+    engine = _engine(chain)
+    assert calls == [((engine["catalog"].storms[engine["storm"]].storm_date, 9), {})]

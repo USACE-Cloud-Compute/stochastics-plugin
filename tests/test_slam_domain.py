@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from stochastics_plugin import cli
-from stochastics_plugin.errors import ConfigurationError
+from stochastics_plugin.errors import ConfigurationError, InputError
 from tests.conftest import SLAM_FIXTURE, SLAM_OUTPUT, payload_document, seed_slam_store, write_payload
 
 pytestmark = pytest.mark.engine
@@ -197,3 +198,86 @@ def test_scan_geometry_refuses_slam_attributes(tmp_path: Path) -> None:
     document["actions"][0]["attributes"]["domain_bootstrap_seed"] = "5"
     with pytest.raises(ConfigurationError, match="belong to domain_method 'slam'"):
         _run(document, store_root, tmp_path / "work")
+
+
+def test_a_record_year_the_cache_lacks_is_an_input_error(tmp_path: Path) -> None:
+    # The cache holds the stores 1980 to 1987; the engine's lookup of 1979 is a LookupError, an unreadable input.
+    store_root, _ = _store(tmp_path)
+    with pytest.raises(InputError, match="1979") as caught:
+        _run(_document(record_first_year="1979"), store_root, tmp_path / "work")
+    assert caught.value.exit_code == 3
+
+
+def test_a_record_the_stores_do_not_cover_is_refused_before_any_chunk_is_fetched(tmp_path: Path, served,
+                                                                                monkeypatch) -> None:
+    from stochastics.archive.fetch import HttpObjectSource
+
+    store_root, _ = _store(tmp_path)
+    defaults = HttpObjectSource.__init__.__defaults__
+    monkeypatch.setattr(HttpObjectSource.__init__, "__defaults__", (served.url, *defaults[1:]))
+    # The source serves the stores 1980 to 1987: 1979 has none, refused before a precipitation chunk is fetched.
+    document = _document(aorc_chunk_source="archive", confirm_archive_download="true", record_first_year="1979")
+    document["inputs"] = document["inputs"][:1]
+    with pytest.raises(InputError, match="record years 1979 have no AORC store at the source") as caught:
+        _run(document, store_root, tmp_path / "work-archive")
+    assert caught.value.exit_code == 3
+    assert not [r for r in served.anonymous_requests() if "APCP_surface/" in r.path]
+    # The cache route refuses the same record at the same point.
+    with pytest.raises(InputError, match="record years 1979 have no AORC store in the aorc_cache input"):
+        _run(_document(record_first_year="1979"), store_root, tmp_path / "work-cache")
+
+
+def test_record_days_no_store_holds_are_refused(tmp_path: Path, monkeypatch) -> None:
+    import numpy as np
+    from stochastics.archive import stamps
+
+    store_root, _ = _store(tmp_path)
+    original = stamps.read_store_coordinates
+
+    def late_start(cache, year):
+        # A store whose time axis starts on 3 May, as the 1979 store starts on 1 February.
+        coordinates = original(cache, year)
+        time = np.asarray(coordinates.time)
+        return SimpleNamespace(latitude=coordinates.latitude, longitude=coordinates.longitude,
+                               time=time[time >= np.datetime64(f"{year}-05-03T00:00:00")])
+
+    monkeypatch.setattr(stamps, "read_store_coordinates", late_start)
+    with pytest.raises(InputError, match="holds a stamp of the record days 1980-05-01, 1980-05-02") as caught:
+        _run(_document(), store_root, tmp_path / "work")
+    assert caught.value.exit_code == 3
+
+
+@pytest.mark.parametrize("attributes", [{"aorc_source": "signed-mirror"}, {"confirm_archive_download": "true"},
+                                        {"archive_base_url": "https://mirror.example/aorc"}],
+                         ids=["aorc_source", "confirm_archive_download", "archive_base_url"])
+def test_download_settings_with_the_cache_input_are_refused(tmp_path: Path, attributes: dict) -> None:
+    # The aorc_cache input serves the record, so a download setting would be ignored: refused (exit 2).
+    name = next(iter(attributes))
+    with pytest.raises(ConfigurationError, match=name) as caught:
+        cli.validate_payload(cli.load_payload_file(write_payload(_document(**attributes), tmp_path)))
+    assert caught.value.exit_code == 2
+
+
+def test_the_record_days_window_and_coarsening_are_the_engines(tmp_path: Path, served, monkeypatch, spy) -> None:
+    """Season days, the search-window grid, day stamps, scan ranges and the coarsened reader come from Stochastics."""
+    season = spy("stochastics.domain", "season_days")
+    window = spy("stochastics.domain", "search_window_grid")
+    reader = spy("stochastics.domain", "coarsened_day_reader")
+    stamps = spy("stochastics.exports.rainyday", "day_stamps")
+    ranges = spy("stochastics.exports.rainyday", "day_scan_ranges")
+    store_root, _ = _store(tmp_path)
+    outcome, = _run(_document(coarsen_to_kilometres="2", domain_values="[1.5]"), store_root, tmp_path / "work")
+    assert outcome.summary["coarsening_factor"] == 2
+    assert season and season[0][0] == (1980, 1987, "0501", "0503")
+    assert window and reader and reader[0][0][1:] == (2, "mean")
+    assert any(len(args[0]) == len(DAYS) for args, _ in stamps)  # the record check reads every day at once
+    from stochastics.archive.fetch import HttpObjectSource
+
+    defaults = HttpObjectSource.__init__.__defaults__
+    monkeypatch.setattr(HttpObjectSource.__init__, "__defaults__", (served.url, *defaults[1:]))
+    document = _document(aorc_chunk_source="archive", confirm_archive_download="true")
+    document["inputs"] = document["inputs"][:1]
+    document["outputs"][0]["paths"] = {
+        "transposition_domains": "{ATTR::scenario}/{ATTR::output_root}/domain/archive.geojson"}
+    _run(document, store_root, tmp_path / "work-archive")
+    assert ranges and len(ranges[-1][0][0]) == len(DAYS)

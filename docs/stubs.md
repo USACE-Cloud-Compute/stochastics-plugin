@@ -122,8 +122,12 @@ study, so the seed is not a per-event seed. `slam-compatible` uses SLAM's fixed 
 Refused (exit 2): a seed missing (corrected) or given (slam-compatible), `domain_values` missing (SIM, SIG) or given
 (`none`), a season that ends before it starts or holds no day, `record_last_year` before `record_first_year`, the
 scan-geometry attributes (`geometry_name`, `build_sampling_map`) with `slam` and the SLAM attributes with
-`scan-geometry`, an unconfirmed download, a search window that misses the grid, every engine refusal. A cache that
-lacks a needed chunk or store is an input error (exit 3).
+`scan-geometry`, an unconfirmed download, a download setting (`aorc_source: signed-mirror`, `archive_base_url`,
+`confirm_archive_download: true`) with `aorc_chunk_source: cache-input`, a search window that misses the grid, every
+engine refusal. A cache that
+lacks a needed chunk or store is an input error (exit 3); a record year without a store, or a record day of which
+no store holds a stamp (the 1979 store starts on 1979-02-01), is refused as one before any precipitation chunk is
+fetched.
 
 ## Per-event seeding (Stochastics contracts revision 37)
 
@@ -135,15 +139,21 @@ formula of the Mode 2 contract (`offset = event_number - first_event_number`, `r
 `resample-catalog` takes `events_per_realization`) and calls the generator with `cc_seeds` and
 `CloudComputeEvent(event_index, E, realization_index, realization_count, run_seed)` (`resample-catalog`:
 `cc_knowledge_draws`). `run_seed` is a payload attribute, one value for the whole run. The recipe key carries the
-event number: `recipes/<run>/events/{ENV::CC_EVENT_NUMBER}/`; `export-event` then exports `event_index` 0 of that
-one-row recipe.
+event number: `recipes/<run>/events/{ENV::CC_EVENT_NUMBER}/`. `export-event` exports that one-row recipe with
+`event_index` the CC event number and `first_event_number` (required) the run's: its `storms.csv` row carries the
+CC event number, `first_event_number + realization_index x event_count + event_index` from the recipe's `cc_event`,
+which is the `EventNumber` hms-runner matches. A whole-run recipe exported per CC event numbers its rows
+`event_index + event_number_offset`, the offset defaulting to `first_event_number` when that is given (else 1), so
+the row of recipe event e is CC event e + `first_event_number`.
 
 seed-generator-plugin (bedc5f7, `seed-generator-model.go:29`) gives event n the realization seed of
 `floor(n / events_per_realization)`, counted from the CC event number. Wherever the recipe reads the realization
-seed (`FullUncertainty`, `resample-catalog`) a different realization is refused (exit 2): number the CC events from
-0 (`first_event_number: 0`) with seed-generator's `events_per_realization` equal to E
-(`seed_generator_events_per_realization` declares it when it differs). Elsewhere the alignment is recorded in the
-summary.
+seed (`FullUncertainty` with `catalog_uncertainty` or Mode 2, `resample-catalog`) a misaligned run is refused (exit 2) for every one of its events, at
+the precheck before any input is fetched: number the CC events from 0 (`first_event_number: 0`) with
+seed-generator's `events_per_realization` equal to E (`seed_generator_events_per_realization` declares it when it
+differs). Elsewhere the alignment is recorded in the summary. The check models seed-generator's `RealizationModel`
+(the `realization-seed-generation` action), the supported model; its `BlockModel` actions number events from 1 and
+size realizations by Poisson block counts, so their `seeds.json` serves only runs that read no realization seed.
 
 Refused (exit 2): `Predictive` with `seeds-json` (whole-run only), `realization_count` other than 1 outside
 `FullUncertainty`, an event outside `[0, R x E)`, `run_seed` without `seeds-json`, a Latin hypercube with consumers
@@ -238,7 +248,8 @@ finds its checkpoint.
 - The valid transposition region of the STAC tree is polygonized by the plugin (`_stac.valid_transposition_region`):
   stormhub's union of the kernel footprints at the valid stride-4 placements, which the engine's `statistics_grid`
   builds but does not return; a test checks the polygon's all-touched mask equals the engine's statistics region.
-- `build-domain` has no `aorc_source`: its probe download runs `stochastics archive geometry`, whose `--source s3`
-  reads only the process environment (the job-role route needs a source object the command cannot take).
+- `build-domain` `scan-geometry` has no `aorc_source` (the `slam` method has one): its probe download runs
+  `stochastics archive geometry`, whose `--source s3` reads only the process environment (the job-role route
+  needs a source object the command cannot take).
 - The materialization adapter (`stochastics.forcing.materialized` 1.0, split design §7.6) is planned in
   Stochastics; `export-event` will gain its profiles when it exists.

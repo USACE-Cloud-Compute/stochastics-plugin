@@ -11,10 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from stochastics_plugin.errors import ConfigurationError
+from stochastics_plugin.errors import ConfigurationError, InputError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 
-__all__ = ["Binding", "bind_geometry", "load_catalog", "normal_grid_margin", "storm_dates", "storm_reach"]
+__all__ = ["Binding", "bind_geometry", "load_catalog", "normal_grid_margin", "storm_dates", "storm_reach",
+           "watershed_anchor"]
 
 
 def load_catalog(path: Path) -> tuple[Any, Any, Any]:
@@ -100,11 +101,54 @@ def _polygon(path: Path, name: str, source_crs: str, target_crs: str) -> Any:
     return polygon
 
 
+def watershed_anchor(context: ActionContext, catalog: Any) -> tuple[int, int]:
+    """Return the anchor cell of the ``watershed`` input on the catalog grid.
+
+    The polygon is read and rasterized as ``bind_geometry`` does, and the anchor is
+    ``stochastics.geometry.watershed_anchor`` of that mask: the anchor of the valid-placement region the recipe's
+    placements index.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The action, whose ``watershed`` input and ``polygon_coordinate_reference_system`` are read.
+    catalog : stochastics.catalog.StormCatalog
+        The catalog whose grid the placements index.
+
+    Returns
+    -------
+    tuple of int
+        ``(anchor_row, anchor_column)``.
+
+    Raises
+    ------
+    InputError
+        When the action declares no ``watershed`` input (exit 3).
+    ConfigurationError
+        When the polygon is invalid or covers no cell of the catalog grid (exit 2).
+    """
+    from stochastics.geometry import watershed_anchor as anchor_of
+    from stochastics.geometry.spatial import rasterize
+
+    path = context.optional_input("watershed")
+    if path is None:
+        raise InputError("The storm centres are measured from the watershed's anchor cell: declare the watershed "
+                         "input the recipe was sampled with.", data_source="watershed")
+    polygon = _polygon(path, "watershed", context.attributes["polygon_coordinate_reference_system"],
+                       catalog.grid.crs)
+    with refusals("the watershed anchor"):
+        mask = rasterize(polygon, catalog.grid)
+        if len(mask.cell_indices) == 0:
+            raise ConfigurationError("The watershed polygon covers no cell of the catalog grid.",
+                                     data_source="watershed")
+        return anchor_of(mask)
+
+
 def storm_reach(region: Any) -> int:
     """Return the farthest any valid placement moves a storm, in whole cells.
 
-    The reach is the largest ``|rows|`` or ``|columns|`` of ``stochastics.normalization.storm_displacement`` over the
-    region's placements (0 for the identity alone).
+    The reach is ``stochastics.normalization.storm_reach``: the largest ``|rows|`` or ``|columns|`` of
+    ``storm_displacement`` over the region's placements (0 for the identity alone).
 
     Parameters
     ----------
@@ -116,11 +160,10 @@ def storm_reach(region: Any) -> int:
     int
         The reach in cells.
     """
-    from stochastics.normalization import storm_displacement
+    from stochastics.normalization import storm_reach as reach_of
 
     with refusals("the storm displacements"):
-        return max((max(abs(r), abs(c)) for r, c in (storm_displacement(region, int(p))
-                                                      for p in region.placement_indices)), default=0)
+        return reach_of(region)
 
 
 def normal_grid_margin(attributes: dict[str, Any], region: Any) -> int:

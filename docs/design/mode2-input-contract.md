@@ -24,7 +24,7 @@ It does no routing and no science of its own. Every value comes from an existing
 the stratified sampler, the Numerics quantile, the areal-reduction interpolation, the
 month and pattern pools, and `compute_scale_factor`.
 
-These are its keyword inputs:
+These are its keyword inputs (`cc_seeds` and `cc_event` select the per-event layout):
 
 | Keyword | Type | Required |
 |---|---|---|
@@ -116,7 +116,7 @@ This is one of three choices:
 | `areal_reduction_source` | Extra attributes | Stochastics call | Valid for |
 |---|---|---|---|
 | `none` | none | (no factor) | basin-average curves only (the generator refuses a factor for them) |
-| `nureg-cr7271-table` | `drainage_area` (mi² or km², following `unit_system`), `huc2_region` (`01` to `18`, a number, or the region name) | `stochastics.frequency.arf_table.estimate_areal_reduction(drainage_area, region, unit_system)`. It reads the bundled `hydroforcing.frequency.arf-table` 1.0 (section 27). Its warnings go into the job summary. | point curves |
+| `nureg-cr7271-table` | `drainage_area` (mi² or km², following `unit_system`), `hydrologic_unit_region` (`01` to `18`, a number, or the region name) | `stochastics.frequency.arf_table.estimate_areal_reduction(drainage_area, region, unit_system)`. It reads the bundled `hydroforcing.frequency.arf-table` 1.0 (section 27). Its warnings go into the job summary. | point curves |
 | `supplied` | `areal_reduction_factor`: the `ArealReductionFactor.to_dict` object (`fixed_factor`, `durations_hours`, `factors`, `extrapolation`) | `stochastics.frequency.arf_table.ArealReductionFactor.from_dict` | point curves |
 
 Optional attribute `areal_reduction_uncertainty` (knowledge modes, point curves): the
@@ -193,7 +193,7 @@ things.
 | `seasonality_month_weights` | array of 12 numbers ≥ 0 | yes | `seasonality` |
 | `seasonality_uncertainty` | object (section 2.5) | no | `seasonality_uncertainty` |
 | `areal_reduction_source` | `none`, `nureg-cr7271-table`, `supplied` | yes | `areal_reduction` |
-| `drainage_area`, `huc2_region` | number, string | with `nureg-cr7271-table` | (to `estimate_areal_reduction`) |
+| `drainage_area`, `hydrologic_unit_region` | number, string | with `nureg-cr7271-table` | (to `estimate_areal_reduction`) |
 | `areal_reduction_factor` | object (section 2.4) | with `supplied` | `areal_reduction` |
 | `areal_reduction_uncertainty` | object (section 2.4) | no | `areal_reduction_uncertainty` |
 | `pattern_scaling_mode` | `entire_pattern`, `peak_duration_window` | no (default `entire_pattern`) | `scaling_mode` |
@@ -216,7 +216,7 @@ fetched. The engine refusals keep their stable codes (`RecipeValidationError.cod
 | precheck | `uncertainty_mode: Predictive` with `seed_source: seeds-json` | plugin (mirrors the engine's `cc-seeds` refusal) | 2 |
 | precheck | `realization_count` ≠ 1 outside `FullUncertainty` | plugin (mirrors the engine) | 2 |
 | precheck | `areal_reduction_source` and its companion attributes are consistent | plugin | 2 |
-| precheck | `event_manifest` output declared (no section 10 view of a Mode 2 recipe: `MANIFEST_VIEW_DESIGNS` is SST only) | plugin | 2 |
+| configuration | `event_manifest` output declared (no section 10 view of a Mode 2 recipe: `MANIFEST_VIEW_DESIGNS` is SST only); refused when the action starts, after its inputs are fetched and before any is read | plugin | 2 |
 | precheck | `magnitude_stratification` parses (`from_dict`) | `MagnitudeStratification.from_dict` under `refusals` | 2 |
 | precheck | With `seeds-json`: offset = `event_number − first_event_number` lies in `[0, realization_count × number_of_bins × events_per_magnitude_bin)` | plugin | 2 |
 | input | `seeds.json` unreadable, the event is outside the array, no entry for the plugin, a seed is not 64-bit, `block_seed` is absent | `read_seed_set`, `CloudComputeSeeds.from_seed_set` under `reading_input` | 3 |

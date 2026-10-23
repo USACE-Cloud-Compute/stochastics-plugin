@@ -26,17 +26,19 @@ export asset carrying its ``file:checksum`` and ``file:size`` (``ExportFile``).
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import io
 import json
 import logging
 import posixpath
 import shutil
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from stochastics_plugin.errors import ConfigurationError, InputError
+from stochastics_plugin.errors import ConfigurationError, InputError, PluginError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 
 __all__ = ["CATALOG_BLOB_ASSET", "STAC_FORMAT", "catalog_stac_item", "read_domain_polygon",
@@ -264,6 +266,18 @@ def _json(path: Path) -> dict[str, Any]:
         return json.loads(path.read_bytes().decode("utf-8"))
 
 
+@contextlib.contextmanager
+def _catalog_stac_fields(what: str) -> Iterator[None]:
+    """Turn a member missing from a catalog_stac document, or of the wrong type, into an input error (exit 3)."""
+    try:
+        yield
+    except PluginError:
+        raise
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as error:
+        raise InputError(f"The catalog_stac {what} is malformed: {type(error).__name__}: {error}",
+                         data_source="catalog_stac") from error
+
+
 def catalog_stac_item(root: Path, duration_hours: int, rank: int, storm_date: datetime,
                       catalog_checksums: dict[str, Path]) -> tuple[dict[str, Any], str]:
     """Return the catalog tree's item of a storm and its collection id, checked against the catalog.
@@ -300,19 +314,22 @@ def catalog_stac_item(root: Path, duration_hours: int, rank: int, storm_date: da
         raise InputError(f"catalog_stac holds no {collection_id}/collection.json (a {duration_hours}-hour catalog).",
                          data_source="catalog_stac")
     collection = _json(collection_path)
-    asset = collection.get("assets", {}).get(CATALOG_BLOB_ASSET)
+    with _catalog_stac_fields("collection"):
+        asset = collection.get("assets", {}).get(CATALOG_BLOB_ASSET)
+        recorded = None if asset is None else asset.get("file:checksum")
     if asset is None:
         raise InputError("The catalog_stac collection lists no catalog_blob asset.", data_source="catalog_stac")
     for name, path in catalog_checksums.items():
         checksum = stac.file_checksum(path)
-        if asset.get("file:checksum") != checksum:
-            raise InputError(f"catalog_stac describes the blob {asset.get('file:checksum')}, not the {name} input "
+        if recorded != checksum:
+            raise InputError(f"catalog_stac describes the blob {recorded}, not the {name} input "
                              f"({checksum}).", data_source="catalog_stac")
     item_path = root / collection_id / str(rank) / f"{rank}.json"
     if not item_path.is_file():
         raise InputError(f"catalog_stac holds no item for rank {rank}.", data_source="catalog_stac")
     item = _json(item_path)
-    start = item.get("properties", {}).get("start_datetime")
+    with _catalog_stac_fields(f"item of rank {rank}"):
+        start = item.get("properties", {}).get("start_datetime")
     if start != storm_date.strftime(_STAC_TIME):
         raise InputError(f"The catalog_stac item of rank {rank} starts at {start}, not at the catalog storm's "
                          f"{storm_date.strftime(_STAC_TIME)}.", data_source="catalog_stac")
@@ -375,9 +392,12 @@ def write_event_item(directory: Path, item: dict[str, Any], written: list[str], 
 
     with refusals("the event's STAC item"):
         exports = tuple(_export(stac, directory, relative) for relative in written)
-        document = stac.storm_item_document(_storm_item(stac, item, exports),
-                                            duration_hours=_duration(item), bounds=item.get("bbox"),
-                                            aorc_base_url=_aorc_base_url(item))
+    with _catalog_stac_fields(f"item {item.get('id') if isinstance(item, dict) else None!r}"):
+        storm_item = _storm_item(stac, item, exports)
+        duration, bounds, base_url = _duration(item), item.get("bbox"), _aorc_base_url(item)
+    with refusals("the event's STAC item"):
+        document = stac.storm_item_document(storm_item, duration_hours=duration, bounds=bounds,
+                                            aorc_base_url=base_url)
     target = directory / STAC_FORMAT
     target.mkdir(parents=True, exist_ok=True)
     stac.write_storm_item(target / file_name, document)

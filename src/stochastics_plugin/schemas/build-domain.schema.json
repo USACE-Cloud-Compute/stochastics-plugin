@@ -39,6 +39,14 @@
         {
           "if": {"properties": {"domain_method": {"const": "slam"}}, "required": ["domain_method"]},
           "then": {"required": ["record_first_year", "record_last_year"]}
+        },
+        {
+          "if": {"properties": {"aorc_chunk_source": {"const": "cache-input"}}, "required": ["aorc_chunk_source"]},
+          "then": {
+            "description": "The aorc_cache input serves the record: no download settings apply.",
+            "properties": {"aorc_source": {"const": "noaa-anonymous"}, "confirm_archive_download": {"const": false}},
+            "not": {"required": ["archive_base_url"]}
+          }
         }
       ]
     },

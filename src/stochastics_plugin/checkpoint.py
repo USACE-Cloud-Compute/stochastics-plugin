@@ -2,8 +2,9 @@
 
 An action run is identified by its **run key**, the SHA-256 of the canonical JSON of
 
-- the action name and its validated attributes (defaults included), except the transport attributes
-  (``TRANSPORT_ATTRIBUTES``: where the AORC bytes are read from, not which bytes),
+- the action name and its validated attributes (defaults included), except the attributes that choose how the
+  run executes, not what it computes (``NON_IDENTITY_ATTRIBUTES``: the worker count and memory budget, and where
+  and whether the AORC bytes are downloaded),
 - the identity of every input (the SHA-256 of each fetched object; for a directory input, of its index),
 - the store key of every output,
 - the plugin, Stochastics (distribution and source commit), rmc-numerics and Numerics identities.
@@ -38,7 +39,7 @@ __all__ = [
     "CHECKPOINT_VERSION",
     "DIRECTORY_INDEX",
     "DIRECTORY_INDEX_CONTRACT",
-    "TRANSPORT_ATTRIBUTES",
+    "NON_IDENTITY_ATTRIBUTES",
     "CommitObject",
     "canonical_json",
     "commit",
@@ -59,17 +60,24 @@ DIRECTORY_INDEX_VERSION = "1.0"
 DIRECTORY_INDEX = ".files.json"
 """The index object of a directory output, below its key."""
 
-TRANSPORT_ATTRIBUTES: frozenset[str] = frozenset({"aorc_source"})
-"""Attributes that choose how inputs are transported, not what they are, left out of the run identity.
+NON_IDENTITY_ATTRIBUTES: frozenset[str] = frozenset({
+    "aorc_source", "worker_count", "memory_per_worker_megabytes", "confirm_archive_download", "archive_base_url"})
+"""Attributes that choose how a run executes, not what it computes, left out of the run identity.
 
-``aorc_source`` picks the anonymous NOAA bucket or a signed mirror; the chunk cache records each object's bytes
-and SHA-256 and names the canonical store either way, so both routes compute the same outputs and share one run
-key and one checkpoint.
+- ``worker_count`` and ``memory_per_worker_megabytes`` size the worker pool; the kernels reduce in a fixed order,
+  so the outputs do not depend on the number of workers.
+- ``aorc_source`` and ``archive_base_url`` pick where the AORC objects are read from (the anonymous NOAA bucket, a
+  signed mirror, another base URL); the chunk cache records each object's bytes and SHA-256 and names the
+  canonical store either way.
+- ``confirm_archive_download`` accepts the download budget; a run that is not confirmed stops before it writes
+  anything.
+
+Runs that differ only in these share one run key and one checkpoint.
 """
 
 
 def identity_attributes(attributes: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the attributes that enter the run identity: every validated attribute but the transport ones.
+    """Return the attributes that enter the run identity: every validated attribute but the non-identity ones.
 
     Parameters
     ----------
@@ -79,9 +87,9 @@ def identity_attributes(attributes: Mapping[str, Any]) -> dict[str, Any]:
     Returns
     -------
     dict
-        The attributes without ``TRANSPORT_ATTRIBUTES``.
+        The attributes without ``NON_IDENTITY_ATTRIBUTES``.
     """
-    return {name: value for name, value in attributes.items() if name not in TRANSPORT_ATTRIBUTES}
+    return {name: value for name, value in attributes.items() if name not in NON_IDENTITY_ATTRIBUTES}
 
 
 def canonical_json(value: Any) -> bytes:

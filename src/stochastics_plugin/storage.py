@@ -495,8 +495,11 @@ class SdkObjectStore:
         """
         filestore = self._session.filestore
         source_key, target_key = check_key(source), check_key(target)
-        filestore.client.copy_object(Bucket=filestore.bucket, Key=target_key,
-                                     CopySource={"Bucket": filestore.bucket, "Key": source_key})
+        # boto3's managed copy: one CopyObject below its multipart threshold, a multipart UploadPartCopy above
+        # it, so an object larger than CopyObject's 5 GB limit (a DSS or NetCDF archive, a chunk cache store)
+        # is promoted too.
+        filestore.client.copy(CopySource={"Bucket": filestore.bucket, "Key": source_key}, Bucket=filestore.bucket,
+                              Key=target_key)
         filestore.client.delete_object(Bucket=filestore.bucket, Key=source_key)
 
     def delete(self, key: str) -> None:
@@ -630,6 +633,21 @@ class DataSourceResolver:
             for source in _sources(getattr(owner, kind, None)):
                 found[source.name] = dict(source.paths or {})
         return found
+
+    def action_declared(self, kind: str) -> list[str]:
+        """Return the names of the data sources of a kind the action itself declares (not the payload's).
+
+        Parameters
+        ----------
+        kind : str
+            ``"inputs"`` or ``"outputs"``.
+
+        Returns
+        -------
+        list of str
+            The action-level data source names, in declaration order.
+        """
+        return [source.name for source in _sources(getattr(self._action, kind, None))]
 
     def resolve(self, kind: str, name: str) -> ResolvedSource:
         """Return one data source of a kind with its store.

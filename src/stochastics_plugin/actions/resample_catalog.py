@@ -1,6 +1,7 @@
 """``resample-catalog``: draw the catalog knowledge-uncertainty realizations of a storm catalog.
 
-Engine calls: ``stochastics.catalog.blob.load_blob``, ``StormCatalogSource`` with
+Engine calls: ``stochastics.catalog.blob.load_blob``, ``StormCatalogSource`` in
+``KnowledgeConfig.storm_transposition`` (the base rate ``p * lambda`` the generators record) with
 ``stochastics.knowledge.outer_loop.draw_knowledge`` (stream ``Catalog.Uncertainty`` of the master seed, the
 engine's seeding), ``realization_table`` and ``chain_table``, written with ``stochastics.recipe.parquet``'s
 ``arrow_table`` and ``write_parquet`` (the recipe's ``realizations.parquet`` and ``chains.parquet`` members, the
@@ -20,7 +21,7 @@ import json
 from typing import Any
 
 from stochastics_plugin.actions._engine import load_catalog
-from stochastics_plugin.cc_runs import cc_position, read_cc_seeds
+from stochastics_plugin.cc_runs import cc_position, check_run_alignment, read_cc_seeds
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, refusals
 
@@ -46,6 +47,10 @@ def precheck(attributes: dict[str, Any]) -> None:
                                      "realization) to place the event in its realization.")
         cc_position(int(attributes["event_number"]), int(attributes["first_event_number"]),
                     int(attributes["events_per_realization"]), int(attributes["realization_count"]))
+        check_run_alignment(int(attributes["event_number"]), int(attributes["first_event_number"]),
+                            events_per_realization=int(attributes["events_per_realization"]),
+                            seed_generator_events_per_realization=attributes.get(
+                                "seed_generator_events_per_realization"))
         return
     stray = [name for name in ("events_per_realization", "seed_generator_events_per_realization")
              if name in attributes]
@@ -79,9 +84,7 @@ def run(context: ActionContext) -> None:
                                int(a["events_per_realization"]), count)
         seeds, event = read_cc_seeds(context, position, None, realization_seed_used=True)
     with refusals("the catalog bootstrap"):
-        config = KnowledgeConfig(catalog_uncertainty=StormCatalogSource(), catalog=catalog,
-                                 lambda_basin=probability * float(catalog.operative_arrival_rate),
-                                 basin_hit_probability=probability)
+        config = KnowledgeConfig.storm_transposition(catalog, probability, catalog_uncertainty=StormCatalogSource())
         draws = cc_knowledge_draws(config, seeds, event) if per_event else draw_knowledge(config, count, master_seed)
         realizations = realization_table(draws)
         chains = chain_table(draws)

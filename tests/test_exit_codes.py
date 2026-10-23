@@ -132,3 +132,53 @@ def test_real_engine_error_classes_are_matched_by_name() -> None:
     assert classify(BlobIntegrityError("bad blob")).code == ExitCode.INPUT
     assert classify(RecipeValidationError("sst-mode", "refused")).code == ExitCode.CONFIGURATION
     assert classify(KnowledgeError("ku-sources", "refused")).code == ExitCode.CONFIGURATION
+
+
+
+@pytest.mark.parametrize(("error", "expected"), [
+    (OSError(errno.ENOSPC, "No space left on device"), ExitCode.RESOURCES),
+    (ConnectionResetError("reset"), ExitCode.TRANSIENT),
+    (TimeoutError("timed out"), ExitCode.TRANSIENT),
+    (_engine("botocore.exceptions", "ReadTimeoutError"), ExitCode.TRANSIENT),
+], ids=["disk full", "connection reset", "timeout", "botocore timeout"])
+def test_reading_input_keeps_retryable_failures(error: BaseException, expected: ExitCode) -> None:
+    from stochastics_plugin.runtime import reading_input
+
+    with pytest.raises(type(error)) as caught:
+        with reading_input("aorc_cache"):
+            raise error
+    assert caught.value is error and classify(caught.value).code == expected
+
+
+def test_refusals_keep_retryable_failures() -> None:
+    from stochastics_plugin.runtime import refusals
+
+    error = _engine("botocore.exceptions", "ReadTimeoutError")
+    with pytest.raises(type(error)) as caught:
+        with refusals("the engine call"):
+            raise error
+    assert classify(caught.value).code == ExitCode.TRANSIENT
+
+
+def test_reading_input_still_makes_an_unreadable_input_an_input_error() -> None:
+    from stochastics_plugin.runtime import reading_input
+
+    with pytest.raises(errors.InputError):
+        with reading_input("catalog"):
+            raise OSError(errno.ENOENT, "No such file")
+
+
+def test_a_refused_coordinate_reference_system_is_a_configuration_error() -> None:
+    import pyproj
+
+    with pytest.raises(pyproj.exceptions.CRSError) as caught:
+        pyproj.CRS("not-a-crs")
+    assert classify(caught.value).code == ExitCode.CONFIGURATION
+
+
+def test_a_malformed_url_is_not_transient() -> None:
+    import http.client
+
+    classified = classify(http.client.InvalidURL("nonnumeric port: 'x'"))
+    assert classified.code == ExitCode.CONFIGURATION and not classified.retryable
+    assert classify(http.client.RemoteDisconnected("closed")).code == ExitCode.TRANSIENT

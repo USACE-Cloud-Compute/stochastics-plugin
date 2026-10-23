@@ -12,7 +12,9 @@ the composite the run tested (``metadata.composite``). The scan geometry needs o
 
 ``<composite>`` (``mean`` or ``median``), when given, must be the file's composite; the number must equal the
 feature's ``area_mult`` or ``GSL``. A missing, malformed or unknown selection is refused (exit 2) with the list of
-the domains the file holds, written in this form. A plain GeoJSON transposition domain takes no selection.
+the domains the file holds, written in this form. A plain GeoJSON transposition domain takes no selection. A file
+whose ``area_mult`` or ``GSL`` is not a number, or that holds two domains of one test and value (a selection could
+not tell them apart), is an input error (exit 3).
 
 The chosen feature is written as a one-feature FeatureCollection named after its identity
 (``transposition-domain.similarity-mean-2.geojson``), which is the file ``stochastics archive geometry`` reads, so
@@ -90,6 +92,19 @@ def _read(path: Path) -> dict[str, Any] | None:
     return document
 
 
+def _value(properties: dict[str, Any], key: str) -> float:
+    """A feature's ``area_mult`` or ``GSL`` as a number, or an input error (exit 3) naming the value."""
+    value = properties.get(key)
+    try:
+        if isinstance(value, bool):
+            raise TypeError("a boolean")
+        number = float(value)
+    except (TypeError, ValueError):
+        raise InputError(f"A {properties.get('mode')} domain of the transposition domain file has {key} {value!r}, "
+                         "not a number.", data_source="transposition_domain") from None
+    return number
+
+
 def available_selections(document: dict[str, Any]) -> list[str]:
     """Return every domain of a SLAM domain file, as the selection that names it (``similarity:mean:2``).
 
@@ -110,7 +125,7 @@ def available_selections(document: dict[str, Any]) -> list[str]:
         for test, (mode, key) in _TESTS.items():
             if properties.get("mode") == mode and key in properties:
                 middle = f":{composite}" if composite else ""
-                names.append(f"{test}{middle}:{_number(properties[key])}")
+                names.append(f"{test}{middle}:{_number(_value(properties, key))}")
     return names
 
 
@@ -157,11 +172,14 @@ def select_domain(path: Path, selection: str | None, work_directory: Path) -> tu
     mode, key = _TESTS[test]
     file_composite = (document.get("metadata") or {}).get("composite")
     matches = [feature for feature in document.get("features", [])
-               if (feature.get("properties") or {}).get("mode") == mode
-               and float((feature.get("properties") or {}).get(key, float("nan"))) == value]
+               if (feature.get("properties") or {}).get("mode") == mode and key in (feature.get("properties") or {})
+               and _value(feature["properties"], key) == value]
     if not matches or (composite is not None and composite != file_composite):
         raise ConfigurationError(f"transposition_domain_selection {selection!r} names no domain of the SLAM file. "
                                  f"Available: {listing}.", data_source="transposition_domain")
+    if len(matches) > 1:
+        raise InputError(f"The SLAM file holds {len(matches)} domains for transposition_domain_selection "
+                         f"{selection!r}; a selection must name one domain.", data_source="transposition_domain")
     identity = f"{test}:{file_composite}:{_number(value)}" if file_composite else f"{test}:{_number(value)}"
     target = work_directory / f"transposition-domain.{identity.replace(':', '-')}.geojson"
     chosen = {"type": "FeatureCollection", "features": [matches[0]]}

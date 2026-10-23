@@ -38,7 +38,7 @@
         "forced_dates": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 10}, "description": "Storm dates to force into the catalog (aorc-archive; stochastics archive catalog --forced-dates): each an exact window start (2015-12-07 is the 00 hour, 2015-12-07T06) or a window <first>/<last> searched for its largest mean among the statistics rows. The forced-storms record is the catalog output's forced_storms path."},
         "forced_mode": {"type": "string", "enum": ["enter", "replace-candidates"], "default": "enter", "description": "enter: every forced storm enters and the ranking fills the remaining places of storm_count, separated from forced storms by storm_duration_hours plus ranking_buffer_hours; replace-candidates: rank only the windows the forced dates admit and keep the top (storm-cloud's specific_dates)."},
         "forced_arrival_rate": {"type": "string", "enum": ["statistical", "record-count"], "description": "With forced_mode enter: statistical (the engine's default) declares the rate of the storms that are not forced or would have ranked; record-count keeps the rate over every storm."},
-        "include_temperature_chunks": {"type": "boolean", "default": false, "description": "Fetch the AORC 2-m temperature chunks of the catalog storms' windows into the chunk cache (aorc-archive), so the published aorc_cache serves export-event's DSS temperature grids."},
+        "include_temperature_chunks": {"type": "boolean", "default": false, "description": "Fetch the AORC 2-m temperature chunks of the catalog storms' windows into the chunk cache (aorc-archive), so the published aorc_cache serves export-event's DSS temperature grids. Needs the catalog output's aorc_cache path, which publishes them."},
         "time_separation_hours": {"type": "number", "exclusiveMinimum": 0, "description": "Separation that keeps identified storms distinct, in hours (stormhub-tree; default the duration)."},
         "depth_unit": {"type": "string", "enum": ["in", "mm"], "default": "in", "description": "Depth unit of the catalog (stormhub-tree)."},
         "coordinate_reference_system": {"type": "string", "default": "EPSG:5070", "description": "CRS token of the stormhub grids (stormhub-tree)."},
@@ -116,6 +116,11 @@
     {
       "if": {"properties": {"attributes": {"required": ["forced_dates"]}}},
       "then": {"properties": {"outputs": {"properties": {"catalog": {"required": ["forced_storms"]}}}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"include_temperature_chunks": {"const": true}},
+                                           "required": ["include_temperature_chunks"]}}},
+      "then": {"properties": {"outputs": {"properties": {"catalog": {"required": ["aorc_cache"]}}}}}
     }
   ]
 }

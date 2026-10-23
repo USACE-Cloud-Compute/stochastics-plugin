@@ -30,7 +30,7 @@ from typing import Any
 
 from stochastics_plugin.actions import _mode2
 from stochastics_plugin.actions._engine import bind_geometry, storm_dates
-from stochastics_plugin.cc_runs import cc_position, read_cc_seeds
+from stochastics_plugin.cc_runs import cc_position, check_run_alignment, read_cc_seeds
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
@@ -56,6 +56,13 @@ def _design(attributes: dict[str, Any]) -> Any:
 
     with refusals("the transposition design"):
         return TranspositionSamplingDesign.from_dict(attributes["transposition_design"])
+
+
+def _reads_realization_seed(attributes: dict[str, Any]) -> bool:
+    """Whether a storm-transposition CC event draws from its realization seed: a FullUncertainty run with a
+    knowledge-uncertainty source (the year-block catalog bootstrap). Without one the realizations differ only in
+    their aleatory draws, which come from the event seed."""
+    return attributes["uncertainty_mode"] == "FullUncertainty" and attributes["catalog_uncertainty"] != "none"
 
 
 def precheck(attributes: dict[str, Any]) -> None:
@@ -85,6 +92,9 @@ def precheck(attributes: dict[str, Any]) -> None:
     if attributes["recipe_design_family"] == "rainfall-frequency":
         _mode2.precheck(attributes)
         return
+    if per_event and _reads_realization_seed(attributes):
+        # The stratum count, hence E, is known only once the design is prepared; the run's numbering is not.
+        check_run_alignment(int(attributes["event_number"]), int(attributes["first_event_number"]))
     given = _mode2.set_attributes(attributes, _mode2.MODE2_ONLY)
     if given:
         raise ConfigurationError(f"{', '.join(given)} belong to the rainfall-frequency family.")
@@ -107,15 +117,16 @@ def _storm_transposition(context: ActionContext) -> tuple[Any, Any]:
     kernels = _kernels(context, binding)
     options: dict[str, Any] = {}
     if a["seed_source"] == "seeds-json":
-        # The stratum count is the prepared design's, as the generator prepares its own copy.
+        from stochastics.recipe.sst import fixed_quota_events_per_realization
+
+        # The prepared design's strata times the quota, as the generator prepares its own copy.
         with refusals("the transposition design"):
-            work = design.clone()
-            work.prepare(binding.catalog, kernels)
-        events = int(work.stratum_count) * int(a["events_per_stratum"])
+            events = fixed_quota_events_per_realization(design, binding.catalog, kernels,
+                                                        int(a["events_per_stratum"]))
         position = cc_position(int(a["event_number"]), int(a["first_event_number"]), events,
                                int(a["realization_count"]))
-        knowledge = a["uncertainty_mode"] == "FullUncertainty"
-        seeds, event = read_cc_seeds(context, position, a.get("run_seed"), realization_seed_used=knowledge)
+        seeds, event = read_cc_seeds(context, position, a.get("run_seed"),
+                                     realization_seed_used=_reads_realization_seed(a))
         options.update({"cc_seeds": seeds, "cc_event": event, "realizations": 1})
     else:
         options.update({"master_seed": int(a["master_seed"]), "realizations": int(a["realization_count"])})

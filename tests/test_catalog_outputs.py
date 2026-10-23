@@ -228,3 +228,12 @@ def test_export_event_reads_the_published_cache(tmp_path: Path, recorder) -> Non
     assert sorted(cells) == sorted(expected)
     for pathname, values in expected.items():
         assert np.array_equal(cells[pathname].view(np.uint32), values.view(np.uint32)), pathname
+
+
+def test_temperature_chunks_need_the_published_cache(tmp_path: Path) -> None:
+    # Without the aorc_cache output the temperature chunks would be fetched and discarded: refused (exit 2).
+    document = _build_document()
+    document["outputs"][0]["paths"].pop("aorc_cache")
+    with pytest.raises(ConfigurationError, match="aorc_cache") as caught:
+        cli.validate_payload(cli.load_payload_file(write_payload(document, tmp_path)))
+    assert caught.value.exit_code == 2

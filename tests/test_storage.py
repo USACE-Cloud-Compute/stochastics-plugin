@@ -57,7 +57,8 @@ class _FakeFilestore:
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
         self.bucket = "bucket"
-        self.client = SimpleNamespace(copy_object=self._copy, delete_object=self._delete)
+        self.copies: list[str] = []
+        self.client = SimpleNamespace(copy_object=self._copy, copy=self._managed_copy, delete_object=self._delete)
 
     def _missing(self) -> ClientError:
         return ClientError({"Error": {"Code": "NoSuchKey"}, "ResponseMetadata": {"HTTPStatusCode": 404}}, "GetObject")
@@ -68,6 +69,10 @@ class _FakeFilestore:
         return SimpleNamespace(size=lambda: len(self.objects[path]))
 
     def _copy(self, *, Bucket, Key, CopySource):  # noqa: N803 (boto3 keyword names)
+        self.objects[Key] = self.objects[CopySource["Key"]]
+
+    def _managed_copy(self, CopySource, Bucket, Key):  # noqa: N803 (boto3's managed transfer copy)
+        self.copies.append(Key)
         self.objects[Key] = self.objects[CopySource["Key"]]
 
     def _delete(self, *, Bucket, Key):  # noqa: N803
@@ -137,3 +142,15 @@ def test_resolver_prefers_the_action_data_sources(tmp_path: Path) -> None:
                              SimpleNamespace(), local_store_factory(tmp_path))
     with pytest.raises(ConfigurationError, match="No data store named 'NOPE'"):
         bad.resolve("inputs", "c")
+
+
+def test_promote_uses_the_managed_copy(tmp_path: Path) -> None:
+    # CopyObject refuses a source above 5 GB; boto3's managed copy switches to a multipart copy above its threshold.
+    data_store = _data_store()
+    store = SdkObjectStore(data_store)
+    key = store.full_key("out/large.dss")
+    data_store._session.filestore.objects[key + ".partial-1"] = b"large"
+    data_store._session.filestore.client.copy_object = None  # the single-request copy must not be used
+    store.promote(key + ".partial-1", key)
+    assert data_store._session.filestore.copies == [key]
+    assert data_store._session.filestore.objects == {key: b"large"}

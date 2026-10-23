@@ -17,7 +17,7 @@ Mode 2 input contract: [docs/design/mode2-input-contract.md](docs/design/mode2-i
 ## Runtime
 
 - Python 3.12 on `python:3.12-slim` (Linux), with the **.NET 10 runtime** (RMC.Numerics through `rmc-numerics`).
-- `hydrostochastics` 0.2.0 from Stochastics commit `446d70e` (staged by `scripts/stage_stochastics.py`, recorded
+- `hydrostochastics` 0.2.0 from Stochastics commit `e5a5d59` (staged by `scripts/stage_stochastics.py`, recorded
   in the image as `/opt/stochastics-plugin/STOCHASTICS_COMMIT`) until 0.3.0 is released, with the `archive`,
   `catalogs`, `domain`, `geo` and `netcdf` extras (`hecdss` for DSS, `netCDF4` for the RainyDay archive); `rmc-numerics`
   2.3.0.dev1 (the interim Numerics build); `cc-py-sdk` at commit `05aa719`; transitive pins in
@@ -71,6 +71,11 @@ after a failed publish reuses the outputs staged in its work directory. Director
 2 configuration (stubs included), 3 input, 4 transient (retryable), 5 resources (retryable after resizing),
 6 numerical, 7 licence (`src/stochastics_plugin/exit_codes.py`). A failure ends with one terminal `ERROR` record on
 standard error naming the failure class, the data source and the exit code.
+
+The job's credentials need `s3:ListBucket` on each store's bucket besides `s3:GetObject`, `s3:PutObject` and
+`s3:DeleteObject` on its keys. Without `s3:ListBucket`, S3 answers a request for a missing object with 403
+AccessDenied instead of 404: the first run of an action finds no marker by a refusal (exit 2), and an absent
+optional input reads as a credentials error instead of being skipped.
 
 ## Environment variables
 

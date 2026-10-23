@@ -25,7 +25,9 @@ inputs into them and turns their refusals into the plugin's exit classes.
 Names and coordinates are shared, so the files of one event agree with each other: a storm's DSS file is
 ``hms_grid.storm_file_name(storm_date, duration_hours, source_rank)`` (storm-cloud's
 ``<YYYYMMDD>_<D>hr_st1_r<rank>.dss``), its grid in the ``.grid`` and the ``Precip Grid Name`` of the ``.met`` are
-that name without ``.dss``, and the ``.met`` storm centre is the event's ``storms.csv`` row. A storm's own centre
+that name without ``.dss``, and the ``.met`` storm centre is the event's ``storms.csv`` row. The rows measure
+the centres from the watershed's anchor cell (``stochastics.geometry.watershed_anchor`` of the ``watershed`` input
+rasterized on the catalog grid, the anchor of the placements the recipe indexes). A storm's own centre
 (the ``.grid`` storm centre) is the centre of its source placement's cell (``Grid.cell_center``); centres are
 projected from the catalog grid's CRS onto ``hms_grid.STORM_CENTER_UNITS`` (US survey feet by default) with the
 transformation ``storms_rows_from_recipe`` uses.
@@ -57,9 +59,11 @@ storm is written and ``hms-bias-grid`` stages the normal grid unscaled. ``requir
 run whose ``hms_applies_bias_grid`` would apply the ratio twice or never, and a normalized catalog without its
 record is refused for DSS.
 
-The plugin's own arithmetic is limited to unit conversions and lookups: .NET ticks of the recipe's
-``event_start`` to a datetime, a window's hours to its stamps and calendar days, the SHG cell indices of a
-catalog grid (``origin / 4000``).
+The time and grid arithmetic is Stochastics': ``stochastics.identity.datetime_from_ticks`` (the recipe's
+``event_start``), ``stochastics.exports.dss.storm_stamps`` and ``storm_grid_start`` (the first record's stamp and the
+grid start of the time shift), ``stochastics.archive.mirror.extract.grid_lower_left_cell`` and
+``footprint_lower_left`` (the SHG cells of a catalog grid), and ``stochastics.exports.rainyday.storm_days``,
+``day_range`` and ``day_windows`` (the RainyDay days and the archive windows that hold them).
 An engine module or function that this Stochastics build lacks is the
 documented stub of its HYDRO issue (exit code 2), checked for every requested format before anything is fetched.
 The per-event HEC formats of an event the recipe does not route (status other than 0) are not written; the summary
@@ -76,14 +80,20 @@ import logging
 import math
 import shutil
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 from stochastics_plugin.actions._aorc_source import aorc_object_source, precheck_source
 from stochastics_plugin.actions._archive import copy_tree, fetch_scan_chunks, fetch_temperature_chunks, run_archive
-from stochastics_plugin.actions._engine import bind_geometry, load_catalog, normal_grid_margin, storm_dates
+from stochastics_plugin.actions._engine import (
+    bind_geometry,
+    load_catalog,
+    normal_grid_margin,
+    storm_dates,
+    watershed_anchor,
+)
 from stochastics_plugin.actions._stac import STAC_FORMAT, catalog_stac_item, write_event_item
 from stochastics_plugin.errors import ConfigurationError, InputError, UnsupportedRequestError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
@@ -99,7 +109,7 @@ ENGINE_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
     "hms-grid": ("stochastics.exports.hms_grid", ("GridRecord", "storm_file_name", "write_grid_file",
                                                   "STORM_CENTER_UNITS"), "HYDRO-2362"),
     "hms-met": ("stochastics.exports.hms_met", ("rewrite_met", "rewrite_control", "read_control_start",
-                                                "time_shift_minutes"), "HYDRO-2363"),
+                                                "time_shift_minutes", "control_end"), "HYDRO-2363"),
     "dss-precipitation": ("stochastics.exports.dss", ("grids_from_extracted_storm", "grids_from_extracted_temperature",
                                                       "export_storm", "write_gage_series", "grid_pathname"),
                           "HYDRO-2361"),
@@ -123,8 +133,6 @@ EVENT_FORMATS = ("event-manifest-row", "hms-met", "dss-precipitation", "stac-ite
 """Formats that export one event and need ``event_index`` (``netcdf`` too, unless a day range is given)."""
 
 _ROUTE = 0
-_TICKS_EPOCH = datetime(1, 1, 1)
-_HOUR = timedelta(hours=1)
 _STORMS_TABLE = "storms.csv"
 
 
@@ -198,6 +206,8 @@ def precheck(attributes: dict[str, Any]) -> None:
     per_event = [f for f in formats if f == "event-manifest-row"] + _event_scoped(attributes)
     if per_event and "event_index" not in attributes:
         raise ConfigurationError(f"Formats {per_event} export one event; set event_index.")
+    if "event_index" in attributes:
+        _row_index(attributes)
 
 
 # -- the recipe event, the catalog and the shared names ----------------------------------------------------------
@@ -217,8 +227,10 @@ class _Event:
 
 
 def _ticks_datetime(ticks: int) -> datetime:
-    """Convert naive .NET ticks (100 ns since 0001-01-01) to a datetime (a unit conversion)."""
-    return _TICKS_EPOCH + timedelta(microseconds=int(ticks) // 10)
+    """Convert naive .NET ticks to a datetime (``stochastics.identity.datetime_from_ticks``)."""
+    from stochastics.identity import datetime_from_ticks
+
+    return datetime_from_ticks(int(ticks))
 
 
 def _event(recipe: Any, event_index: int) -> _Event:
@@ -237,6 +249,15 @@ def _event(recipe: Any, event_index: int) -> _Event:
     return _Event(event_index, int(columns["realization_id"][row]), int(columns["status"][row]),
                   columns["draw_id"][row] if "draw_id" in columns else None, storm,
                   _ticks_datetime(start) if start > 0 else None, placement)
+
+
+def _row_index(attributes: dict[str, Any]) -> int:
+    """The recipe row of the CC event ``event_index``: the offset ``event_index - first_event_number``."""
+    first = int(attributes.get("first_event_number", 0))
+    row = int(attributes["event_index"]) - first
+    if row < 0:
+        raise ConfigurationError(f"event_index {attributes['event_index']} precedes first_event_number {first}.")
+    return row
 
 
 def _required_input(context: ActionContext, name: str, path_key: str = "default") -> Path:
@@ -290,9 +311,53 @@ class _Study:
                                for storm, entry in zip(self.catalog.storms, self.header, strict=True)]
         return self._names
 
+    def cc_event_number(self) -> int | None:
+        """The CC event number of a ``cc-per-event`` recipe's one row, or None for a whole-run recipe.
+
+        The recipe records the event's place in its run (``configuration.cc_event``), so its CC event number is
+        the offset formula read backwards: ``first_event_number + realization_index x event_count + event_index``.
+        hms-runner matches a ``storms.csv`` row by this number, so ``first_event_number`` must be the one
+        sample-events placed the event with and is required here (exit 2 without it).
+        """
+        cc = (self.recipe.manifest.configuration or {}).get("cc_event")
+        if cc is None:
+            return None
+        a = self.attributes
+        if "first_event_number" not in a:
+            raise ConfigurationError("A cc-per-event recipe is numbered by its CC event number: set "
+                                     "first_event_number to the value sample-events placed the run's events with.")
+        if "event_number_offset" in a and int(a["event_number_offset"]) != 1:
+            raise ConfigurationError("event_number_offset does not apply to a cc-per-event recipe: its storms.csv "
+                                     "row carries the CC event number (first_event_number plus the event's offset).")
+        return (int(a["first_event_number"]) + int(cc["realization_index"]) * int(cc["event_count"])
+                + int(cc["event_index"]))
+
+    def event_number_offset(self) -> int:
+        """``storms.csv event_number - event_index``: the attribute, or the CC event number of a cc-per-event row.
+
+        For a whole-run recipe the offset defaults to ``first_event_number`` when that is given, so the row of the
+        recipe's event ``e`` is the CC event ``e + first_event_number`` that hms-runner matches, and to 1
+        (hms-mutator's numbering) otherwise.
+        """
+        number = self.cc_event_number()
+        if number is None:
+            a = self.attributes
+            if "event_number_offset" in a:
+                return int(a["event_number_offset"])
+            return int(a.get("first_event_number", 1))
+        return number - int(self.recipe.events().columns["event_index"][0])
+
     def event(self) -> _Event:
-        """The recipe row of ``event_index``."""
-        return _event(self.recipe, int(self.attributes["event_index"]))
+        """The recipe row of the CC event ``event_index``: ``event_index - first_event_number``, or the one row of
+        a ``cc-per-event`` recipe, whose CC event number must be ``event_index``."""
+        number = self.cc_event_number()
+        if number is None:
+            return _event(self.recipe, _row_index(self.attributes))
+        if int(self.attributes["event_index"]) != number:
+            raise ConfigurationError(f"event_index {self.attributes['event_index']} is not the CC event of this "
+                                     f"cc-per-event recipe ({number}, from first_event_number "
+                                     f"{self.attributes['first_event_number']}).", data_source="recipe")
+        return _event(self.recipe, int(self.recipe.events().columns["event_index"][0]))
 
     def storm_of(self, event: _Event) -> int:
         """Return the catalog storm of an event, or refuse an event without one."""
@@ -314,17 +379,20 @@ class _Study:
         """The ``storms.csv`` rows of a realization (every realization with None)."""
         storms_csv = engine_module("storms-csv")
         a = self.attributes
-        options: dict[str, Any] = {}
+        if "watershed_anchor" not in self._loaded:
+            self._loaded["watershed_anchor"] = watershed_anchor(self.context, self.catalog)
+        options: dict[str, Any] = {"watershed_anchor": self._loaded["watershed_anchor"]}
         if a["storm_center_rule"] == "grid-center-minus-offset":
+            options["storm_centers"] = self.storm_centers()
+        else:
             grid = self.catalog.grid
-            options = {"storm_centers": self.storm_centers(),
-                       "source_placements": [grid.flat_index(storm.source_row, storm.source_column)
-                                             for storm in self.catalog.storms]}
+            options["source_placements"] = [grid.flat_index(storm.source_row, storm.source_column)
+                                            for storm in self.catalog.storms]
         with refusals("the storms.csv rows"):
             return storms_csv.storms_rows_from_recipe(
                 self.recipe, grid=self.catalog.grid, storm_paths=self.storm_file_names(), basin_path=basin_path,
                 realization=realization, storm_center_unit=a["storm_center_unit"],
-                storm_center_rule=a["storm_center_rule"], event_number_offset=int(a["event_number_offset"]),
+                storm_center_rule=a["storm_center_rule"], event_number_offset=self.event_number_offset(),
                 **options)
 
     def domain_artifact(self, path_key: str, suffix: str) -> Path:
@@ -501,7 +569,7 @@ def _storms_csv(study: _Study, target: Path) -> list[str]:
         sidecar = storms_csv.crs_sidecar(source_crs=study.catalog.grid.crs, storm_center_unit=a["storm_center_unit"],
                                          storm_center_rule=a["storm_center_rule"],
                                          include_weight_columns=a["include_weight_columns"],
-                                         event_number_offset=int(a["event_number_offset"]), recipe=study.recipe)
+                                         event_number_offset=study.event_number_offset(), recipe=study.recipe)
         paths = storms_csv.write_storms_csv(target / _STORMS_TABLE, rows, sidecar=sidecar,
                                             include_weight_columns=a["include_weight_columns"],
                                             write_weights_table=a["write_weights_table"])
@@ -543,8 +611,8 @@ def _hms_grid(study: _Study, target: Path) -> list[str]:
         for storm, name, (x, y) in zip(study.catalog.storms, study.storm_file_names(), study.storm_centers(),
                                        strict=True):
             projected_x, projected_y = transformer.transform(x, y)
-            pathname = dss.grid_pathname("precipitation", storm.storm_date + _HOUR, a["dss_area_name"],
-                                         version=a["dss_version"])
+            pathname = dss.grid_pathname("precipitation", dss.storm_stamps(storm.storm_date, 1)[0],
+                                         a["dss_area_name"], version=a["dss_version"])
             records.append(hms_grid.GridRecord(name=name.removesuffix(".dss"), grid_type="Precipitation",
                                                dss_file_name=f"{a['grid_dss_directory']}/{name}",
                                                dss_pathname=pathname, storm_center_x=float(projected_x),
@@ -565,10 +633,12 @@ def _read_text(path: Path, name: str) -> str:
 def _hms_met(study: _Study, target: Path, event: _Event) -> list[str]:
     """Write the event's meteorologic model and control specification."""
     hms_met = engine_module("hms-met")
+    from stochastics.exports.dss import storm_grid_start
+
     a, context = study.attributes, study.context
     storm_index = study.storm_of(event)
     storm = study.catalog.storms[storm_index]
-    number = event.index + int(a["event_number_offset"])
+    number = event.index + study.event_number_offset()
     rows = [row for row in study.storms_rows(event.realization, "-") if row.event_number == number]
     if len(rows) != 1:
         raise ConfigurationError(f"The storms.csv rows of realization {event.realization} hold {len(rows)} rows for "
@@ -589,8 +659,8 @@ def _hms_met(study: _Study, target: Path, event: _Event) -> list[str]:
         else:
             start = hms_met.read_control_start(control_text)
         hours = int(a.get("simulation_duration_hours", study.duration_hours))
-        control = hms_met.rewrite_control(control_text, start=start, end=start + timedelta(hours=hours))
-        shift = hms_met.time_shift_minutes(start, storm.storm_date,
+        control = hms_met.rewrite_control(control_text, start=start, end=hms_met.control_end(start, hours))
+        shift = hms_met.time_shift_minutes(start, storm_grid_start(storm.storm_date),
                                            additional_minutes=int(a["time_shift_additional_minutes"]))
     grid_name = study.storm_file_names()[storm_index].removesuffix(".dss")
     with refusals("the meteorologic model"):
@@ -611,24 +681,25 @@ def _extracted_from_catalog(study: _Study, storm_index: int, catalog: Any, data_
                             depths: Any = None) -> Any:
     """Wrap a millimetre catalog block on the 4-km SHG grid (or ``depths`` on its footprint) as an extraction."""
     import numpy as np
-    from stochastics.archive.mirror.extract import SHG_CELL_SIZE, ExtractedStorm
+    from stochastics.archive.mirror.extract import SHG_CELL_SIZE, ExtractedStorm, footprint_lower_left
 
     grid = catalog.grid
     storm = catalog.storms[storm_index]
-    indices = (grid.origin_x / SHG_CELL_SIZE, grid.origin_y / SHG_CELL_SIZE)
-    if grid.cell_width != SHG_CELL_SIZE or grid.cell_height != SHG_CELL_SIZE or any(v != int(v) for v in indices):
+    try:
+        lower_left_x, lower_left_y = footprint_lower_left(grid, storm.footprint_row, storm.footprint_column)
+    except ValueError:
         raise ConfigurationError(f"dss_grid_source 'catalog' needs a catalog on the 4-km SHG grid (cells of "
                                  f"{SHG_CELL_SIZE:g} m from a whole SHG cell); this catalog's grid has cells of "
                                  f"{grid.cell_width:g} by {grid.cell_height:g} from ({grid.origin_x!r}, "
-                                 f"{grid.origin_y!r}). Use dss_grid_source 'aorc-cache'.", data_source="catalog")
+                                 f"{grid.origin_y!r}). Use dss_grid_source 'aorc-cache'.",
+                                 data_source="catalog") from None
     steps, rows, columns = storm.shape
     observed = np.asarray(data_valid[storm.footprint_row:storm.footprint_row + rows,
                                      storm.footprint_column:storm.footprint_column + columns], dtype=bool)
     with refusals("the catalog storm block"):
         return ExtractedStorm(start=np.datetime64(storm.storm_date, "s"),
                               depths=storm.block if depths is None else depths,
-                              lower_left_x=int(indices[0]) + storm.footprint_column,
-                              lower_left_y=int(indices[1]) + storm.footprint_row, observed=observed,
+                              lower_left_x=lower_left_x, lower_left_y=lower_left_y, observed=observed,
                               fill_cells=steps * int(np.count_nonzero(~observed)), depth_unit="mm")
 
 
@@ -636,7 +707,7 @@ def _extracted_from_cache(study: _Study, storm_index: int) -> Any:
     """Re-extract a storm in millimetres from the AORC chunks through the domain's sampling map."""
     import numpy as np
     from stochastics.archive.cache import ChunkCache
-    from stochastics.archive.mirror.extract import SHG_CELL_SIZE, StormExtractor
+    from stochastics.archive.mirror.extract import StormExtractor, grid_lower_left_cell
 
     storm = study.catalog.storms[storm_index]
     sampling_map = study.sampling_map()
@@ -647,7 +718,7 @@ def _extracted_from_cache(study: _Study, storm_index: int) -> Any:
                             workers=study.context.workers.workers) as extractor:
             extracted = extractor.extract(np.datetime64(storm.storm_date, "s"))
     grid = study.catalog.grid
-    footprint = extracted.footprint(round(grid.origin_x / SHG_CELL_SIZE), round(grid.origin_y / SHG_CELL_SIZE))
+    footprint = extracted.footprint(*grid_lower_left_cell(grid))
     if footprint != (storm.footprint_row, storm.footprint_column) or extracted.depths.shape != storm.shape:
         expected = (storm.footprint_row, storm.footprint_column)
         raise InputError(f"The storm extracted at {storm.storm_date} (footprint {footprint}, {extracted.steps} steps) "
@@ -798,42 +869,29 @@ def _normalization(context: ActionContext, catalog: Any) -> Any:
     return record
 
 
-def _days(first: datetime, last: datetime) -> list[datetime]:
-    """Every calendar day from ``first`` to ``last``, inclusive."""
-    days, day = [], first
-    while day <= last:
-        days.append(day)
-        day += timedelta(days=1)
-    return days
-
-
-def _midnight(value: datetime) -> datetime:
-    return value.replace(hour=0, minute=0, second=0, microsecond=0)
-
-
 def _netcdf(study: _Study, target: Path, event: _Event | None) -> list[str]:
     """Write the RainyDay archive of the event storm's days (or of the given day range)."""
     rainyday = engine_module("netcdf")
     from stochastics.archive.cache import ChunkCache
     from stochastics.archive.scan_geometry import read_geometry
+    from stochastics.exports.rainyday import day_range, day_windows, storm_days
 
     a = study.attributes
     if event is None:
         try:
-            first = _midnight(datetime.fromisoformat(a["rainyday_first_day"]))
-            last = _midnight(datetime.fromisoformat(a["rainyday_last_day"]))
+            first = datetime.fromisoformat(a["rainyday_first_day"])
+            last = datetime.fromisoformat(a["rainyday_last_day"])
         except ValueError as error:
             raise ConfigurationError(f"rainyday_first_day and rainyday_last_day must be dates: {error}") from None
-        if last < first:
-            raise ConfigurationError("rainyday_last_day precedes rainyday_first_day.")
-        days = _days(first, last)
+        try:
+            days = day_range(first, last)
+        except ValueError:
+            raise ConfigurationError("rainyday_last_day precedes rainyday_first_day.") from None
     else:
         storm = study.catalog.storms[study.storm_of(event)]
-        # The storm's stamps run from one hour after its start to the end of its last step.
-        last_stamp = storm.storm_date + timedelta(hours=storm.steps * float(storm.step_hours))
-        days = _days(_midnight(storm.storm_date + _HOUR), _midnight(last_stamp))
-    # The 24-hour window that starts at 23:00 of the day before holds a day's stamps 00 through 23.
-    root = study.chunk_cache([(day - _HOUR, 24) for day in days])
+        with refusals("the RainyDay days of the storm"):
+            days = storm_days(storm.storm_date, storm.steps, step_hours=float(storm.step_hours))
+    root = study.chunk_cache(day_windows(days))
     with reading_input("domain"):
         geometry = read_geometry(study.domain_artifact("geometry", ".geometry"))
     with refusals("the RainyDay archive"):

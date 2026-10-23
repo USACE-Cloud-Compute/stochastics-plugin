@@ -15,7 +15,7 @@ of two places only, never from a payload attribute:
 
 The source is a transport: the cache records each object's bytes and SHA-256, and the manifest's ``source`` is the
 canonical NOAA store either way, so a mirror run fills a byte-identical cache. ``aorc_source`` is therefore left out
-of the run identity (``stochastics_plugin.checkpoint.TRANSPORT_ATTRIBUTES``): the anonymous and the signed route
+of the run identity (``stochastics_plugin.checkpoint.NON_IDENTITY_ATTRIBUTES``): the anonymous and the signed route
 of the same request have the same run key and the same checkpoint. Credentials never enter a log record, a summary
 or an identity: the engine's source redacts its ``repr`` and errors, and only ``source_identity`` (bucket, prefix,
 endpoint, region) is reported.

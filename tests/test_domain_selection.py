@@ -191,3 +191,38 @@ def test_the_slam_method_takes_no_selection(slam_store, tmp_path: Path) -> None:
     document["actions"][0]["attributes"]["transposition_domain_selection"] = "similarity:2"
     with pytest.raises(ConfigurationError, match="belong to domain_method 'scan-geometry'"):
         _run(document, store_root, tmp_path / "work")
+
+
+def _domain_file(path: Path, *values: Any) -> Path:
+    from stochastics_plugin.actions._domain_selection import DOMAIN_FORMAT
+
+    ring = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]
+    features = [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring]},
+                 "properties": {"mode": "SIM", "area_mult": value}} for value in values]
+    path.write_text(json.dumps({"type": "FeatureCollection", "format": DOMAIN_FORMAT[0],
+                                "format_version": DOMAIN_FORMAT[1], "metadata": {"composite": "mean"},
+                                "features": features}), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("value", ["large", None, True])
+def test_a_domain_value_that_is_not_a_number_is_an_input_error(tmp_path: Path, value: Any) -> None:
+    from stochastics_plugin.actions._domain_selection import select_domain
+    from stochastics_plugin.errors import InputError
+
+    path = _domain_file(tmp_path / "domains.geojson", 2, value)
+    with pytest.raises(InputError, match="not a number") as caught:
+        select_domain(path, "similarity:mean:2", tmp_path / "work")
+    assert caught.value.exit_code == 3
+
+
+def test_two_domains_of_one_selection_are_refused(tmp_path: Path) -> None:
+    from stochastics_plugin.actions._domain_selection import select_domain
+    from stochastics_plugin.errors import InputError
+
+    path = _domain_file(tmp_path / "domains.geojson", 2, 2.0, 3)
+    with pytest.raises(InputError, match="holds 2 domains") as caught:
+        select_domain(path, "similarity:2", tmp_path / "work")
+    assert caught.value.exit_code == 3
+    target, record = select_domain(path, "similarity:3", tmp_path / "work")
+    assert record["identity"] == "similarity:mean:3" and target.is_file()

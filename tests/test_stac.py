@@ -356,3 +356,21 @@ def test_stac_item_needs_the_catalog_tree_and_an_event(built, tmp_path: Path) ->
     document = _export_document(export_formats='["stac-item"]', event_index=None)
     with pytest.raises(ConfigurationError, match="event_index"):
         _run(document, built["store_root"], tmp_path / "work-no-event")
+
+
+@pytest.mark.parametrize("damage", ["statistics", "properties"])
+def test_a_malformed_catalog_item_is_an_input_error(built, tmp_path: Path, damage: str) -> None:
+    for path in (built["stac"] / "6hr-events").glob("*/*.json"):
+        item = json.loads(path.read_text(encoding="utf-8"))
+        if damage == "statistics":
+            del item["properties"]["aorc:statistics"]
+        else:
+            item["properties"] = [item["properties"]]
+        path.write_text(json.dumps(item), encoding="utf-8")
+    from stochastics_plugin import checkpoint
+
+    index = checkpoint.directory_index(built["stac"])  # the published index the next action verifies
+    (built["stac"] / checkpoint.DIRECTORY_INDEX).write_bytes(checkpoint.canonical_json(index))
+    with pytest.raises(InputError, match="catalog_stac item .* is malformed") as caught:
+        _run(_export_document(export_formats='["stac-item"]'), built["store_root"], tmp_path / "work-malformed")
+    assert caught.value.exit_code == 3

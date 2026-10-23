@@ -7,10 +7,17 @@ the process runs in, version 2 (``/sys/fs/cgroup/memory.max``, ``cpu.max``) or v
 
     workers = max(1, min(floor(cpu limit), floor(memory limit / memory per worker)))
 
-with each missing limit dropped from the minimum (no limit at all falls back to ``os.cpu_count()``). An explicit
+with each missing limit dropped from the minimum (no limit at all falls back to the processor count). The processor
+count is the CPUs the process may run on (``available_cpus``: its affinity mask, which a cpuset such as Docker's
+``--cpuset-cpus`` narrows), not the host's ``os.cpu_count()``, and it caps a count sized by memory alone. An explicit
 worker count wins: the payload attribute ``worker_count`` first, then the ``CC_NUM_WORKERS`` environment variable
 (the name storm-cloud-plugin reads); the per-worker memory budget comes from the payload attribute
 ``memory_per_worker_megabytes`` (default ``DEFAULT_MEMORY_PER_WORKER_MEGABYTES``).
+
+The Stochastics kernels that run in parallel (numba ``prange``) size their thread pool from the processor count
+too; ``limit_numba_threads`` caps it at the CPUs the job may use (``compute_threads``: the cgroup CPU quota and the
+affinity mask), so a container on a large host does not run one thread per host CPU. The memory budget does not
+apply to these threads, which share their kernel's arrays.
 """
 
 from __future__ import annotations
@@ -24,8 +31,8 @@ from typing import Any
 
 from stochastics_plugin.errors import ConfigurationError
 
-__all__ = ["DEFAULT_MEMORY_PER_WORKER_MEGABYTES", "CgroupLimits", "WorkerSizing", "read_cgroup_limits",
-           "resolve_workers"]
+__all__ = ["DEFAULT_MEMORY_PER_WORKER_MEGABYTES", "CgroupLimits", "WorkerSizing", "available_cpus", "compute_threads",
+           "limit_numba_threads", "read_cgroup_limits", "resolve_workers"]
 
 DEFAULT_MEMORY_PER_WORKER_MEGABYTES = 3072
 """The default memory budget of one worker, in MiB: storm-cloud-plugin's measured AORC window plus headroom.
@@ -160,6 +167,75 @@ def read_cgroup_limits(root: Path | str = "/sys/fs/cgroup") -> CgroupLimits:
     return CgroupLimits(1, memory, cpus)
 
 
+def available_cpus() -> int:
+    """Return the CPUs this process may run on.
+
+    The affinity mask where the platform reports one (``os.process_cpu_count``, then ``os.sched_getaffinity``),
+    else ``os.cpu_count()``.
+
+    Returns
+    -------
+    int
+        The processor count, at least 1.
+    """
+    counter = getattr(os, "process_cpu_count", None)  # Python 3.13+: the affinity mask
+    if counter is not None:
+        return max(1, int(counter() or 1))
+    affinity = getattr(os, "sched_getaffinity", None)
+    if affinity is not None:
+        return max(1, len(affinity(0)))
+    return max(1, int(os.cpu_count() or 1))
+
+
+def compute_threads(limits: CgroupLimits, cpu_count: int | None = None) -> int:
+    """Return the threads a compute kernel may use: the cgroup CPU quota (rounded down) capped by the processors.
+
+    Parameters
+    ----------
+    limits : CgroupLimits
+        The container's cgroup limits; ``cpus`` is None without a CPU quota.
+    cpu_count : int, optional
+        The processor count; ``available_cpus()`` when None.
+
+    Returns
+    -------
+    int
+        The thread count, at least 1.
+    """
+    count = cpu_count if cpu_count is not None else available_cpus()
+    if limits.cpus is not None:
+        count = min(count, math.floor(limits.cpus))
+    return max(1, int(count))
+
+
+def limit_numba_threads(threads: int, environment: Mapping[str, str] | None = None) -> int | None:
+    """Cap numba's parallel thread count at ``threads``.
+
+    An explicit ``NUMBA_NUM_THREADS`` in the environment is the operator's choice and is kept. The count can only
+    lower numba's pool, which numba sizes once, at import, from the processor count.
+
+    Parameters
+    ----------
+    threads : int
+        The thread count the run may use (``compute_threads``).
+    environment : mapping, optional
+        The environment to read ``NUMBA_NUM_THREADS`` from; ``os.environ`` when None.
+
+    Returns
+    -------
+    int or None
+        The count set, or None when ``NUMBA_NUM_THREADS`` was given and numba was left alone.
+    """
+    env = os.environ if environment is None else environment
+    if str(env.get("NUMBA_NUM_THREADS", "")).strip():
+        return None
+    import numba
+
+    count = max(1, min(int(threads), int(numba.config.NUMBA_NUM_THREADS)))
+    numba.set_num_threads(count)
+    return count
+
+
 def _positive_int(value: Any, name: str) -> int:
     try:
         number = int(str(value).strip())
@@ -183,7 +259,7 @@ def resolve_workers(attributes: Mapping[str, Any] | None = None, environment: Ma
     cgroup_root : pathlib.Path or str, default "/sys/fs/cgroup"
         The cgroup mount point.
     cpu_count : int, optional
-        The processor count used without limits; ``os.cpu_count()`` by default.
+        The processor count used without a CPU limit; ``available_cpus()`` by default.
 
     Returns
     -------
@@ -211,7 +287,10 @@ def resolve_workers(attributes: Mapping[str, Any] | None = None, environment: Ma
         candidates.append(max(1, math.floor(limits.cpus)))
     if limits.memory_bytes is not None:
         candidates.append(max(1, limits.memory_bytes // (budget * MEBIBYTE)))
+        if limits.cpus is None:
+            # Without a CPU quota the CPUs are bounded by the affinity mask (a cpuset) alone.
+            candidates.append(cpu_count if cpu_count is not None else available_cpus())
     if candidates:
         return WorkerSizing(max(1, min(candidates)), f"cgroup v{limits.version}", limits, budget)
-    count = cpu_count if cpu_count is not None else (os.cpu_count() or 1)
+    count = cpu_count if cpu_count is not None else available_cpus()
     return WorkerSizing(max(1, int(count)), "processor count", limits, budget)

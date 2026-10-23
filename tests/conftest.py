@@ -129,3 +129,37 @@ def seed_slam_store(store_root: Path) -> Path:
     _seed_directory(SLAM_FIXTURE / "aorc-cache", store / SLAM_DATA / "aorc-cache")
     (store / SLAM_OUTPUT).mkdir(parents=True, exist_ok=True)
     return store
+
+
+@pytest.fixture
+def spy(monkeypatch):
+    """Wrap a Stochastics function so a test sees that the plugin delegates to it: ``calls = spy(module, name)``.
+
+    The wrapper records each call's arguments and returns the function's own result, so the outputs are unchanged.
+    """
+    import importlib
+
+    def install(module_name: str, attribute: str) -> list[tuple[tuple[Any, ...], dict[str, Any]]]:
+        module = importlib.import_module(module_name)
+        owner_name, _, member = attribute.rpartition(".")
+        owner = getattr(module, owner_name) if owner_name else module
+        original = getattr(owner, member)
+        calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+        if isinstance(owner, type) and isinstance(owner.__dict__.get(member), classmethod):
+            function = original.__func__
+
+            def recorded_method(cls, *args, **kwargs):
+                calls.append((args, kwargs))
+                return function(cls, *args, **kwargs)
+
+            monkeypatch.setattr(owner, member, classmethod(recorded_method))
+            return calls
+
+        def recorded(*args, **kwargs):
+            calls.append((args, kwargs))
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(owner, member, recorded)
+        return calls
+
+    return install

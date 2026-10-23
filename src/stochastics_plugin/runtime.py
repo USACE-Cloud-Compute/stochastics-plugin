@@ -32,11 +32,12 @@ from typing import Any
 
 from stochastics_plugin import checkpoint
 from stochastics_plugin.errors import ConfigurationError, InputError, PluginError
+from stochastics_plugin.exit_codes import classify
 from stochastics_plugin.logging_setup import LOG_CONTEXT
 from stochastics_plugin.storage import DataSourceResolver, ObjectStore, join_key
 from stochastics_plugin.validation import action_document, coerce_attributes, load_schema, validate_document
 from stochastics_plugin.versions import engine_identity
-from stochastics_plugin.worker_sizing import WorkerSizing, resolve_workers
+from stochastics_plugin.worker_sizing import WorkerSizing, compute_threads, limit_numba_threads, resolve_workers
 
 __all__ = ["ActionContext", "ActionOutcome", "ActionSpec", "default_work_root", "reading_input", "refusals",
            "run_action", "validate_action"]
@@ -234,7 +235,8 @@ def refusals(what: str) -> Iterator[None]:
 
     The engine validates its arguments at entry and raises ``ValueError`` or ``TypeError`` naming the offending
     argument (and ``RecipeValidationError`` / ``KnowledgeError``, both ``ValueError``, with a stable code); with a
-    validated payload such a refusal means the configuration does not fit the inputs, exit code 2.
+    validated payload such a refusal means the configuration does not fit the inputs, exit code 2. A failure that
+    ``classify`` finds retryable (a network or resource failure) keeps its own class.
 
     Parameters
     ----------
@@ -249,19 +251,27 @@ def refusals(what: str) -> Iterator[None]:
     Raises
     ------
     ConfigurationError
-        For a ``ValueError`` or ``TypeError`` raised in the block (exit 2).
+        For a ``ValueError`` or ``TypeError`` raised in the block (exit 2) that ``classify`` does not find retryable.
     """
     try:
         yield
     except PluginError:
         raise
     except (ValueError, TypeError) as error:
+        if classify(error).retryable:
+            raise
         raise ConfigurationError(f"The engine refused {what}: {type(error).__name__}: {error}") from error
 
 
 @contextlib.contextmanager
 def reading_input(name: str) -> Iterator[None]:
-    """Turn a failure to read or validate an input (``OSError``, ``ValueError``, ``KeyError``) into an input error.
+    """Turn a failure to read or validate an input (``OSError``, ``ValueError``, ``LookupError``) into an input error.
+
+    ``LookupError`` covers the engine's lookups of what an input lacks (a day no AORC store holds, a store year
+    absent from a chunk cache's snapshot) as well as ``KeyError``.
+
+    A failure that ``classify`` finds retryable keeps its own class: a full disk (exit 5), a reset connection or a
+    timeout (exit 4) say nothing about the input, and the platform may retry them.
 
     Parameters
     ----------
@@ -276,13 +286,16 @@ def reading_input(name: str) -> Iterator[None]:
     Raises
     ------
     InputError
-        For an ``OSError``, ``ValueError``, ``KeyError`` or ``EOFError`` raised in the block (exit 3).
+        For an ``OSError``, ``ValueError``, ``LookupError`` or ``EOFError`` raised in the block (exit 3) that
+        ``classify`` does not find retryable.
     """
     try:
         yield
     except PluginError:
         raise
-    except (OSError, ValueError, KeyError, EOFError) as error:
+    except (OSError, ValueError, LookupError, EOFError) as error:
+        if classify(error).retryable:
+            raise
         raise InputError(f"Input {name!r} cannot be read: {type(error).__name__}: {error}", data_source=name) from error
 
 
@@ -337,6 +350,14 @@ def validate_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataS
     schema = load_schema(spec.name)
     input_kinds, _ = _kinds(schema, "inputs")
     output_kinds, _ = _kinds(schema, "outputs")
+    # The payload's data sources are shared by its actions, so a name another action reads is not refused there;
+    # a data source the action declares itself is meant for it, and an unknown name is a misspelling.
+    for kind, known in (("inputs", input_kinds), ("outputs", output_kinds)):
+        unknown = sorted({name for name in resolver.action_declared(kind) if name not in known})
+        if unknown:
+            raise ConfigurationError(f"The {spec.name} action declares {kind} {', '.join(unknown)}, which it does "
+                                     f"not take (it takes {', '.join(sorted(known)) or 'none'}).",
+                                     data_source=unknown[0])
     declared_inputs = {k: v for k, v in resolver.declared("inputs").items() if k in input_kinds}
     declared_outputs = {k: v for k, v in resolver.declared("outputs").items() if k in output_kinds}
     attributes = coerce_attributes(_merged_attributes(payload, action, schema), schema)
@@ -386,8 +407,10 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
     declared_inputs, declared_outputs = document["inputs"], document["outputs"]
     attributes = document["attributes"]
     workers = resolve_workers(attributes, env, cgroup_root)
-    log.info("validated %s: %d inputs, %d outputs, %d workers (%s)", spec.name, len(declared_inputs),
-             len(declared_outputs), workers.workers, workers.source)
+    threads = limit_numba_threads(compute_threads(workers.limits), env)
+    log.info("validated %s: %d inputs, %d outputs, %d workers (%s), %s compute threads", spec.name,
+             len(declared_inputs), len(declared_outputs), workers.workers, workers.source,
+             "NUMBA_NUM_THREADS" if threads is None else threads)
 
     # Output keys first: they are part of the run identity.
     output_keys: dict[str, dict[str, str]] = {}

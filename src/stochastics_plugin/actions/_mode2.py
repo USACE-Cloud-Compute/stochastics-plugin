@@ -29,7 +29,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from stochastics_plugin.cc_runs import cc_position, read_cc_seeds
+from stochastics_plugin.cc_runs import cc_position, check_run_alignment, read_cc_seeds
 from stochastics_plugin.errors import ConfigurationError, NumericalError, PluginError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 
@@ -140,9 +140,17 @@ def precheck(attributes: dict[str, Any]) -> None:
                                  "areal_reduction_source is 'none'.")
     magnitude = magnitude_of(attributes)
     if attributes["seed_source"] == "seeds-json":
-        events = int(magnitude.number_of_bins) * int(attributes["events_per_magnitude_bin"])
+        from stochastics.recipe.rainfall import magnitude_events_per_realization
+
+        with refusals("the magnitude stratification"):
+            events = magnitude_events_per_realization(magnitude, int(attributes["events_per_magnitude_bin"]))
         cc_position(int(attributes["event_number"]), int(attributes["first_event_number"]), events,
                     int(attributes["realization_count"]))
+        if attributes["uncertainty_mode"] == "FullUncertainty":
+            check_run_alignment(int(attributes["event_number"]), int(attributes["first_event_number"]),
+                                events_per_realization=events,
+                                seed_generator_events_per_realization=attributes.get(
+                                    "seed_generator_events_per_realization"))
 
 
 # -- inputs ------------------------------------------------------------------------------------------------------
@@ -315,7 +323,10 @@ def _level_grids(context: ActionContext, per_event: bool) -> Any:
 
 
 def _generate(**arguments: Any) -> Any:
-    """Call the generator: refusals exit 2, an unrepresentable value (bare RuntimeError) exit 6."""
+    """Call the generator: refusals and unsupported requests exit 2, an unrepresentable value exit 6.
+
+    An unrepresentable value is a bare ``RuntimeError``; a ``RecursionError`` keeps exit 1.
+    """
     from stochastics.recipe.rainfall import generate_rainfall_frequency
 
     with refusals("the rainfall-frequency recipe"):
@@ -323,7 +334,9 @@ def _generate(**arguments: Any) -> Any:
             return generate_rainfall_frequency(**arguments)
         except PluginError:
             raise
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, NotImplementedError, RecursionError):
+            # A refusal (exit 2), an unsupported request (NotImplementedError, exit 2) and a defect
+            # (RecursionError, exit 1) are RuntimeErrors or ValueErrors that are not unrepresentable values.
             raise
         except RuntimeError as error:
             raise NumericalError(f"The rainfall-frequency generator could not represent a value: {error}") \

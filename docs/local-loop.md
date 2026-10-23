@@ -65,7 +65,7 @@ Event-scoped outputs carry `{ENV::CC_EVENT_NUMBER}` in their keys, so parallel e
 | `build-catalog` | `domain: geometry, sampling_map` (aorc-archive) or `stormhub_events: default`; `watershed`, `transposition_domain` (with `stac`) | `catalog: default, reports, forced_storms, aorc_cache` (directory), `stac` (directory) |
 | `prepare` | `catalog`, `watershed`, `transposition_domain`, optional `normal_grid` | `prepared: default, summary`; with `normal_grid` `normalized_catalog: default, record` |
 | `sample-events` | `catalog`, `watershed`, `transposition_domain`, optional `prepared`, `seeds` | `recipe: default`, optional `event_manifest: default` |
-| `export-event` | `recipe: default` (directory), `catalog: default`; per format `meteorologic_model`, `control_specification`, `domain: geometry, sampling_map`, `aorc_cache` (directory), `sub_basin_hyetographs`; for a normalized catalog `normalization_record`, `normal_grid`, `watershed`, `transposition_domain`, `source_catalog`; for `stac-item` `catalog_stac` (directory) | `event_products: default` (directory) |
+| `export-event` | `recipe: default` (directory), `catalog: default`; per format `watershed` (`storms-csv`, `hms-met`: the anchor of the storm centres), `meteorologic_model`, `control_specification`, `domain: geometry, sampling_map`, `aorc_cache` (directory), `sub_basin_hyetographs`; for a normalized catalog `normalization_record`, `normal_grid`, `watershed`, `transposition_domain`, `source_catalog`; for `stac-item` `catalog_stac` (directory) | `event_products: default` (directory) |
 | `resample-catalog` | `catalog`, optional `seeds` | `catalog_realizations: default` (directory) |
 
 A directory output is published with an index `.files.json` (relative path, size, SHA-256 of each file); the next
@@ -96,7 +96,8 @@ an empty one that makes cccli panic (`assignment to entry in nil map`). The loca
 
 - Exit codes drive retries: 4 (transient: store or network) and 5 (resources) are retryable; 1, 2, 3, 6 and 7
   are not. The manifests set `retry_attempts`; the local plugin manifest sets 0 so failures stay visible.
-- A retry is idempotent: each action's run key is a SHA-256 of its attributes, input digests, output keys and the
+- A retry is idempotent: each action's run key is a SHA-256 of its attributes (without the worker count, the
+  memory budget and the AORC download settings, which do not change the outputs), input digests, output keys and the
   plugin and engine identities. A marker with the same run key and every listed object present skips the action;
   outputs are uploaded to `<key>.partial-<run key prefix>` and promoted before the marker is written, and a stale
   marker is deleted before any promotion. A retry inside the same container after a failed publish reuses the

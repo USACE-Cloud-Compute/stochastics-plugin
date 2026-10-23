@@ -18,7 +18,7 @@
         "master_seed": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The master seed (seed_source master-seed)."},
         "seeds_plugin_name": {"type": "string", "minLength": 1, "default": "stochastics-plugin", "description": "The plugin name seed-generator-plugin wrote the seeds under."},
         "event_number": {"type": "integer", "minimum": 0, "description": "The CC event number (seeds-json)."},
-        "first_event_number": {"type": "integer", "minimum": 0, "default": 1, "description": "The run's first CC event number and the event number of the first element of a seeds.json array."},
+        "first_event_number": {"type": "integer", "minimum": 0, "default": 1, "description": "The run's first CC event number and the event number of the first element of a seeds.json array. seeds-json reads the realization seed, so it must be 0: seed-generator's RealizationModel, the supported model, gives event n the realization seed of floor(n / events_per_realization), and any other first_event_number is refused for every event (exit 2)."},
         "events_per_realization": {"type": "integer", "minimum": 1, "description": "The CC events of one realization E (seeds-json): realization_index = (event_number - first_event_number) // E."},
         "seed_generator_events_per_realization": {"type": "integer", "minimum": 1, "description": "seed-generator-plugin's events_per_realization (seeds-json; default E): it gives event n the realization seed of floor(n / this), which must be the event's realization."},
         "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (reported only)."},

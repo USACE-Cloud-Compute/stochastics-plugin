@@ -153,6 +153,14 @@ def _pointer(path: Any) -> str:
     return "/" + "/".join(str(part).replace("~", "~0").replace("/", "~1") for part in path)
 
 
+def _message(error: Any) -> str:
+    """A violation's message: the property's ``x-format-message`` for a pattern violation, else the validator's."""
+    custom = error.schema.get("x-format-message") if isinstance(error.schema, Mapping) else None
+    if error.validator == "pattern" and isinstance(custom, str):
+        return f"{custom}; got {error.instance!r}"
+    return error.message
+
+
 def validate_document(action: str, document: Mapping[str, Any]) -> dict[str, Any]:
     """Validate an action document and return it with the attribute defaults applied.
 
@@ -171,13 +179,14 @@ def validate_document(action: str, document: Mapping[str, Any]) -> dict[str, Any
     Raises
     ------
     ConfigurationError
-        Listing every violation as ``<JSON pointer>: <message>``, sorted by pointer.
+        Listing every violation as ``<JSON pointer>: <message>``, sorted by pointer. A property whose schema carries
+        ``x-format-message`` reports a ``pattern`` violation with that text and the value given.
     """
     schema = load_schema(action)
     validator = Draft202012Validator(schema)
     errors = sorted(validator.iter_errors(document), key=lambda e: (_pointer(e.absolute_path), e.message))
     if errors:
-        lines = [f"{_pointer(e.absolute_path) or '/'}: {e.message}" for e in errors]
+        lines = [f"{_pointer(e.absolute_path) or '/'}: {_message(e)}" for e in errors]
         raise ConfigurationError(f"The {action} payload is invalid: " + "; ".join(lines))
     validated = dict(document)
     validated["attributes"] = apply_defaults(document["attributes"], schema)

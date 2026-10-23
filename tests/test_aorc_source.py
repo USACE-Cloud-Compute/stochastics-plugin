@@ -274,4 +274,4 @@ def test_the_signed_mirror_takes_no_anonymous_root_and_no_credential_attribute(t
 
 def test_the_source_is_left_out_of_the_run_identity() -> None:
     attributes = {"aorc_source": "signed-mirror", "export_formats": ["netcdf"], "archive_base_url": "https://x"}
-    assert identity_attributes(attributes) == {"export_formats": ["netcdf"], "archive_base_url": "https://x"}
+    assert identity_attributes(attributes) == {"export_formats": ["netcdf"]}
