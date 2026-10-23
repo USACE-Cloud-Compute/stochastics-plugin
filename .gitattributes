@@ -13,3 +13,4 @@
 tests/fixtures/shg-storms/aorc-cache/** binary
 tests/fixtures/shg-storms/hms/** -text
 *.stochastics-patterns binary
+tests/fixtures/slam/aorc-cache/** binary

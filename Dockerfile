@@ -5,7 +5,7 @@
 #   rmcnumerics  a python/rmc-numerics checkout whose src/rmc_numerics/_bin/Numerics.dll is staged
 #   stochastics  the Stochastics source of one recorded commit, staged by scripts/stage_stochastics.py
 #
-#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit f44dccc
+#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 58fcd09
 #   docker build --build-context rmcnumerics=<numerics>/python/rmc-numerics \
 #                --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 #   docker run --rm stochastics-plugin --self-check                      # the smoke test
@@ -29,7 +29,7 @@ COPY --from=stochastics . /tmp/stochastics-src
 # The pip cache is a BuildKit cache mount: it speeds rebuilds and never enters an image layer.
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install -c /tmp/constraints.txt /tmp/rmc-numerics \
- && pip install -c /tmp/constraints.txt "/tmp/stochastics-src[archive,catalogs,geo,netcdf]"
+ && pip install -c /tmp/constraints.txt "/tmp/stochastics-src[archive,catalogs,domain,geo,netcdf]"
 COPY pyproject.toml README.md LICENSE /tmp/plugin/
 COPY src /tmp/plugin/src
 RUN --mount=type=cache,target=/root/.cache/pip \
@@ -42,7 +42,8 @@ FROM ${PYTHON_IMAGE} AS base
 # The .NET runtime the Stochastics image uses (10.0.11, the runtime only); the install script verifies the
 # download's hash. libicu (the version the base image's Debian release carries) is its globalization library;
 # curl is removed after the install. libexpat1 is the one system library the rasterio wheel's bundled GDAL needs
-# (the normal-grid reader of isopercentile normalization).
+# (the normal-grid reader of isopercentile normalization, and the domain extra's burning and vectorizing of SLAM
+# domains).
 ARG DOTNET_RUNTIME_VERSION=10.0.11
 ENV DOTNET_ROOT=/usr/share/dotnet \
     DOTNET_NOLOGO=1 \

@@ -16,7 +16,8 @@
       "resample-catalog.json",
       "sample-events-shg.json",
       "export-event-hec.json",
-      "export-event-mirror.json"
+      "export-event-mirror.json",
+      "build-domain-slam.json"
     ]
   },
   "secrets-manager": {

@@ -1,0 +1,46 @@
+{
+  "contract": "pyhydrologics.forcing.chunk-cache",
+  "version": "1.0",
+  "stores": {
+    "1980": {
+      "zmetadata_sha256": "6c68d67a99dd30cb0d5f1bb609d3ce8202e4c264916c19a533dc7babf47762eb",
+      "etag": "",
+      "last_modified": ""
+    },
+    "1981": {
+      "zmetadata_sha256": "6c68d67a99dd30cb0d5f1bb609d3ce8202e4c264916c19a533dc7babf47762eb",
+      "etag": "",
+      "last_modified": ""
+    },
+    "1982": {
+      "zmetadata_sha256": "6c68d67a99dd30cb0d5f1bb609d3ce8202e4c264916c19a533dc7babf47762eb",
+      "etag": "",
+      "last_modified": ""
+    },
+    "1983": {
+      "zmetadata_sha256": "6c68d67a99dd30cb0d5f1bb609d3ce8202e4c264916c19a533dc7babf47762eb",
+      "etag": "",
+      "last_modified": ""
+    },
+    "1984": {
+      "zmetadata_sha256": "6c68d67a99dd30cb0d5f1bb609d3ce8202e4c264916c19a533dc7babf47762eb",
+      "etag": "",
+      "last_modified": ""
+    },
+    "1985": {
+      "zmetadata_sha256": "6c68d67a99dd30cb0d5f1bb609d3ce8202e4c264916c19a533dc7babf47762eb",
+      "etag": "",
+      "last_modified": ""
+    },
+    "1986": {
+      "zmetadata_sha256": "6c68d67a99dd30cb0d5f1bb609d3ce8202e4c264916c19a533dc7babf47762eb",
+      "etag": "",
+      "last_modified": ""
+    },
+    "1987": {
+      "zmetadata_sha256": "6c68d67a99dd30cb0d5f1bb609d3ce8202e4c264916c19a533dc7babf47762eb",
+      "etag": "",
+      "last_modified": ""
+    }
+  }
+}

@@ -20,6 +20,9 @@ Rules:
   with `run_seed` an attribute. Stochastics is the seed authority (`CloudComputeSeeds`, `CloudComputeEvent`): the
   plugin never composes a stream. `master_seed` runs the engine layouts (one job, the whole run).
 - Mode 2 (`rainfall-frequency`) follows `docs/design/mode2-input-contract.md` (owner-accepted 2026-10-22).
+- `build-domain` `slam` runs `stochastics.domain` (the SLAM-SIGSIM and slam-plugin port, MIT) on AORC read through
+  the existing chunk-cache or archive routes; `compatibility` defaults to `corrected`; the bootstrap seed is the
+  run-level `domain_bootstrap_seed`.
 - Stub only where the engine lacks the function, as `UnsupportedRequestError` (exit 2) naming the HYDRO issue, and
   list it in `docs/stubs.md`.
 - Outputs are data sources the next job declares as inputs: the recipe (`stochastics.recipe` 1.0), the event
@@ -46,10 +49,10 @@ Rules:
 Commands:
 
 ```
-python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit f44dccc
+python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 58fcd09
 py -3.12 -m venv .venv
 .venv/Scripts/python -m pip install -e <numerics>/python/rmc-numerics
-.venv/Scripts/python -m pip install "./build/stochastics-src[archive,catalogs,geo,netcdf]"
+.venv/Scripts/python -m pip install "./build/stochastics-src[archive,catalogs,domain,geo,netcdf]"
 .venv/Scripts/python -m pip install -e ".[test]"
 .venv/Scripts/python -m ruff check src tests scripts
 .venv/Scripts/python -m pytest -q

@@ -35,3 +35,4 @@ services:
       - ../tests/fixtures/six-storm:/fixture:ro
       - ../tests/fixtures/shg-storms:/fixture-shg:ro
       - ../tests/fixtures/mode2:/fixture-mode2:ro
+      - ../tests/fixtures/slam:/fixture-slam:ro

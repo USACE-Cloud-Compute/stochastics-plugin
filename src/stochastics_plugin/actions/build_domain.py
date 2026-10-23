@@ -3,16 +3,18 @@
 ``domain_method`` ``scan-geometry`` runs ``stochastics archive geometry`` (the AORC scan geometry of the domain and
 watershed, written as ``<name>.geometry``) and, with ``build_sampling_map``, ``stochastics archive sampling-map``
 (``<name>.shg4k``). Both read AORC probe objects from the archive (network egress to ``archive_base_url``, the
-public NOAA bucket by default) into a cache inside the work directory. ``slam`` is the SLAM domain builder
-(SLAM-SIGSIM vendored as a Stochastics module), which does not exist yet: the documented stub (HYDRO-2368).
+public NOAA bucket by default) into a cache inside the work directory. ``slam`` draws SLAM transposition domains
+with ``stochastics.domain`` (the SLAM-SIGSIM and slam-plugin port, HYDRO-2368): ``stochastics_plugin.actions._slam``,
+writing the domains as GeoJSON (format ``stochastics.domain.transposition-domain`` 1.0) and the run metadata.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from stochastics_plugin.actions import _slam
 from stochastics_plugin.actions._archive import copy_tree, run_archive
-from stochastics_plugin.errors import ConfigurationError, UnsupportedRequestError
+from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec
 
 __all__ = ["SPEC", "precheck", "run"]
@@ -27,17 +29,35 @@ def _download_options(context: ActionContext) -> list[str]:
     return options
 
 
+def _given(attributes: dict[str, Any], names: tuple[str, ...]) -> list[str]:
+    """The attributes among ``names`` given with a value other than their schema default."""
+    from stochastics_plugin.validation import load_schema
+
+    declared = load_schema("build-domain")["properties"]["attributes"]["properties"]
+    return [name for name in names if name in attributes
+            and ("default" not in declared[name] or attributes[name] != declared[name]["default"])]
+
+
 def precheck(attributes: dict[str, Any]) -> None:
-    """Refuse the SLAM domain builder before any input is fetched."""
+    """Refuse the attributes of the other method, and the SLAM method's inconsistent ones, before any input."""
     if attributes["domain_method"] == "slam":
-        raise UnsupportedRequestError("build-domain with domain_method 'slam' runs the SLAM domain builder.",
-                                      issue="HYDRO-2368", missing="stochastics.domain (vendored SLAM-SIGSIM)")
+        stray = _given(attributes, _slam.SCAN_ONLY)
+        if stray:
+            raise ConfigurationError(f"{', '.join(stray)} belong to domain_method 'scan-geometry'.")
+        _slam.precheck(attributes)
+        return
+    stray = _given(attributes, _slam.SLAM_ONLY + ("aorc_source",))
+    if stray:
+        raise ConfigurationError(f"{', '.join(stray)} belong to domain_method 'slam'.")
 
 
 def run(context: ActionContext) -> None:
     """Build the scan geometry and the sampling map."""
     a = context.attributes
     precheck(a)
+    if a["domain_method"] == "slam":
+        _slam.run(context)
+        return
     wants_map = context.has_output("domain", "sampling_map")
     if a["build_sampling_map"] != wants_map:
         raise ConfigurationError("build_sampling_map and the declared output domain/sampling_map disagree: declare "

@@ -166,18 +166,18 @@ def test_engine_refusal_is_a_configuration_error(tmp_path: Path) -> None:
         _run(write_payload(document, tmp_path), store_root, tmp_path / "work")
 
 
-@pytest.mark.parametrize(("name", "attributes", "issue"), [
-    ("build-domain", {"domain_method": "slam"}, "HYDRO-2368"),
-])
-def test_engine_gaps_are_stubs(tmp_path: Path, name: str, attributes: dict, issue: str) -> None:
+def test_engine_gaps_are_stubs(tmp_path: Path, monkeypatch) -> None:
+    """An export format whose Stochastics module a build lacks is the stub of its HYDRO issue, before any input."""
+    import stochastics_plugin.actions.export_event as export_event
+
     store_root = tmp_path / "stores"
-    store = seed_store(store_root)
-    data = store / "model-library/six-storm-fixture/baseline/data/geometry"
-    shutil.copyfile(data / "watershed.geojson", data / "watershed-wgs84.geojson")
-    shutil.copyfile(data / "transposition-domain.geojson", data / "transposition-domain-wgs84.geojson")
-    document = payload_document(name)
-    document["actions"][0]["attributes"].update(attributes)
-    with pytest.raises(UnsupportedRequestError, match=issue):
+    seed_store(store_root)
+    monkeypatch.setitem(export_event.ENGINE_EXPORTERS, "storms-csv",
+                        ("stochastics.exports.not_in_this_build", ("write_storms_csv",), "HYDRO-2362"))
+    document = payload_document("export-event")
+    document["actions"][0]["attributes"]["export_formats"] = '["storms-csv"]'
+    document["actions"][0]["attributes"]["basin_path_template"] = "basins/{event_number}"
+    with pytest.raises(UnsupportedRequestError, match="HYDRO-2362"):
         _run(write_payload(document, tmp_path), store_root, tmp_path / "work")
 
 

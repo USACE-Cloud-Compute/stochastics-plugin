@@ -39,6 +39,13 @@ ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.catalog.bootstrap",
     "stochastics.catalog.readers",
     "stochastics.contracts",
+    "stochastics.domain",
+    "stochastics.domain.domains",
+    "stochastics.domain.grid",
+    "stochastics.domain.pipeline",
+    "stochastics.domain.similarity",
+    "stochastics.domain.stages",
+    "stochastics.domain.watershed",
     "stochastics.cli.archive",
     "stochastics.exports.dss",
     "stochastics.exports.hms_grid",
@@ -73,6 +80,8 @@ ENGINE_MODULES: tuple[str, ...] = (
     "netCDF4",
     "rasterio",
     "rasterio.features",
+    "shapely",
+    "pyproj",
     "boto3",
 )
 """Every engine module an action imports, and the libraries the export writers load lazily."""

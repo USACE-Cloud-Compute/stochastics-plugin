@@ -27,7 +27,7 @@ dependencies = [
     "cc_py_sdk @ git+https://github.com/USACE-Cloud-Compute/cc-py-sdk@05aa719457a2cc7fd489578ac9edd2dcb2fa6b4b",
     # Stochastics. 0.3.0 is not released: the image and the development environment install the source of one
     # recorded commit (scripts/stage_stochastics.py; build/stochastics-src/STOCHASTICS_COMMIT), version 0.2.0.
-    "hydrostochastics[archive,catalogs,geo,netcdf]==0.2.0",
+    "hydrostochastics[archive,catalogs,domain,geo,netcdf]==0.2.0",
     # RMC.Numerics for Stochastics: the interim local build until 2.3.0 is published (HYDRO-5537).
     "rmc-numerics==2.3.0.dev1",
     "jsonschema==4.26.0",

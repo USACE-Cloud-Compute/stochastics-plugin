@@ -4,6 +4,9 @@ It uploads the mode2 fixture (the rainfall-frequency records) under the ``mode2-
 twelve-event ``seeds.json`` to both studies for the per-event (``cc-per-event``) loop
 (``manifests/compute/local-loop-cc.compute.json``).
 
+The slam fixture (a watershed and an eight-season chunk cache) goes under the ``slam-fixture`` study for the
+SLAM build-domain job.
+
 It also fills the signed AORC mirror bucket (``AORC_AWS_S3_BUCKET``, through the ``AORC`` profile): the shg-storms
 fixture's 1980 store at ``1980.zarr/<key>``, the layout of the public NOAA bucket, which the mirror export job reads
 with signed requests (``aorc_source: signed-mirror``).
@@ -22,6 +25,8 @@ import boto3
 FIXTURE = Path("/fixture")
 SHG_FIXTURE = Path("/fixture-shg")
 MODE2_FIXTURE = Path("/fixture-mode2")
+SLAM_FIXTURE = Path("/fixture-slam")
+SLAM_DATA = "model-library/slam-fixture/baseline/data"
 MODE2_DATA = "model-library/mode2-fixture/baseline/data/mode2"
 MODE2_OUTPUT = "model-library/mode2-fixture/baseline/simulations"
 SIX_STORM_OUTPUT = "model-library/six-storm-fixture/baseline/simulations"
@@ -109,6 +114,13 @@ def main() -> None:
     s3.upload_file(str(MODE2_FIXTURE / "seeds.json"), bucket, f"{MODE2_OUTPUT}/seeds.json")
     s3.upload_file(str(MODE2_FIXTURE / "seeds.json"), bucket, f"{SIX_STORM_OUTPUT}/seeds-12.json")
     print(f"uploaded the mode2 fixture and the twelve-event seeds.json to s3://{bucket}")
+    s3.upload_file(str(SLAM_FIXTURE / "watershed.geojson"), bucket, f"{SLAM_DATA}/geometry/watershed.geojson")
+    index = directory_index(SLAM_FIXTURE / "aorc-cache")
+    for entry in index["files"]:
+        s3.upload_file(str(SLAM_FIXTURE / "aorc-cache" / entry["path"]), bucket,
+                       f"{SLAM_DATA}/aorc-cache/{entry['path']}")
+    s3.put_object(Bucket=bucket, Key=f"{SLAM_DATA}/aorc-cache/{DIRECTORY_INDEX}", Body=canonical_json(index))
+    print(f"uploaded the slam fixture ({len(index['files'])} cache files) to s3://{bucket}/{SLAM_DATA}/")
     seed_mirror()
 
 

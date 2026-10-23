@@ -32,6 +32,12 @@ LAST_MODIFIED = "Thu, 22 Oct 2026 09:00:00 GMT"
 LISTING_MODIFIED = "2026-10-22T09:00:00.000Z"
 
 
+def fixture_bucket_objects(cache_root: Path, years) -> dict[str, bytes]:
+    """The objects of several cached stores keyed as a bucket holds them, ``<year>.zarr/<key>``."""
+    return {f"{year}.zarr/{key}": data for year in years
+            for key, data in fixture_store_objects(cache_root, year).items()}
+
+
 def fixture_store_objects(cache_root: Path, year: int = STORE_YEAR) -> dict[str, bytes]:
     """The store-relative objects of one cached store (the cache's own bookkeeping files excluded)."""
     store = cache_root / "aorc-v1.1-1km" / f"{year}.zarr"
@@ -161,8 +167,11 @@ class _Handler(BaseHTTPRequestHandler):
 
 @contextmanager
 def serve(objects: dict[str, bytes], bucket: str, credentials: Credentials) -> Iterator[ObjectServer]:
-    """Serve the store objects anonymously under ``/`` and signed under ``/<bucket>/``; yield the server state."""
-    keyed = {f"{STORE_YEAR}.zarr/{key}": data for key, data in objects.items()}
+    """Serve the store objects anonymously under ``/`` and signed under ``/<bucket>/``; yield the server state.
+
+    Keys without a ``<year>.zarr/`` part are objects of the 1980 store; ``fixture_bucket_objects`` keys several.
+    """
+    keyed = {key if ".zarr/" in key else f"{STORE_YEAR}.zarr/{key}": data for key, data in objects.items()}
     state = ObjectServer(keyed, bucket, credentials)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     server.daemon_threads = True

@@ -17,9 +17,9 @@ Status: scaffold for the December 2026 cloud test. Stubs: [docs/stubs.md](docs/s
 ## Runtime
 
 - Python 3.12 on `python:3.12-slim` (Linux), with the **.NET 10 runtime** (RMC.Numerics through `rmc-numerics`).
-- `hydrostochastics` 0.2.0 from Stochastics commit `f44dccc` (staged by `scripts/stage_stochastics.py`, recorded
+- `hydrostochastics` 0.2.0 from Stochastics commit `58fcd09` (staged by `scripts/stage_stochastics.py`, recorded
   in the image as `/opt/stochastics-plugin/STOCHASTICS_COMMIT`) until 0.3.0 is released, with the `archive`,
-  `catalogs`, `geo` and `netcdf` extras (`hecdss` for DSS, `netCDF4` for the RainyDay archive); `rmc-numerics`
+  `catalogs`, `domain`, `geo` and `netcdf` extras (`hecdss` for DSS, `netCDF4` for the RainyDay archive); `rmc-numerics`
   2.3.0.dev1 (the interim Numerics build); `cc-py-sdk` at commit `05aa719`; transitive pins in
   `constraints/linux-py312.txt`.
 - Image: `ghcr.io/usace-cloud-compute/stochastics-plugin:<version>` (local: `stochastics-plugin:local`); it runs as
@@ -41,7 +41,7 @@ before any action runs. Set each action's `type` to its name (see the SDK note b
 
 | Action | Engine calls | Inputs | Outputs |
 |---|---|---|---|
-| `build-domain` | `stochastics archive geometry`, `sampling-map` | `transposition_domain`, `watershed` (GeoJSON) | `domain/geometry`, `domain/sampling_map` (directories) |
+| `build-domain` | `scan-geometry`: `stochastics archive geometry`, `sampling-map`; `slam`: `stochastics.domain.build_transposition_domains` over the AORC record (the chunk cache or the archive, `export_rainyday_archive`), `write_domain_geojson` | `watershed` (GeoJSON); `transposition_domain` (scan-geometry); optional `aorc_cache` (slam) | `domain/geometry`, `domain/sampling_map` (directories); slam: `domain/transposition_domains` (GeoJSON, `stochastics.domain.transposition-domain` 1.0), `domain/run_metadata` |
 | `build-catalog` | `stochastics archive fetch` (or `StoreFetcher` with `S3ObjectSource` for the signed mirror), `stats`, `rank`, `catalog` (with `--forced-dates`); `TemperatureExtractor.required_chunks` and `StoreFetcher` for temperature chunks; `stochastics.exports.stac.write_storm_catalog`; or `read_stormhub_catalog` and `write_catalog_blob` | `domain` (aorc-archive) or `stormhub_events` (zip); `watershed`, `transposition_domain` (longitude-latitude GeoJSON, for `stac`) | `catalog/default` (blob), `catalog/reports`, `catalog/forced_storms` (the forced-storms record), `catalog/aorc_cache` (the chunk cache, published once), `catalog/stac` (the stormhub STAC tree) |
 | `prepare` | optional `read_normal_grid` and `normalize_catalog` (isopercentile); `rasterize`, `valid_placements`, `ResponseKernels`, the design's `prepare`, `save_prepared`; `write_catalog_blob` | `catalog`, `watershed`, `transposition_domain`, optional `normal_grid` | `prepared/default` (cache), `prepared/summary`, `normalized_catalog/default` and `/record` |
 | `sample-events` | `generate_sst_fixed_quota` or `generate_rainfall_frequency` (Mode 2), with `cc_seeds`/`cc_event` per CC event; `write_recipe`, `to_event_manifest` | storm-transposition: `catalog`, `watershed`, `transposition_domain`, optional `prepared`; rainfall-frequency: `frequency_curve`, `storm_patterns` or `pattern_summary` + `forcing_units`, optional `random_slots`, `level_grids`; optional `seeds` | `recipe` (directory; per CC event `recipes/<run>/events/{ENV::CC_EVENT_NUMBER}/`), optional `event_manifest` (storm-transposition) |

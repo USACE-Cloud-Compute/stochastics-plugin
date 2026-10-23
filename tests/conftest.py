@@ -111,3 +111,21 @@ def seed_mode2_store(store_root: Path) -> Path:
     (store / MODE2_OUTPUT).mkdir(parents=True, exist_ok=True)
     shutil.copyfile(MODE2_FIXTURE / "seeds.json", store / MODE2_OUTPUT / "seeds.json")
     return store
+
+
+SLAM_FIXTURE = ROOT / "tests" / "fixtures" / "slam"
+SLAM_STUDY_ROOT = "model-library/slam-fixture"
+"""The store key root of the SLAM build-domain tests and local-loop job."""
+
+SLAM_DATA = f"{SLAM_STUDY_ROOT}/baseline/data"
+SLAM_OUTPUT = f"{SLAM_STUDY_ROOT}/baseline/simulations"
+
+
+def seed_slam_store(store_root: Path) -> Path:
+    """Copy the slam fixture into ``<store_root>/FFRD``: the watershed and the eight-season chunk cache."""
+    store = store_root / "FFRD"
+    (store / SLAM_DATA / "geometry").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(SLAM_FIXTURE / "watershed.geojson", store / SLAM_DATA / "geometry" / "watershed.geojson")
+    _seed_directory(SLAM_FIXTURE / "aorc-cache", store / SLAM_DATA / "aorc-cache")
+    (store / SLAM_OUTPUT).mkdir(parents=True, exist_ok=True)
+    return store

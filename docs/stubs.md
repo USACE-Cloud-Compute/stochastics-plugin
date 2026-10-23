@@ -9,7 +9,6 @@ runs.
 | Action | Request | Missing | HYDRO issue | Lights up when |
 |---|---|---|---|---|
 | `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization`; `stac-item` without `stochastics.exports.stac` | the module or function, named in the message | HYDRO-2361 to HYDRO-2364 by format; HYDRO-2360; HYDRO-2367 | a build from commit `3fd72fb` (o3/integration-3) or later |
-| `build-domain` | `domain_method: slam` | `stochastics.domain` (SLAM-SIGSIM vendored) | HYDRO-2368 | the module exists and the action calls it |
 
 ## How export-event calls the export writers
 
@@ -79,6 +78,40 @@ The scaling is the engine's `normalized_shg_grids` (the grid-level twin of `norm
 on every cell with data; tested), and the cache and catalog routes are bit-identical. How HEC-HMS is told to apply a bias
 grid in an SST run is a HEC question (HYDRO-2371); `hms_applies_bias_grid` records the run's setting until the
 `.met` key is known.
+
+## SLAM transposition domains (HYDRO-2368)
+
+`build-domain` with `domain_method: slam` draws SLAM transposition domains with `stochastics.domain` (the port of
+SLAM-SIGSIM and slam-plugin, both MIT; their licence texts ship in `stochastics/domain/LICENSES/`), in
+`stochastics_plugin.actions._slam`:
+
+- the watershed GeoJSON (`watershed`, longitude and latitude) is read with `read_watershed`;
+- the record is every day of each year's season (`record_first_year` to `record_last_year`, `season_start` and
+  `season_end`, MMDD) over SLAM's search window (`search_window`: the watershed's bounding box widened by
+  `search_buffer_degrees`, default 1) on the store's own coordinates. The AORC chunks come through the plugin's
+  existing routes, never a new fetcher: `aorc_chunk_source: archive` (the default; `StoreFetcher` with the public
+  bucket, `archive_base_url`, or the signed mirror of `aorc_source: signed-mirror`, after the budget and
+  `confirm_archive_download`), or `cache-input` (the `aorc_cache` input). The chunk keys are the engine's
+  `scan_chunk_keys` of each season;
+- the days are written as a RainyDay archive in the work directory (`export_rainyday_archive`) and read back one at a
+  time, optionally coarsened (`coarsen_to_kilometres`, `coarsen_reducer`: `coarsening_factor`, `coarsen`);
+- `build_transposition_domains` runs PP2WAP, AMC, LMC and CLMPV with `storm_duration_hours` (D), `domain_mode`
+  (`SIM`, `SIG` or `none`), `domain_values`, `domain_composite`, `bootstrap_trials` and `compatibility`
+  (`corrected`, the default, or `slam-compatible`);
+- outputs: `domain/transposition_domains`, the GeoJSON FeatureCollection `write_domain_geojson` writes (format
+  `stochastics.domain.transposition-domain` 1.0, one feature per drawn domain, the run metadata as its `metadata`
+  member), and optionally `domain/run_metadata` (format `stochastics.plugin.domain-run` 1.0: the run metadata, the
+  record, the search-window grid, the coarsening factor, the watershed area and the gap fills).
+
+The corrected bootstrap draws from `domain_bootstrap_seed`, a run-level attribute (the stream
+`TranspositionDomain:Bootstrap`; a seed past 31 bits folds its high bits into the name): build-domain runs once per
+study, so the seed is not a per-event seed. `slam-compatible` uses SLAM's fixed seed 42 and refuses a seed.
+
+Refused (exit 2): a seed missing (corrected) or given (slam-compatible), `domain_values` missing (SIM, SIG) or given
+(`none`), a season that ends before it starts or holds no day, `record_last_year` before `record_first_year`, the
+scan-geometry attributes (`geometry_name`, `build_sampling_map`) with `slam` and the SLAM attributes with
+`scan-geometry`, an unconfirmed download, a search window that misses the grid, every engine refusal. A cache that
+lacks a needed chunk or store is an input error (exit 3).
 
 ## Per-event seeding (HYDRO-1334; Stochastics 61e8a4c, contracts revision 37)
 
