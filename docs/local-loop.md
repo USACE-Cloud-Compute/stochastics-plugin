@@ -203,3 +203,14 @@ stream `TranspositionDomain:Bootstrap` of seed 20261023 (PCG64) and wrote
 run-metadata bytes; its GeoJSON holds the same features and metadata, and its bytes differ only in the final line
 ending: the engine's `write_domain_geojson` writes the text with the platform's newline (CRLF on Windows). Second
 run, compute `9a0562bf-59e4-4a82-a643-e6f24f0aa3cc`: all eight jobs skipped; cccli exit 0.
+
+## Receipt addendum (2026-10-23, Stochastics 446d70e: LF domain files; domain selection)
+
+Image `stochastics-plugin:local` (`94be181e7b4f`) built from commit `0e302cd` of branch `o3/plugin-domain-selection`
+with Stochastics `446d70e` (o3/domain-newline). Event loop, compute `5fa4bea0-2e61-489e-ba23-2e54dfc3927f`: eight
+jobs computed, cccli exit 0; rerun `ff829cbe-1eec-49ec-94de-ea1d5671e174`: all eight skipped. The SLAM job wrote
+`slam.transposition-domains.geojson` `69afcd57…`, and the same job run on Windows with `run-local` now writes the
+same bytes (LF on every platform) under the same run key (`e6ea581805b3…`). The scan-geometry step on a SLAM domain
+(`transposition_domain_selection`) is not a loop job: its `stochastics archive geometry` probe reads the archive at an
+`https` root, which the local store does not offer; `tests/test_domain_selection.py` runs it, and builds the chosen
+domain's scan geometry with the engine on the slam fixture's cache.
