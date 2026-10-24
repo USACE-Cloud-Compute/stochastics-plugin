@@ -145,13 +145,18 @@ def _event_sampler(context: ActionContext) -> tuple[Any, Any]:
                                  "the event record.", data_source="event_manifest")
     binding = bind_geometry(context)
     kernels = _kernels(context, binding)
+    sampler = _sst_events.prepared_sampler(a, kernels)
     if a["seed_source"] == "seeds-json":
-        position = cc_position(int(a["event_number"]), int(a["first_event_number"]), int(a["event_count"]), 1)
-        seeds, _ = read_cc_seeds(context, position, None, realization_seed_used=False)
+        position = cc_position(int(a["event_number"]), int(a["first_event_number"]),
+                               _sst_events.cc_event_count(a, sampler), 1)
+        seeds, event = read_cc_seeds(context, position, a.get("run_seed"), realization_seed_used=False)
         options: dict[str, Any] = {"cc_seeds": seeds}
+        if "synthetic_years" in a:
+            # The CC event's place in its run of synthetic years, which the fan-in reads.
+            options["cc_event"] = event
     else:
         options = {"master_seed": int(a["master_seed"])}
-    return _sst_events.recipe(a, kernels, _grid(a), options), binding
+    return _sst_events.recipe(a, sampler, _grid(a), options), binding
 
 
 def _fixed_quota(context: ActionContext) -> tuple[Any, Any]:

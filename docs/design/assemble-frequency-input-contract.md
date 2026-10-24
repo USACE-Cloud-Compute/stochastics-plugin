@@ -25,7 +25,7 @@ Optional inputs:
 | Data source | Content |
 |---|---|
 | `job_statuses` | a JSON object of CC event number to job status; `FAILED`, `FAILURE`, `ERROR`, `CANCELLED` or `TIMEOUT` makes the event missing whatever responses it left |
-| `poisson_year_counts` | an `iid-event` recipe: a JSON array of the event count of every Poisson synthetic year, empty years included. The IID recipe does not carry the years; its events fill them in recipe row order, as `stochastics.sampling.annual.accumulate_years` lays them. The counts are a sampling decision this action does not make |
+| `poisson_year_counts` | the explicit override for a whole-run `iid-event` recipe of a fixed event count (`sample-events` with `event_count`), which carries no Poisson years: a JSON array of the event count of every synthetic year, empty years included, its events filling them in recipe row order as `stochastics.sampling.annual.accumulate_years` lays them. A recipe generated with `synthetic_years` carries the years Stochastics drew (`year_id`, `counts.synthetic_years`) and is read without this input, which is then refused; so are the CC events of a run, which carry their own years |
 
 ## 2. hms-runner peak tables
 
@@ -56,7 +56,10 @@ A whole run is `EventTable.from_recipe` then `assemble`; a `cc-per-event` run is
 (`stochastics_plugin.cc_runs`) and `stochastics.postprocess.cc_events.event_table_from_cc_events` then
 `assemble_cc_events`, which records the missing and absent events in the curves' provenance. Absent events are
 rebuilt only where the engine can (`weight-is-final` rows assembled self-normalized); otherwise the action exits 3
-listing them.
+listing them. The event-sampler generators' CC events (`sample-events` with `synthetic_years`) carry their
+position and synthetic year: the run of an IID scope has the Poisson total of its years as its
+`events_per_realization`, an annual run its years, and the fan-in reads them under `poisson-events` and
+`annual-maximum`; an absent event of these runs always exits 3 (its weight and year are its own draws).
 
 ## 4. Beta limits at an equivalent record length
 
@@ -88,5 +91,5 @@ The directory output `frequency_curves` holds, with stem `output_prefix` (defaul
 | `normalization` with `stratified-annual`; `plotting_positions` or `inversion` with another measure; Beta attributes without `beta-erl`; `erl_years` without `erl_provenance` or the reverse; a per-event input without `realization_count` and `events_per_realization` | 2, before any input is fetched |
 | not exactly one events input, or a responses input of the other layout | 2 |
 | `beta-erl` on a `FullUncertainty` run; a measure or a Beta read the engine refuses | 2 |
-| CC events of the event-sampler generators (recipes without a `cc_event` record) | 2 (`UnsupportedRequestError`, `docs/stubs.md`) |
-| an `iid-event` recipe without `poisson_year_counts`, or counts that do not sum to its events; an unreadable or malformed recipe, responses document or peak table; absent CC events the engine cannot rebuild | 3 |
+| CC events without a position in their run (event-sampler recipes generated with `event_count` instead of `synthetic_years`); `poisson_year_counts` beside a recipe that carries its years, or in a cloud-compute run | 2 |
+| an `iid-event` recipe of a fixed event count without `poisson_year_counts`, or counts that do not sum to its events; an unreadable or malformed recipe, responses document or peak table; absent CC events the engine cannot rebuild | 3 |

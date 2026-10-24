@@ -81,13 +81,10 @@ NAMES = ("Dockerfile", ".dockerignore", ".gitignore", ".gitattributes")
 
 ALLOWED: dict[tuple[str, str], str] = {
     ("docs/stubs.md", "HYDRO-2311"): "The stub table names the issue that delivers the missing function (stub rule).",
-    ("docs/stubs.md", "HYDRO-2331"): "The stub table names the issue that delivers the missing function (stub rule).",
     ("docs/stubs.md", "HYDRO-2360"): "The stub table names the issue that delivers the missing function (stub rule).",
     ("docs/stubs.md", "HYDRO-2361"): "The stub table names the issue that delivers the missing function (stub rule).",
     ("docs/stubs.md", "HYDRO-2364"): "The stub table names the issue that delivers the missing function (stub rule).",
     ("docs/stubs.md", "HYDRO-2367"): "The stub table names the issue that delivers the missing function (stub rule).",
-    ("src/stochastics_plugin/actions/assemble_frequency.py", "HYDRO-2331"):
-        "The fan-in stub names the issue that delivers the missing function (stub rule).",
     ("src/stochastics_plugin/actions/_sst_events.py", "HYDRO-2311"):
         "The event-sampler stub names the issue that delivers the missing modes (stub rule).",
     ("src/stochastics_plugin/actions/export_event.py", "HYDRO-2360"):

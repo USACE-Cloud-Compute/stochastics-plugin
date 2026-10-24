@@ -52,7 +52,7 @@
         "peaks": {"type": "object", "description": "hms-runner's peak table of one exported duration (peak_duration_steps), merged over the run (one row per event number).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "event_peaks": {"type": "object", "description": "hms-runner's peak table of every CC event at one exported duration: a key template naming {event_number}, for example summary-data/hydrology/72h_peaks_{event_number}.csv.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file-per-event"}}},
         "job_statuses": {"type": "object", "description": "Optional JSON object of CC event number to job status; a failed status (FAILED, FAILURE, ERROR, CANCELLED, TIMEOUT) makes the event missing.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
-        "poisson_year_counts": {"type": "object", "description": "An iid-event recipe: a JSON array of the event count of every Poisson synthetic year, empty years included; the events fill the years in recipe row order.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
+        "poisson_year_counts": {"type": "object", "description": "The explicit override for a whole-run iid-event recipe of a fixed event count, which carries no Poisson years: a JSON array of the event count of every synthetic year, empty years included; the events fill the years in recipe row order. Refused beside a recipe that carries its years (generated with synthetic_years) and in a cloud-compute run.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
       }
     },
     "outputs": {

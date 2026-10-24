@@ -22,7 +22,7 @@ import pytest
 from stochastics_plugin import __version__, cli
 from stochastics_plugin.actions import _peaks
 from stochastics_plugin.checkpoint import DIRECTORY_INDEX, canonical_json, directory_index
-from stochastics_plugin.errors import ConfigurationError, InputError, UnsupportedRequestError
+from stochastics_plugin.errors import ConfigurationError, InputError
 from tests.conftest import FIXTURE, OUTPUT, payload_document, seed_store, write_payload
 
 pytestmark = pytest.mark.engine
@@ -483,22 +483,6 @@ def test_cc_run_is_the_engines_fan_in(store, tmp_path: Path, responses_kind: str
     assert diagnostics["events"]["layout"] == "cc-per-event"
     assert diagnostics["events"]["missing_events"] == run.provenance["missing_events"]
     assert outcome.summary["events"] == EVENTS
-
-
-def test_cc_events_of_event_samplers_are_a_stub(store, tmp_path: Path) -> None:
-    from stochastics.random import CloudComputeSeeds
-    from stochastics.recipe.sst import generate_sst_iid
-
-    store_root, seeded = store
-    seeds = CloudComputeSeeds.from_seed_set({"event_seed": 5, "realization_seed": 7, "block_seed": 3})
-    recipe = generate_sst_iid(_sampler(), grid=_grid(), cc_seeds=seeds)
-    _put_recipe(seeded, f"{RUNS}/events/0", recipe)
-    _put_responses(seeded, f"{RUNS}/responses/0.parquet", _responses(recipe))
-    inputs = {"event_recipes": {"default": _relative(f"{RUNS}/events/{{event_number}}")},
-              "event_responses": {"default": _relative(f"{RUNS}/responses/{{event_number}}.parquet")}}
-    with pytest.raises(UnsupportedRequestError, match="cc_event"):
-        _run(_payload(inputs, {"realization_count": "1", "events_per_realization": "1"}), store_root,
-             tmp_path / "work")
 
 
 # -- refusals ------------------------------------------------------------------------------------------------------

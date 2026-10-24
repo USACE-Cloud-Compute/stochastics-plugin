@@ -46,7 +46,8 @@ as their one sub-basin (`_engine.design_sub_basins`); `prepare` applies the same
 | Attribute | Content |
 |---|---|
 | `event_sampler` | `depth_units` (the catalog's, matched to the parent's), `band_ends` (strictly increasing, ending at 1), optional `parent` (`RainfallParentDefinition.to_dict`: annual GEV or POT GPD), `proposal_probabilities` (IID band proposals), `minimum_pattern_depth` |
-| `event_count` | the run's events (synthetic years for `annual-maxima`) |
+| `event_count` | the run's events (synthetic years for `annual-maxima`); exactly one of it and `synthetic_years` |
+| `synthetic_years` | the run's synthetic years: the IID scopes (`iid-events`, `parent-events` under `iid-event`) lay their events over Poisson years Stochastics draws (`generate_sst_iid` / `generate_sst_parent_events` with `years`, streams `IndependentEvents:YearCounts` / `ParentEvents:YearCounts`; the recipe carries `year_id` and `counts.synthetic_years`), the annual scopes draw one row per year; not with a fixed-quota parent scope |
 | `below_threshold` | `zero-event` or `scale`: required for `annual-maxima`; optional for `parent-events` (default `zero-event`) |
 | `parent_strata` | `parent-events` only: `magnitude` (`MagnitudeStratification.to_dict`), `weight_scope`, `pattern_depth_exponent`, `proposal_probabilities` (IID parent-bin proposals, IID and annual scopes only) |
 
@@ -63,7 +64,11 @@ weights, and the fixed-quota parent scopes are stratified quadrature.
 - `seeds-json`: one job per CC event, layout `cc-per-event`. A fixed-quota event is one recipe row at the offset
   `event_number - first_event_number` (see `docs/stubs.md`). An event-sampler event is one storm occurrence (one
   synthetic year for annual maxima) whose uniforms come from the event seed; its offset lies in
-  `[0, event_count)` and it reads no realization seed. The fixed-quota parent scopes need equal counts per bin
+  `[0, event_count)` and it reads no realization seed. With `synthetic_years` the event also carries its position
+  (`cc_event`), which `assemble-frequency` fans in: an IID run needs `run_seed`, the seed of its Poisson years, and
+  has exactly `stochastics.recipe.sst.poisson_year_counts(sampler, synthetic_years, run_seed=run_seed).sum()` CC
+  events (the offset must lie below that total); an annual run's CC event is synthetic year `offset` of
+  `synthetic_years`. The fixed-quota parent scopes need equal counts per bin
   and run with `master-seed` only; one CC event of the parent strata is a `ParametricTranspositionDesign` carrying
   `magnitude` under `fixed-quota`.
 
@@ -75,13 +80,14 @@ weights, and the fixed-quota parent scopes are stratified quadrature.
 | `transposition_design`, `events_per_stratum`, `knowledge_group_count`, `realizations_per_chunk`, `minimum_basin_depth` or `basin_hit_probability` with an event-sampler generator | `ConfigurationError` |
 | `event_sampler`, `event_count`, `below_threshold` or `parent_strata` with `fixed-quota`, or any of them (or a `transposition_generator` other than the default) in a rainfall-frequency payload | `ConfigurationError` |
 | `below_threshold` with `iid-events`; `parent_strata` outside `parent-events`; `annual-maxima` or `parent-events` without `event_sampler.parent` | `ConfigurationError` |
-| `parent_strata.proposal_probabilities` with a fixed-quota scope; a fixed-quota parent scope with `seeds-json`; `run_seed` with an event-sampler generator; a CC event outside `[0, event_count)` | `ConfigurationError` |
+| `parent_strata.proposal_probabilities` with a fixed-quota scope; a fixed-quota parent scope with `seeds-json` or `synthetic_years`; not exactly one of `event_count` and `synthetic_years`; `run_seed` with an event-sampler generator other than an IID scope with `synthetic_years`, or its absence there under `seeds-json`; a CC event outside the run | `ConfigurationError` |
 | a parent, stratification or sampler the engine refuses (for example a fixed-quota `event_count` that is not a multiple of the bin count), at generation | `ConfigurationError` |
 | an `event_manifest` output with an event-sampler generator (the view lists the fixed-quota designs' events), at run start | `ConfigurationError` |
 
 ## 5. Downstream
 
 The recipe is the `recipe` output (`stochastics.recipe` 1.0, `write_recipe`). The IID recipes are the only rows
-`stochastics.recipe.sst.iid_poisson_log_weights` hands to consumer-owned Poisson years; fixed-quota and annual rows
-are refused there by the engine. The frequency curves of routed responses are assembled by the post-processor
-(`stochastics.postprocess`), outside this plugin.
+`stochastics.recipe.sst.iid_poisson_log_weights` hands to Poisson years; fixed-quota and annual rows are refused
+there by the engine. An IID recipe generated with `synthetic_years` carries its years; one of a fixed
+`event_count` takes consumer counts (`assemble-frequency`'s `poisson_year_counts` override). The frequency curves
+of routed responses are assembled by `assemble-frequency` over `stochastics.postprocess`.

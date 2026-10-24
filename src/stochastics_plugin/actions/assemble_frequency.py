@@ -10,9 +10,12 @@ The action is a thin layer over ``stochastics.postprocess`` (``docs/design/assem
 - the table: ``stochastics.postprocess.table.EventTable.from_recipe`` for a whole run, and for a CC run
   ``stochastics_plugin.cc_runs.gather_cc_events`` with ``stochastics.postprocess.cc_events`` (failed jobs from the
   optional ``job_statuses``; absent events rebuilt only where the engine can);
-- the IID events of ``sst-iid`` recipes enter the consumer's Poisson years: the ``poisson_year_counts`` input gives
-  the count of every synthetic year (empty years included), and the events fill the years in recipe row order,
-  as ``stochastics.sampling.annual.accumulate_years`` lays them;
+- the IID events (``iid-event`` scope) enter Poisson synthetic years. A recipe generated over synthetic years
+  carries them (``year_id``, ``counts.synthetic_years``; Stochastics draws the counts), and a cloud-compute run's
+  CC events carry their years for the fan-in. A recipe of a fixed event count carries none: the optional
+  ``poisson_year_counts`` input is the explicit override that gives the count of every synthetic year (empty years
+  included), the events filling the years in recipe row order as ``stochastics.sampling.annual.accumulate_years``
+  lays them; it is refused beside a recipe that carries its years;
 - the measure: ``stochastics.postprocess.measures`` (``StratifiedAnnual``, ``AnnualMaximum``, ``PoissonEvents``;
   ``auto`` follows the recipe's weight scope), with the ordinary or self-normalized importance-sampling estimator,
   the plotting positions and the inversion of the annual reads;
@@ -41,7 +44,7 @@ import numpy as np
 
 from stochastics_plugin import __version__
 from stochastics_plugin.actions import _peaks
-from stochastics_plugin.errors import ConfigurationError, InputError, UnsupportedRequestError
+from stochastics_plugin.errors import ConfigurationError, InputError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals, run_event_numbers
 
 __all__ = ["DIAGNOSTICS_CONTRACT", "ERL_PLACEHOLDER", "MEASURES", "SPEC", "precheck", "run"]
@@ -61,8 +64,6 @@ DIAGNOSTICS_CONTRACT = ("stochastics-plugin.assemble-frequency.diagnostics", "1.
 _WHOLE_RUN = ("recipe",)
 _PER_EVENT = ("event_recipes",)
 _RESPONSE_SOURCES = ("responses", "peaks", "event_responses", "event_peaks")
-_STUB_ISSUE = "HYDRO-2331"
-"""The issue that delivers the fan-in of the event-sampler generators' CC events."""
 
 
 def _peak_duration(context: ActionContext) -> str:
@@ -184,12 +185,19 @@ def _check_peak_numbers(tables: dict[str, Any], numbers: set[int]) -> None:
 
 
 def _with_poisson_years(context: ActionContext, table: Any) -> Any:
-    """Lay the IID events of a table over the consumer's Poisson years (``poisson_year_counts``)."""
+    """Read the IID events of a table over Poisson years: the recipe's own, or the ``poisson_year_counts`` override
+    of a recipe that carries none."""
     path = context.optional_input("poisson_year_counts")
+    if table.synthetic_years is not None:
+        if path is not None:
+            raise ConfigurationError(f"The recipe carries its {table.synthetic_years} Poisson synthetic years "
+                                     "(Stochastics drew their counts); poisson_year_counts overrides only a recipe "
+                                     "of a fixed event count.", data_source="poisson_year_counts")
+        return table
     if path is None:
-        raise InputError("An iid-event recipe is read over Poisson synthetic years whose counts the recipe does not "
-                         "carry: give poisson_year_counts (the event count of every synthetic year, empty years "
-                         "included).", data_source="poisson_year_counts")
+        raise InputError("An iid-event recipe of a fixed event count carries no Poisson years: generate it with "
+                         "synthetic_years, or give poisson_year_counts (the event count of every synthetic year, "
+                         "empty years included).", data_source="poisson_year_counts")
     with reading_input("poisson_year_counts"):
         counts = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(counts, list) or any(isinstance(c, bool) or not isinstance(c, int) or c < 0
@@ -252,6 +260,10 @@ def _per_event(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]
     from stochastics_plugin.cc_runs import gather_cc_events
 
     a = context.attributes
+    if "poisson_year_counts" in context.inputs:
+        raise ConfigurationError("A cloud-compute run's CC events carry their own synthetic years; "
+                                 "poisson_year_counts overrides only a whole-run recipe of a fixed event count.",
+                                 data_source="poisson_year_counts")
     numbers = run_event_numbers(a)
     recipes = context.input("event_recipes")
     converted = context.work_directory / "converted-responses"
@@ -295,10 +307,10 @@ def _per_event(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]
         with reading_input("event_recipes"):
             recipe = read_recipe(path)
         if "cc_event" not in (recipe.manifest.configuration or {}):
-            raise UnsupportedRequestError(
-                f"CC event {number}'s recipe (design {recipe.manifest.design!r}) carries no cc_event record; the "
-                "engine's fan-in takes the CC events of the fixed-quota designs and of Mode 2.",
-                issue=_STUB_ISSUE, missing="the cloud-compute fan-in of the event-sampler generators")
+            raise ConfigurationError(
+                f"CC event {number}'s recipe (design {recipe.manifest.design!r}) carries no position in its run "
+                "(configuration.cc_event): generate the event-sampler CC events with synthetic_years, whose recipes "
+                "carry it.", data_source="event_recipes")
         break
     gathered = gather_cc_events(numbers, int(a["first_event_number"]), int(a["events_per_realization"]),
                                 int(a["realization_count"]), recipe_of, responses_of,
