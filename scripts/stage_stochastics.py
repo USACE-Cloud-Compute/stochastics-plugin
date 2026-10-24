@@ -8,7 +8,7 @@ exported (``PACKAGE_PATHS``: the project file, its readme and licence, and ``src
 documentation and goldens stay out of the image. The Docker build reads the directory as the
 named build context ``stochastics``:
 
-    python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit c4bff61
+    python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 1403343
     docker build --build-context rmcnumerics=<Numerics checkout>/python/rmc-numerics \
                  --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 
@@ -25,13 +25,15 @@ import sys
 import tarfile
 from pathlib import Path
 
-DEFAULT_COMMIT = "c4bff61"
+DEFAULT_COMMIT = "1403343"
 """The Stochastics commit the plugin is built and tested against: it provides temperature grids, forced storm dates,
 isopercentile normalization with the normal grid's own extent for moved storms, STAC with the engine's valid
 transposition region, the signed AORC mirror, the cc-per-event generators with the cloud-compute fan-in, the SLAM
 transposition domains of stochastics.domain with LF domain files, storms.csv centres measured from the watershed
-anchor, and the helpers that hold the arithmetic the actions route (the base annualizing rate, the export stamps and
-SHG cells, the SLAM record days and window, the storms' reach, the CC events per realization and the .control end)."""
+anchor, the helpers that hold the arithmetic the actions route (the base annualizing rate, the export stamps and
+SHG cells, the SLAM record days and window, the storms' reach, the CC events per realization and the .control end),
+the post-processor measures, Kish effective sample sizes and Beta intervals the fan-in action assembles, and the
+stormhub-6819c65 ranking profile."""
 
 PACKAGE_PATHS: tuple[str, ...] = ("pyproject.toml", "README.md", "LICENSE", "src")
 """The paths of the commit that building the hydrostochastics distribution reads."""
