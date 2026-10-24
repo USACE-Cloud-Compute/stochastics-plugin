@@ -6,7 +6,12 @@ invoked it:
 1. The action's attributes (the payload's attributes fill any the action omits) are parsed and validated with
    its data sources against its schema; a violation is a ``ConfigurationError`` (exit code 2).
 2. Every declared input is fetched into the action's work directory and hashed; a required input that is absent
-   is an ``InputError`` (exit code 3); an optional one that is absent is reported and skipped (STD-PLG-006).
+   is an ``InputError`` (exit code 3); an optional one that is absent is reported and skipped (STD-PLG-006). An
+   input of kind ``file-per-event`` or ``directory-per-event`` is a key template naming ``{event_number}``: it is
+   fetched once for every event number of the run (``first_event_number`` to ``first_event_number + R x E - 1``
+   from the attributes ``first_event_number``, ``realization_count`` and ``events_per_realization``) into
+   ``<local>/<event number>``, an event whose object does not exist is left out, and the input's identity is the
+   SHA-256 of every event's digest (``per_event_identity``).
 3. The run key is computed (``stochastics_plugin.checkpoint``). A marker of the same run key with every listed
    object present means the outputs are complete: the action is skipped. Local outputs already staged complete
    for the same run key (an earlier attempt that failed while publishing) are published without recomputing.
@@ -39,12 +44,94 @@ from stochastics_plugin.validation import action_document, coerce_attributes, lo
 from stochastics_plugin.versions import engine_identity
 from stochastics_plugin.worker_sizing import WorkerSizing, compute_threads, limit_numba_threads, resolve_workers
 
-__all__ = ["ActionContext", "ActionOutcome", "ActionSpec", "default_work_root", "reading_input", "refusals",
-           "run_action", "validate_action"]
+__all__ = ["EVENT_NUMBER", "PER_EVENT_KINDS", "ActionContext", "ActionOutcome", "ActionSpec", "default_work_root",
+           "per_event_identity", "reading_input", "refusals", "run_action", "run_event_numbers", "validate_action"]
 
 log = logging.getLogger("stochastics_plugin.runtime")
 
 _STAGED_COMPLETE = ".staged-complete"
+
+PER_EVENT_KINDS = ("file-per-event", "directory-per-event")
+"""Input kinds fetched once per event number of the run from a key template naming ``{event_number}``."""
+
+EVENT_NUMBER = "{event_number}"
+"""The placeholder of a per-event key template."""
+
+
+def run_event_numbers(attributes: Mapping[str, Any]) -> list[int]:
+    """Return every event number of a run from its attributes.
+
+    Parameters
+    ----------
+    attributes : mapping
+        The validated attributes: ``first_event_number``, ``realization_count`` and ``events_per_realization``.
+
+    Returns
+    -------
+    list of int
+        ``first_event_number`` to ``first_event_number + realization_count x events_per_realization - 1``.
+
+    Raises
+    ------
+    ConfigurationError
+        If an attribute is missing or a count is not positive.
+    """
+    try:
+        first = int(attributes["first_event_number"])
+        realizations = int(attributes["realization_count"])
+        events = int(attributes["events_per_realization"])
+    except KeyError as error:
+        raise ConfigurationError(f"A per-event input needs the attribute {error.args[0]}.") from None
+    if realizations < 1 or events < 1:
+        raise ConfigurationError("realization_count and events_per_realization must be positive.")
+    return list(range(first, first + realizations * events))
+
+
+def per_event_identity(digests: Mapping[int, str]) -> str:
+    """Return the identity of a per-event input: the SHA-256 of ``<event number>=<digest>`` lines in event order.
+
+    Parameters
+    ----------
+    digests : mapping
+        Event number to the SHA-256 of its object (``"absent"`` for a missing one).
+
+    Returns
+    -------
+    str
+        The hexadecimal SHA-256.
+    """
+    import hashlib
+
+    text = "\n".join(f"{number}={digests[number]}" for number in sorted(digests))
+    return hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
+def _fetch_per_event(store: ObjectStore, template: str, kind: str, local: Path, name: str,
+                     numbers: list[int]) -> tuple[str, int]:
+    """Fetch one object per event number from a key template; return the identity and the count fetched."""
+    if EVENT_NUMBER not in template:
+        raise ConfigurationError(f"The per-event input {name!r} must name {EVENT_NUMBER} in its path; got "
+                                 f"{template!r}.", data_source=name)
+    digests: dict[int, str] = {}
+    fetched = 0
+    for number in numbers:
+        key = template.replace(EVENT_NUMBER, str(number))
+        target = local / str(number)
+        if kind == "directory-per-event":
+            if store.read_bytes(join_key(key, checkpoint.DIRECTORY_INDEX)) is None:
+                digests[number] = "absent"
+                continue
+            digests[number] = checkpoint.fetch_directory(store, key, target, name)
+        else:
+            if not store.exists(key):
+                digests[number] = "absent"
+                continue
+            path = target / _basename(key)
+            store.download(key, path)
+            digests[number] = checkpoint.sha256_file(path)
+        fetched += 1
+    local.mkdir(parents=True, exist_ok=True)
+    return per_event_identity(digests), fetched
 
 
 @dataclass(frozen=True)
@@ -443,6 +530,14 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
             if path_key not in declared_inputs[name]:
                 continue
             key = source.key(path_key)
+            if kind in PER_EVENT_KINDS:
+                target = inputs_dir / name / path_key
+                digest, fetched = _fetch_per_event(source.store, key, kind, target, name,
+                                                   run_event_numbers(attributes))
+                local_inputs.setdefault(name, {})[path_key] = target
+                input_identity[f"{name}/{path_key}"] = digest
+                log.info("fetched per-event input %s/%s (%d events, identity %s)", name, path_key, fetched, digest)
+                continue
             try:
                 if kind == "directory":
                     target = inputs_dir / name / path_key

@@ -1,8 +1,8 @@
 """Enumerate a per-event run's recipes in the local store and assemble them with the engine's fan-in.
 
 Runs inside the plugin image after ``manifests/compute/local-loop-cc.compute.json`` (``docker compose ... run --rm
---entrypoint python seed /local-loop/fan_in.py``). Development tooling, standing in for the frequency-curve plugin,
-which owns the fan-in and routes the responses: here no event has responses, so every routed event
+--entrypoint python seed /local-loop/fan_in.py``). Development tooling that shows the table ``assemble-frequency``
+builds for a per-event run: here no event has responses, so every routed event
 is a missing event and the table shows the weights and the run's provenance. The keys come from a template and the
 run's event numbers (``stochastics_plugin.cc_runs``), never from a listing; each recipe directory is read through its
 ``.files.json`` index.

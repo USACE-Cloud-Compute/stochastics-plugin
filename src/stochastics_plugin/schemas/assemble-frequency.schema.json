@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/assemble-frequency.schema.json",
+  "title": "assemble-frequency",
+  "description": "The fan-in of a run: frequency curves (results contract 1.3) from its recipe or its CC events' recipes and the responses a model routed from them, through stochastics.postprocess (docs/design/assemble-frequency-input-contract.md). Responses are stochastics.responses 1.0 Parquet or hms-runner peak tables. Optional Beta limits at an equivalent record length given as an input.",
+  "type": "object",
+  "required": ["attributes", "inputs", "outputs"],
+  "properties": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "measure": {"type": "string", "enum": ["auto", "stratified-annual", "annual-maximum", "poisson-events"], "default": "auto", "description": "The sampling measure (stochastics.postprocess.measures): auto follows the recipe's weight scope (fixed-quota-event: stratified-annual; iid-event: poisson-events; annual-maximum and fixed-quota-annual: annual-maximum)."},
+        "normalization": {"type": "string", "enum": ["ordinary", "self-normalized"], "default": "ordinary", "description": "The importance-sampling estimator that is the curve's value under poisson-events and annual-maximum (the other is reported beside it); the stratified measure takes none."},
+        "plotting_positions": {"type": "string", "enum": ["weibull", "hazen", "gringorten"], "description": "annual-maximum: the plotting positions of the level read (default weibull); weighted positions under importance sampling."},
+        "inversion": {"type": "string", "enum": ["plotting-position", "order-statistic"], "description": "annual-maximum: the interpolated plotting-position read (default) or the raw order statistic."},
+        "missing_event_policy": {"type": "string", "enum": ["renormalize_within_bin", "treat_as_non_exceeding"], "default": "renormalize_within_bin", "description": "How missing events (failed jobs, absent responses) are read."},
+        "log_levels": {"type": "boolean", "default": false, "description": "Interpolate levels in log space (stratified-annual and poisson-events)."},
+        "targets": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "The targets to assemble, in order (default every target of the responses)."},
+        "levels": {"type": ["array", "object"], "description": "One level grid shared by the targets, or target id to grid (default stochastics' level grid of level_nodes)."},
+        "aeps": {"type": "array", "minItems": 1, "items": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}, "description": "The AEP grid (default stochastics' grid of aep_nodes)."},
+        "level_nodes": {"type": "integer", "minimum": 2, "default": 100, "description": "Nodes of the default level grid."},
+        "aep_nodes": {"type": "integer", "minimum": 2, "default": 100, "description": "Nodes of the default AEP grid."},
+        "uncertainty_method": {"type": "string", "enum": ["none", "beta-erl"], "default": "none", "description": "beta-erl: Beta limits at an equivalent record length given as an input (stochastics.postprocess.uncertainty.beta.beta_limits_at_erl), one artifact per target; single passes only."},
+        "erl_years": {"type": "number", "exclusiveMinimum": 0, "description": "beta-erl: the equivalent record length in years, an input the post-processor never estimates; with erl_provenance. Without it the placeholder 45 years (erl_provenance placeholder-2026-12) is used and recorded."},
+        "erl_provenance": {"type": "string", "minLength": 1, "description": "beta-erl: where erl_years came from (recorded in the curves' metadata); required with erl_years."},
+        "beta_level": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "default": 0.9, "description": "beta-erl: the two-sided level."},
+        "beta_hit_fraction": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 1, "description": "beta-erl: the share of the curve's events that hit the basin."},
+        "beta_rate": {"type": "number", "exclusiveMinimum": 0, "description": "beta-erl: the annualizing rate (default the curve's; required for poisson-events, annual-maximum and identity-link stratified curves)."},
+        "beta_saturation": {"type": "number", "minimum": 0, "default": 50, "description": "beta-erl: N_eff at or below which rows are flagged saturated."},
+        "first_event_number": {"type": "integer", "minimum": 0, "default": 0, "description": "The run's first CC event number (event_recipes, event_responses, event_peaks)."},
+        "realization_count": {"type": "integer", "minimum": 1, "description": "The run's realizations R (a cc-per-event run)."},
+        "events_per_realization": {"type": "integer", "minimum": 1, "description": "The events of one realization E (a cc-per-event run): every event number first_event_number to first_event_number + R x E - 1 is fetched."},
+        "event_number_offset": {"type": "integer", "default": 1, "description": "A whole-run recipe with peak tables: the peak row of recipe event e is event number e + event_number_offset (export-event's storms.csv numbering)."},
+        "peak_duration_steps": {"type": "integer", "minimum": 1, "description": "Peak tables: the duration hms-runner exported the table for, in model time steps (its exported-peak-durations entry); the targets are B/C@<steps>. One duration per job."},
+        "peak_units": {"type": "string", "default": "", "description": "Peak tables: the units of every target, recorded in the responses metadata."},
+        "model_identity": {"type": "string", "minLength": 1, "default": "hms-runner", "description": "Peak tables: the model build's identity, recorded in the responses metadata."},
+        "output_prefix": {"type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9._-]+$", "default": "frequency", "description": "The file stem of the outputs: <prefix>.curves.parquet/.csv, <prefix>.diagnostics.json and <prefix>.target-<i>.beta-erl.curves.parquet/.csv."},
+        "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (reported only)."},
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "recipe": {"type": "object", "description": "A whole-run recipe directory (sample-events' recipe output).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "responses": {"type": "object", "description": "A whole run's responses (stochastics.responses 1.0 Parquet).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "event_recipes": {"type": "object", "description": "The one-row recipe of every CC event: a key template naming {event_number}, for example recipes/<run>/events/{event_number}.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory-per-event"}}},
+        "event_responses": {"type": "object", "description": "Every CC event's responses (stochastics.responses 1.0 Parquet): a key template naming {event_number}.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file-per-event"}}},
+        "peaks": {"type": "object", "description": "hms-runner's peak table of one exported duration (peak_duration_steps), merged over the run (one row per event number).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "event_peaks": {"type": "object", "description": "hms-runner's peak table of every CC event at one exported duration: a key template naming {event_number}, for example summary-data/hydrology/72h_peaks_{event_number}.csv.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file-per-event"}}},
+        "job_statuses": {"type": "object", "description": "Optional JSON object of CC event number to job status; a failed status (FAILED, FAILURE, ERROR, CANCELLED, TIMEOUT) makes the event missing.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "poisson_year_counts": {"type": "object", "description": "An iid-event recipe: a JSON array of the event count of every Poisson synthetic year, empty years included; the events fill the years in recipe row order.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["frequency_curves"],
+      "properties": {
+        "frequency_curves": {"type": "object", "description": "The curves (results contract 1.3, Parquet and CSV), the Beta artifacts and the diagnostics.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"inputs": {"anyOf": [{"required": ["event_recipes"]}, {"required": ["event_responses"]}, {"required": ["event_peaks"]}]}}},
+      "then": {"properties": {"attributes": {"required": ["realization_count", "events_per_realization"]}}}
+    }
+  ]
+}

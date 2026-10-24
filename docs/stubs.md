@@ -10,6 +10,7 @@ runs.
 |---|---|---|---|---|
 | `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization`; `stac-item` without `stochastics.exports.stac` | the module or function, named in the message | HYDRO-2361 to HYDRO-2364 by format; HYDRO-2360; HYDRO-2367 | a Stochastics build that provides the module (every build `scripts/stage_stochastics.py` stages does) |
 | `sample-events` | `transposition_generator` `iid-events`, `annual-maxima` or `parent-events` with `uncertainty_mode` `FullUncertainty` or `Predictive`, or with `catalog_uncertainty` | the knowledge-uncertainty modes of `generate_sst_iid`, `generate_sst_annual_maxima` and `generate_sst_parent_events` (PointEstimate only) | HYDRO-2311 | a Stochastics build whose event-sampler generators take a mode and knowledge sources |
+| `assemble-frequency` | `event_recipes` of a `cc-per-event` run of `iid-events`, `annual-maxima` or `parent-events` (recipes without a `cc_event` record; raised once the first recipe is read) | the cloud-compute fan-in of the event-sampler generators (`stochastics.postprocess.cc_events` takes fixed-quota and Mode 2 CC events) | HYDRO-2331 | a Stochastics build whose `event_table_from_cc_events` takes those recipes |
 
 ## How export-event calls the export writers
 
@@ -160,13 +161,14 @@ Refused (exit 2): `Predictive` with `seeds-json` (whole-run only), `realization_
 `FullUncertainty`, an event outside `[0, R x E)`, `run_seed` without `seeds-json`, a Latin hypercube with consumers
 and no `run_seed` (the engine's `cc-seeds`). A seeds entry without `block_seed` is an input error (exit 3).
 
-The fan-in belongs to the frequency-curve plugin, which routes the responses. The plugin side is
+The fan-in is this plugin's `assemble-frequency` action over `stochastics.postprocess`
+([docs/design/assemble-frequency-input-contract.md](design/assemble-frequency-input-contract.md)). Its run side is
 `stochastics_plugin.cc_runs`: `cc_event_numbers` and `event_key` enumerate the run's keys from a template (no
 listing), `gather_cc_events` reads each event's recipe and responses, takes the failed events from the job
 statuses, and refuses (exit 3, listing the event numbers) absent events whose weights depend on their own draws
 (anything but `weight-is-final` rows assembled self-normalized, e.g. `importance_weighted` Mode 2 bins); its
-`table()` is `stochastics.postprocess.cc_events.event_table_from_cc_events`. `local-loop/fan_in.py` uses it on the
-loop's per-event runs.
+`table()` is `stochastics.postprocess.cc_events.event_table_from_cc_events`. `assemble-frequency` uses it for a
+`cc-per-event` run, and `local-loop/fan_in.py` on the loop's per-event runs.
 
 ## Rainfall frequency, Mode 2
 

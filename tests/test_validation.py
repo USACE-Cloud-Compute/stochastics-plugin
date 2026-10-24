@@ -19,9 +19,9 @@ ABBREVIATIONS = {"num", "cnt", "dur", "hrs", "yrs", "tba", "ws", "dom", "cfg", "
                  "min", "src", "dst", "dir", "tmp", "crs"}
 
 
-def test_six_actions_are_registered_in_pipeline_order() -> None:
+def test_actions_are_registered_in_pipeline_order() -> None:
     assert list(ACTIONS) == ["build-domain", "build-catalog", "prepare", "sample-events", "export-event",
-                             "resample-catalog"]
+                             "resample-catalog", "assemble-frequency"]
 
 
 @pytest.mark.parametrize("action", list(ACTIONS))

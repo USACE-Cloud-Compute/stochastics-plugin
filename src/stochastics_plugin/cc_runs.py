@@ -29,8 +29,8 @@ The seeds come from ``seeds.json`` (``stochastics_plugin.seeds.read_seed_set``) 
 Latin-hypercube design) is a payload attribute. Stochastics composes every stream; the plugin passes the seeds and
 the position, nothing more.
 
-The fan-in (``gather_cc_events``) belongs to the frequency-curve post-processing plugin, which routes
-the responses; this module provides its enumeration: every event number of the run, the key of each event's recipe
+The fan-in is the ``assemble-frequency`` action (``stochastics_plugin.actions.assemble_frequency``); this module
+provides its enumeration (``gather_cc_events``): every event number of the run, the key of each event's recipe
 from a template (no store listing), the failed events from the job statuses, and the refusal of absent events whose
 weight the engine's ``event_table_from_cc_events`` cannot rebuild.
 """
