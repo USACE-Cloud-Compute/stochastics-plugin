@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  STOCHASTICS_REPOSITORY: USACE-RMC/HydroForcing
+  STOCHASTICS_REPOSITORY: USACE-RMC/Stochastics
   STOCHASTICS_COMMIT: 9d37b642cdc493a97a747cbf9902145f296a168d
   NUMERICS_REPOSITORY: USACE-RMC/Numerics
   # The commit python/rmc-numerics (rmc-numerics 2.3.0.dev2, the shared loader and the wrappers) installs from.
@@ -24,6 +24,28 @@ env:
   PY_COLORS: "0"
 
 jobs:
+  stochastics-access:
+    # USACE-RMC/Stochastics is private and in another organization, so its checkout authenticates with the
+    # STOCHASTICS_READ_TOKEN secret (a fine-grained token with contents: read on that repository). The secrets context is
+    # not available in a job-level if, so this job turns the secret's presence into an output; without it the test and
+    # docker jobs are skipped with one visible notice, and the plugin's local gates are the evidence until the secret
+    # exists or the repository is public.
+    runs-on: ubuntu-24.04
+    outputs:
+      present: ${{ steps.token.outputs.present }}
+    env:
+      STOCHASTICS_READ_TOKEN: ${{ secrets.STOCHASTICS_READ_TOKEN }}
+    steps:
+      - id: token
+        shell: bash
+        run: |
+          if [ -n "$STOCHASTICS_READ_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Stochastics not readable::STOCHASTICS_READ_TOKEN is absent, so the test and docker jobs are skipped."
+          fi
+
   numerics-dll:
     # Numerics.dll embeds its portable PDB, and the PDB records checksums of the build's generated
     # sources, which the SDK writes with the platform newline. The pinned bytes come from a Windows
@@ -75,7 +97,8 @@ jobs:
           if-no-files-found: error
 
   test:
-    needs: numerics-dll
+    needs: [stochastics-access, numerics-dll]
+    if: needs.stochastics-access.outputs.present == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -90,6 +113,8 @@ jobs:
           repository: ${{ env.STOCHASTICS_REPOSITORY }}
           ref: ${{ env.STOCHASTICS_COMMIT }}
           path: _stochastics
+          token: ${{ secrets.STOCHASTICS_READ_TOKEN }}
+          persist-credentials: false
           fetch-depth: 0
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -122,7 +147,8 @@ jobs:
         run: python -m pytest -q -rs
 
   docker:
-    needs: numerics-dll
+    needs: [stochastics-access, numerics-dll]
+    if: needs.stochastics-access.outputs.present == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -131,6 +157,8 @@ jobs:
           repository: ${{ env.STOCHASTICS_REPOSITORY }}
           ref: ${{ env.STOCHASTICS_COMMIT }}
           path: _stochastics
+          token: ${{ secrets.STOCHASTICS_READ_TOKEN }}
+          persist-credentials: false
           fetch-depth: 0
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
