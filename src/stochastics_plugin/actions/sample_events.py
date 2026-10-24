@@ -1,14 +1,21 @@
 """``sample-events``: make every sampling decision of a run and write the event recipe.
 
-Two families (``recipe_design_family``):
+The families (``recipe_design_family``), one entry each of ``FAMILIES``:
 
 - ``storm-transposition``: the binding of ``stochastics_plugin.actions._engine`` (or ``load_prepared`` of the prepare
-  action's cache over the same binding), ``TranspositionSamplingDesign.from_dict``, ``GridDeclaration``,
-  ``StormCatalogSource`` for the year-block catalog bootstrap and ``stochastics.recipe.sst.generate_sst_fixed_quota``;
-  for the optional event-manifest output ``stochastics.recipe.views.to_event_manifest`` with
+  action's cache over the same binding) and ``GridDeclaration``, then the generator ``transposition_generator``
+  selects (``stochastics_plugin.actions._sst_events``, ``docs/design/storm-transposition-input-contract.md``):
+  ``fixed-quota`` (the default) runs ``TranspositionSamplingDesign.from_dict`` with ``StormCatalogSource`` for the
+  year-block catalog bootstrap through ``stochastics.recipe.sst.generate_sst_fixed_quota``, and ``iid-events``,
+  ``annual-maxima`` and ``parent-events`` run the IID event sampler or the parent-strata sampler through
+  ``generate_sst_iid``, ``generate_sst_annual_maxima`` and ``generate_sst_parent_events``; for the optional
+  event-manifest output (fixed-quota designs) ``stochastics.recipe.views.to_event_manifest`` with
   ``stochastics.archive.manifest.write_event_manifest``;
 - ``rainfall-frequency`` (Mode 2): ``stochastics_plugin.actions._mode2`` (the Mode 2 input contract,
   ``docs/design/mode2-input-contract.md``) and ``stochastics.recipe.rainfall.generate_rainfall_frequency``.
+
+A further family (the volume-frequency recipes, source-element series, chain records) is one more ``FAMILIES``
+entry with its precheck and generator, and one more value of the schema's ``recipe_design_family``.
 
 The recipe is written with ``stochastics.recipe.parquet.write_recipe``.
 
@@ -26,29 +33,31 @@ Seeds (``seed_source``):
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
-from stochastics_plugin.actions import _mode2
-from stochastics_plugin.actions._engine import bind_geometry, storm_dates
+from stochastics_plugin.actions import _mode2, _sst_events
+from stochastics_plugin.actions._engine import bind_geometry, design_sub_basins, storm_dates
 from stochastics_plugin.cc_runs import cc_position, check_run_alignment, read_cc_seeds
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
-__all__ = ["SPEC", "precheck", "run"]
+__all__ = ["FAMILIES", "SPEC", "Family", "precheck", "run"]
 
 
-def _kernels(context: ActionContext, binding: Any) -> Any:
-    """Restore the prepare action's cache when it is given, else prepare the kernels here."""
+def _kernels(context: ActionContext, binding: Any, sub_basins: list[Any] | None = None) -> Any:
+    """Restore the prepare action's cache when it is given, else prepare the kernels here (with ``sub_basins``)."""
     from stochastics.transposition.kernels import ResponseKernels
     from stochastics.transposition.prepared import load_prepared
 
     prepared = context.optional_input("prepared")
     if prepared is not None:
         with reading_input("prepared"):
-            kernels, _ = load_prepared(prepared, binding.catalog, binding.watershed, binding.region)
+            kernels, _ = load_prepared(prepared, binding.catalog, binding.watershed, binding.region, sub_basins)
         return kernels
     with refusals("the kernel preparation"):
-        return ResponseKernels(binding.catalog, binding.watershed, binding.region).prepare()
+        return ResponseKernels(binding.catalog, binding.watershed, binding.region, sub_basins).prepare()
 
 
 def _design(attributes: dict[str, Any]) -> Any:
@@ -89,32 +98,71 @@ def precheck(attributes: dict[str, Any]) -> None:
         stray = [name for name in ("run_seed", "seed_generator_events_per_realization") if name in attributes]
         if stray:
             raise ConfigurationError(f"{', '.join(stray)} belong to seed_source 'seeds-json'.")
-    if attributes["recipe_design_family"] == "rainfall-frequency":
-        _mode2.precheck(attributes)
-        return
-    if per_event and _reads_realization_seed(attributes):
-        # The stratum count, hence E, is known only once the design is prepared; the run's numbering is not.
-        check_run_alignment(int(attributes["event_number"]), int(attributes["first_event_number"]))
+    FAMILIES[attributes["recipe_design_family"]].precheck(attributes)
+
+
+def _precheck_storm_transposition(attributes: dict[str, Any]) -> None:
+    """The storm-transposition rows of the precheck: the family's own attributes, then the generator's."""
     given = _mode2.set_attributes(attributes, _mode2.MODE2_ONLY)
     if given:
         raise ConfigurationError(f"{', '.join(given)} belong to the rainfall-frequency family.")
+    _sst_events.precheck(attributes)
+    if _sst_events.is_event_sampler(attributes):
+        return
+    if attributes["seed_source"] == "seeds-json" and _reads_realization_seed(attributes):
+        # The stratum count, hence E, is known only once the design is prepared; the run's numbering is not.
+        check_run_alignment(int(attributes["event_number"]), int(attributes["first_event_number"]))
     _design(attributes)
 
 
-def _storm_transposition(context: ActionContext) -> tuple[Any, Any]:
-    """Generate the storm-transposition recipe; return it with the binding."""
-    from stochastics.catalog.bootstrap import StormCatalogSource
+def _grid(attributes: dict[str, Any]) -> Any:
+    """The model grid of a storm-transposition run (``GridDeclaration``)."""
     from stochastics.recipe import GridDeclaration
-    from stochastics.recipe.sst import generate_sst_fixed_quota
 
-    a = context.attributes
+    a = attributes
+    with refusals("the model grid"):
+        return GridDeclaration(float(a["time_step_hours"]), int(a["window_steps"]), float(a["critical_duration_hours"]),
+                               antecedent_offset_steps=int(a["antecedent_offset_steps"]), unit_system=a["unit_system"])
+
+
+def _storm_transposition(context: ActionContext) -> tuple[Any, Any]:
+    """Generate the storm-transposition recipe of the selected generator; return it with the binding."""
     declared = [name for name in _mode2.MODE2_INPUTS if name in context.inputs]
     if declared:
         raise ConfigurationError(f"Inputs {', '.join(declared)} belong to the rainfall-frequency family.",
                                  data_source=declared[0])
-    design = _design(a)
+    if _sst_events.is_event_sampler(context.attributes):
+        return _event_sampler(context)
+    return _fixed_quota(context)
+
+
+def _event_sampler(context: ActionContext) -> tuple[Any, Any]:
+    """Generate the recipe of an event-sampler generator (``_sst_events.recipe``); return it with the binding."""
+    a = context.attributes
+    if context.has_output("event_manifest"):
+        raise ConfigurationError(f"transposition_generator {a['transposition_generator']!r} has no event-manifest "
+                                 "view: the view is the event list of the fixed-quota designs, and the recipe is "
+                                 "the event record.", data_source="event_manifest")
     binding = bind_geometry(context)
     kernels = _kernels(context, binding)
+    if a["seed_source"] == "seeds-json":
+        position = cc_position(int(a["event_number"]), int(a["first_event_number"]), int(a["event_count"]), 1)
+        seeds, _ = read_cc_seeds(context, position, None, realization_seed_used=False)
+        options: dict[str, Any] = {"cc_seeds": seeds}
+    else:
+        options = {"master_seed": int(a["master_seed"])}
+    return _sst_events.recipe(a, kernels, _grid(a), options), binding
+
+
+def _fixed_quota(context: ActionContext) -> tuple[Any, Any]:
+    """Generate the recipe of a fixed-quota design (``generate_sst_fixed_quota``); return it with the binding."""
+    from stochastics.catalog.bootstrap import StormCatalogSource
+    from stochastics.recipe.sst import generate_sst_fixed_quota
+
+    a = context.attributes
+    design = _design(a)
+    binding = bind_geometry(context)
+    kernels = _kernels(context, binding, design_sub_basins(binding, design))
     options: dict[str, Any] = {}
     if a["seed_source"] == "seeds-json":
         from stochastics.recipe.sst import fixed_quota_events_per_realization
@@ -130,9 +178,8 @@ def _storm_transposition(context: ActionContext) -> tuple[Any, Any]:
         options.update({"cc_seeds": seeds, "cc_event": event, "realizations": 1})
     else:
         options.update({"master_seed": int(a["master_seed"]), "realizations": int(a["realization_count"])})
-    with refusals("the transposition design, model grid or run configuration"):
-        grid = GridDeclaration(float(a["time_step_hours"]), int(a["window_steps"]), float(a["critical_duration_hours"]),
-                               antecedent_offset_steps=int(a["antecedent_offset_steps"]), unit_system=a["unit_system"])
+    grid = _grid(a)
+    with refusals("the transposition design or run configuration"):
         if a["catalog_uncertainty"] == "year-block-bootstrap":
             options["catalog_uncertainty"] = StormCatalogSource()
         if "knowledge_group_count" in a:
@@ -158,11 +205,7 @@ def run(context: ActionContext) -> None:
 
     a = context.attributes
     precheck(a)
-    binding = None
-    if a["recipe_design_family"] == "rainfall-frequency":
-        recipe = _mode2.run(context)
-    else:
-        recipe, binding = _storm_transposition(context)
+    recipe, binding = FAMILIES[a["recipe_design_family"]].generate(context)
     with refusals("writing the recipe"):
         manifest = write_recipe(context.output("recipe"), recipe)
     counts = recipe.manifest.counts
@@ -190,6 +233,35 @@ def run(context: ActionContext) -> None:
                                                     grid_columns=binding.catalog.grid.columns,
                                                     realization=realization)
                 write_event_manifest(directory / f"realization-{realization}", table, metadata)
+
+
+def _rainfall_frequency(context: ActionContext) -> tuple[Any, None]:
+    """Generate the Mode 2 recipe (``_mode2.run``); a rainfall-frequency run binds no catalog."""
+    return _mode2.run(context), None
+
+
+@dataclass(frozen=True)
+class Family:
+    """One ``recipe_design_family`` of ``sample-events``.
+
+    Parameters
+    ----------
+    precheck : callable
+        ``precheck(attributes)``: the family's refusals before any input is fetched (exit 2).
+    generate : callable
+        ``generate(context) -> (recipe, binding or None)``: the recipe of the run or of the CC event, with the
+        catalog binding whose identity the summary records.
+    """
+
+    precheck: Callable[[dict[str, Any]], None]
+    generate: Callable[[ActionContext], tuple[Any, Any]]
+
+
+FAMILIES: dict[str, Family] = {
+    "storm-transposition": Family(_precheck_storm_transposition, _storm_transposition),
+    "rainfall-frequency": Family(_mode2.precheck, _rainfall_frequency),
+}
+"""Every ``recipe_design_family``: its precheck and its generator (the schema's enum lists the same names)."""
 
 
 SPEC = ActionSpec("sample-events", "Generate the event recipe of a storm-transposition or rainfall-frequency run.",

@@ -1,0 +1,74 @@
+{
+  "attributes": {
+    "study": "six-storm-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "catalog",
+      "paths": {
+        "default": "{ATTR::scenario}/data/catalog/synthetic-six-storm.pyhcatlg"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "watershed",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "transposition_domain",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/transposition-domain.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "recipe",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/iid-events"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Generate the point-estimate recipe of 12 IID storm occurrences of the parametric event sampler.",
+      "attributes": {
+        "transposition_generator": "iid-events",
+        "event_sampler": "{\"depth_units\": \"mm\", \"band_ends\": [0.5, 1.0], \"parent\": {\"type\": \"RainfallParentDefinition\", \"version\": 1, \"interpretation\": \"pot_gpd\", \"critical_duration_hours\": 1.0, \"depth_units\": \"mm\", \"reference_arrival_rate\": 7.25, \"distribution\": {\"family\": \"GeneralizedPareto\", \"parameters\": [1.0, 5.0, -0.1]}}}",
+        "event_count": "12",
+        "master_seed": "12345",
+        "time_step_hours": "1",
+        "window_steps": "5",
+        "critical_duration_hours": "1",
+        "unit_system": "Metric",
+        "polygon_coordinate_reference_system": "TEST"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

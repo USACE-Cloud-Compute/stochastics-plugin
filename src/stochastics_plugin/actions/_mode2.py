@@ -39,7 +39,8 @@ __all__ = ["CURVE_CONTRACTS", "MODE2_ONLY", "SST_ONLY", "magnitude_of", "prechec
 SST_ONLY = ("transposition_design", "events_per_stratum", "catalog_uncertainty", "knowledge_group_count",
             "minimum_basin_depth", "basin_hit_probability", "realizations_per_chunk",
             "polygon_coordinate_reference_system", "coverage_tolerance", "restrict_domain_to_observed_cells",
-            "antecedent_offset_steps")
+            "antecedent_offset_steps", "transposition_generator", "event_sampler", "event_count", "below_threshold",
+            "parent_strata")
 """Storm-transposition attributes a rainfall-frequency payload must not set (contract §3.1)."""
 
 MODE2_ONLY = ("magnitude_stratification", "events_per_magnitude_bin", "seasonality_month_weights",

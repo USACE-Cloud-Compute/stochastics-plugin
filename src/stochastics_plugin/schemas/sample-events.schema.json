@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/sample-events.schema.json",
   "title": "sample-events",
-  "description": "Make every sampling decision of a run and write it as an event recipe (contract stochastics.recipe 1.0): a storm-transposition run through stochastics.recipe.sst.generate_sst_fixed_quota (optionally with the event-manifest view, contract pyhydrologics.forcing.event-manifest 1.0), or a rainfall-frequency (Mode 2) run through stochastics.recipe.rainfall.generate_rainfall_frequency (docs/design/mode2-input-contract.md). With seed_source master-seed one job decides the whole run (the engine layouts); with seeds-json one job decides one CC event, one recipe row (the cc-per-event layout).",
+  "description": "Make every sampling decision of a run and write it as an event recipe (contract stochastics.recipe 1.0): a storm-transposition run through the generator transposition_generator selects (stochastics.recipe.sst.generate_sst_fixed_quota, optionally with the event-manifest view, contract pyhydrologics.forcing.event-manifest 1.0; or generate_sst_iid, generate_sst_annual_maxima, generate_sst_parent_events; docs/design/storm-transposition-input-contract.md), or a rainfall-frequency (Mode 2) run through stochastics.recipe.rainfall.generate_rainfall_frequency (docs/design/mode2-input-contract.md). With seed_source master-seed one job decides the whole run (the engine layouts); with seeds-json one job decides one CC event, one recipe row (the cc-per-event layout).",
   "type": "object",
   "required": ["attributes", "inputs", "outputs"],
   "properties": {
@@ -11,10 +11,15 @@
       "additionalProperties": false,
       "required": [],
       "properties": {
-        "recipe_design_family": {"type": "string", "enum": ["storm-transposition", "rainfall-frequency"], "default": "storm-transposition", "description": "storm-transposition: a fixed-quota transposition design over a storm catalog; rainfall-frequency: Mode 2, a frequency curve with a magnitude stratification and storm patterns."},
-        "transposition_design": {"type": "object", "required": ["type"], "properties": {"type": {"type": "string", "enum": ["UniformTranspositionDesign", "EnumeratedDepthDesign", "ParametricTranspositionDesign"]}}, "description": "The design dictionary (TranspositionSamplingDesign.from_dict). Storm-transposition only."},
-        "events_per_stratum": {"type": "integer", "minimum": 1, "description": "Events drawn in each stratum of each realization (storm-transposition)."},
-        "uncertainty_mode": {"type": "string", "enum": ["PointEstimate", "FullUncertainty", "Predictive"], "default": "PointEstimate", "description": "PointEstimate (layout engine-single-pass), FullUncertainty (engine-full-uncertainty) or Predictive (one knowledge draw per event; whole-run master-seed only). Under seeds-json: PointEstimate, or FullUncertainty with the event's realization of realization_count."},
+        "recipe_design_family": {"type": "string", "enum": ["storm-transposition", "rainfall-frequency"], "default": "storm-transposition", "description": "storm-transposition: storm-transposition sampling over a storm catalog (transposition_generator); rainfall-frequency: Mode 2, a frequency curve with a magnitude stratification and storm patterns."},
+        "transposition_generator": {"type": "string", "enum": ["fixed-quota", "iid-events", "annual-maxima", "parent-events"], "default": "fixed-quota", "description": "Storm-transposition only. fixed-quota: a fixed-quota design (transposition_design) through generate_sst_fixed_quota; iid-events: the IID event sampler (event_sampler) through generate_sst_iid (design sst-iid, scope iid-event); annual-maxima: direct annual draws of the event sampler's parent through generate_sst_annual_maxima (design sst-annual-maxima, scope annual-maximum); parent-events: the parent-strata sampler (event_sampler with parent_strata) through generate_sst_parent_events (design sst-parametric, scope parent_strata.weight_scope). The event-sampler generators write PointEstimate recipes."},
+        "transposition_design": {"type": "object", "required": ["type"], "properties": {"type": {"type": "string", "enum": ["UniformTranspositionDesign", "EnumeratedDepthDesign", "ParametricTranspositionDesign"]}}, "description": "The design dictionary (TranspositionSamplingDesign.from_dict): UniformTranspositionDesign (strata_count; 1 is plain SST), EnumeratedDepthDesign (strata_count, shallow_tail_mass, deep_tail_mass) or ParametricTranspositionDesign (parent, depth_units, band_ends, scaling_mode, magnitude, pattern_depth_exponent, minimum_pattern_depth; its kernels bind the watershed as their one sub-basin). transposition_generator fixed-quota only."},
+        "events_per_stratum": {"type": "integer", "minimum": 1, "description": "Events drawn in each stratum of each realization (transposition_generator fixed-quota)."},
+        "event_sampler": {"type": "object", "additionalProperties": false, "required": ["depth_units", "band_ends"], "properties": {"depth_units": {"type": "string", "minLength": 1, "description": "The catalog's depth units, matched exactly to the parent's (mm or in)."}, "band_ends": {"type": "array", "minItems": 1, "items": {"type": "number"}, "description": "Strictly increasing nominal quantile ends of the alignment bands, ending at exactly 1."}, "parent": {"type": "object", "required": ["type"], "description": "RainfallParentDefinition.to_dict: an annual GEV or POT GPD basin-average parent at its critical duration. Without one the pair depths are whole-block depths (plain SST); with one, peak depths at the parent's duration."}, "proposal_probabilities": {"type": "array", "minItems": 1, "items": {"type": "number", "minimum": 0}, "description": "IID band proposal probabilities summing to 1, positive exactly on the nonempty bands (default the nominal band masses)."}, "minimum_pattern_depth": {"type": "number", "minimum": 0, "description": "The strict lower bound of eligible parametric pattern depths, in the catalog's depth unit (0 without a parent)."}}, "description": "iid-events, annual-maxima and parent-events: the IID event sampler (stochastics.sampling.events.create_event_sampler)."},
+        "event_count": {"type": "integer", "minimum": 1, "description": "iid-events, annual-maxima and parent-events: the run's events (synthetic years for annual-maxima). Under seeds-json one CC event is one of them: offset = event_number - first_event_number in [0, event_count)."},
+        "below_threshold": {"type": "string", "enum": ["zero-event", "scale"], "description": "The annual lower-tail policy (required for annual-maxima; parent-events, default zero-event): zero-event maps parent draws below the POT threshold to the empty-year atom; scale keeps them and uses the lowest pattern band."},
+        "parent_strata": {"type": "object", "additionalProperties": false, "required": ["magnitude", "weight_scope"], "properties": {"magnitude": {"type": "object", "required": ["type"], "description": "MagnitudeStratification.to_dict (type, min_aep, max_aep, number_of_bins, scale, rule, skip_event_aep null): the parent strata."}, "weight_scope": {"type": "string", "enum": ["iid-event", "annual-maximum", "fixed-quota-event", "fixed-quota-annual"], "description": "The declared weight scope; the fixed-quota scopes need event_count a multiple of the bin count and seed_source master-seed."}, "pattern_depth_exponent": {"type": "number", "description": "The conditional pattern proposal tilt (catalog depth to this power; 0 samples the nominal patterns)."}, "proposal_probabilities": {"type": "array", "minItems": 1, "items": {"type": "number", "minimum": 0}, "description": "IID parent-bin proposal masses (iid-event and annual-maximum scopes; default the nominal bin masses)."}}, "description": "parent-events: the parent stratification (stochastics.sampling.parent_strata.create_parent_sampler and sample_parent_events)."},
+        "uncertainty_mode": {"type": "string", "enum": ["PointEstimate", "FullUncertainty", "Predictive"], "default": "PointEstimate", "description": "PointEstimate (layout engine-single-pass), FullUncertainty (engine-full-uncertainty) or Predictive (one knowledge draw per event; whole-run master-seed only). Under seeds-json: PointEstimate, or FullUncertainty with the event's realization of realization_count. The event-sampler generators (iid-events, annual-maxima, parent-events) take PointEstimate only."},
         "realization_count": {"type": "integer", "minimum": 1, "default": 1, "description": "Realizations R of the run (1 outside FullUncertainty). Under seeds-json each CC event decides one row of one of them."},
         "catalog_uncertainty": {"type": "string", "enum": ["none", "year-block-bootstrap"], "default": "none", "description": "year-block-bootstrap: each realization draws a catalog variant (StormCatalogSource, stream Catalog.Uncertainty)."},
         "knowledge_group_count": {"type": "integer", "minimum": 1, "description": "Knowledge draws G of a Predictive recipe; events_per_stratum must be a multiple of it."},
@@ -74,11 +79,33 @@
           },
           "else": {
             "required": [
-              "transposition_design",
-              "events_per_stratum",
               "time_step_hours",
               "window_steps",
               "critical_duration_hours"
+            ],
+            "allOf": [
+              {
+                "if": {
+                  "properties": {"transposition_generator": {"enum": ["iid-events", "annual-maxima", "parent-events"]}},
+                  "required": ["transposition_generator"]
+                },
+                "then": {"required": ["event_sampler", "event_count"]},
+                "else": {"required": ["transposition_design", "events_per_stratum"]}
+              },
+              {
+                "if": {
+                  "properties": {"transposition_generator": {"const": "annual-maxima"}},
+                  "required": ["transposition_generator"]
+                },
+                "then": {"required": ["below_threshold"]}
+              },
+              {
+                "if": {
+                  "properties": {"transposition_generator": {"const": "parent-events"}},
+                  "required": ["transposition_generator"]
+                },
+                "then": {"required": ["parent_strata"]}
+              }
             ]
           }
         },

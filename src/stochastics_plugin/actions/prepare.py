@@ -3,7 +3,9 @@
 Engine calls: ``ResponseKernels(...).prepare()``, ``TranspositionSamplingDesign.from_dict`` and
 ``design.prepare``, ``TranspositionEnumeration.enumerate`` and ``save_prepared``
 (``stochastics.transposition``). The summary output reports the binding, the binding fingerprint, the design's
-stratum masses (the weights the fixed-quota designs assign per stratum) and the operative arrival rate.
+stratum masses (the weights the fixed-quota designs assign per stratum) and the operative arrival rate. The
+kernels of a ``ParametricTranspositionDesign`` bind the watershed as their one sub-basin
+(``stochastics_plugin.actions._engine.design_sub_basins``), the partition its storm scaler needs.
 
 Isopercentile normalization (optional): with a ``normal_grid`` input (a precipitation-frequency raster such as
 the Atlas 14 72-hour 1-percent grid), the catalog is normalized first: ``read_normal_grid`` warps the raster onto
@@ -22,7 +24,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from stochastics_plugin.actions._engine import bind_geometry, load_catalog, normal_grid_margin
+from stochastics_plugin.actions._engine import bind_geometry, design_sub_basins, load_catalog, normal_grid_margin
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
@@ -111,15 +113,18 @@ def run(context: ActionContext) -> None:
     from stochastics.transposition.prepared import binding_fingerprint, save_prepared
 
     binding = bind_geometry(context, _normalize(context))
-    with refusals("the kernel preparation"):
-        kernels = ResponseKernels(binding.catalog, binding.watershed, binding.region).prepare()
     design = None
-    enumeration = None
-    summary: dict[str, Any] = binding.summary()
     design_document = context.attributes.get("transposition_design")
     if design_document is not None:
         with refusals("the transposition design"):
             design = TranspositionSamplingDesign.from_dict(design_document)
+    with refusals("the kernel preparation"):
+        kernels = ResponseKernels(binding.catalog, binding.watershed, binding.region,
+                                  design_sub_basins(binding, design)).prepare()
+    enumeration = None
+    summary: dict[str, Any] = binding.summary()
+    if design is not None:
+        with refusals("the transposition design"):
             if isinstance(design, EnumeratedDepthDesign) or context.attributes["include_enumeration"]:
                 enumeration = TranspositionEnumeration.enumerate(kernels)
             design.prepare(binding.catalog, kernels)

@@ -38,6 +38,7 @@ MODULES = (
     "stochastics_plugin.actions._engine",
     "stochastics_plugin.actions._mode2",
     "stochastics_plugin.actions._slam",
+    "stochastics_plugin.actions._sst_events",
     "stochastics_plugin.actions._stac",
     "stochastics_plugin.actions.build_catalog",
     "stochastics_plugin.actions.build_domain",

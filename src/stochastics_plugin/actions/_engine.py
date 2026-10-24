@@ -14,8 +14,8 @@ from typing import Any
 from stochastics_plugin.errors import ConfigurationError, InputError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 
-__all__ = ["Binding", "bind_geometry", "load_catalog", "normal_grid_margin", "storm_dates", "storm_reach",
-           "watershed_anchor"]
+__all__ = ["Binding", "bind_geometry", "design_sub_basins", "load_catalog", "normal_grid_margin", "storm_dates",
+           "storm_reach", "watershed_anchor"]
 
 
 def load_catalog(path: Path) -> tuple[Any, Any, Any]:
@@ -236,3 +236,31 @@ def bind_geometry(context: ActionContext, loaded: tuple[Any, Any] | None = None)
         raise ConfigurationError("The watershed has no valid placement inside the transposition domain.",
                                  data_source="transposition_domain")
     return Binding(catalog, watershed, domain, region)
+
+
+def design_sub_basins(binding: Binding, design: Any | None) -> list[Any] | None:
+    """Return the sub-basin masks the kernels of a design bind: the watershed alone for the parametric design.
+
+    ``ParametricTranspositionDesign`` scales each transposed storm into sub-basin hyetographs
+    (``stochastics.transposition.scaling.SstStormScaler``), which needs kernels prepared with a complete sub-basin
+    partition of the watershed. The plugin has no sub-basin input, so the watershed is the partition's one
+    sub-basin and the hyetograph is the basin average. Every other design binds no sub-basin, so its kernels,
+    prepared caches and recipes are those of a binding without one. ``prepare`` and ``sample-events`` apply the
+    same rule to the same ``transposition_design``, so a prepared cache restores under the binding it was made
+    with.
+
+    Parameters
+    ----------
+    binding : Binding
+        The catalog bound to its watershed and placement region.
+    design : stochastics.transposition.designs.TranspositionSamplingDesign or None
+        The design the kernels serve, or None.
+
+    Returns
+    -------
+    list or None
+        ``[binding.watershed]`` for a ``ParametricTranspositionDesign``, else None.
+    """
+    from stochastics.transposition.designs import ParametricTranspositionDesign
+
+    return [binding.watershed] if isinstance(design, ParametricTranspositionDesign) else None
