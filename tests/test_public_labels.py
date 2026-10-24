@@ -22,8 +22,8 @@ environment and git attribute files) and refuses:
   history belongs to version control. Dates in string literals and JSON are data (the fixed ``.grid`` modified time
   of the samples) and are not refused.
 
-Two tracked areas are not scanned: ``CLAUDE.md``, the development-environment instruction file kept outside the
-published documentation, and ``docs/parity/``, the parity inventory, whose issue mapping and row labels are its
+Two areas are not scanned: ``CLAUDE.md``, a local development-environment instruction file the repository does
+not track, and ``docs/parity/``, the parity inventory, whose issue mapping and row labels are its
 content. The test fixtures' data files (``tests/fixtures/**`` other than their READMEs and generator scripts) are
 product-written bytes and are not scanned either.
 
