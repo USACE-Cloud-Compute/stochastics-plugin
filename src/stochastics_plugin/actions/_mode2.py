@@ -40,7 +40,7 @@ SST_ONLY = ("transposition_design", "events_per_stratum", "catalog_uncertainty",
             "minimum_basin_depth", "basin_hit_probability", "realizations_per_chunk",
             "polygon_coordinate_reference_system", "coverage_tolerance", "restrict_domain_to_observed_cells",
             "antecedent_offset_steps", "transposition_generator", "event_sampler", "event_count", "below_threshold",
-            "parent_strata")
+            "parent_strata", "synthetic_years")
 """Storm-transposition attributes a rainfall-frequency payload must not set (contract §3.1)."""
 
 MODE2_ONLY = ("magnitude_stratification", "events_per_magnitude_bin", "seasonality_month_weights",

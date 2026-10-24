@@ -131,6 +131,27 @@ def seed_slam_store(store_root: Path) -> Path:
     return store
 
 
+FLOWS_FIXTURE = ROOT / "tests" / "fixtures" / "flows"
+FLOWS_STUDY_ROOT = "model-library/flows-fixture"
+"""The store key root of the volume-frequency and chain payloads (``payloads/volume-frequency.payload.json``,
+``payloads/chain-continuous.payload.json``)."""
+
+FLOWS_DATA = f"{FLOWS_STUDY_ROOT}/baseline/data/flows"
+FLOWS_OUTPUT = f"{FLOWS_STUDY_ROOT}/baseline/simulations"
+
+
+def seed_flows_store(store_root: Path) -> Path:
+    """Copy the flows fixture into ``<store_root>/FFRD``: the curve, the hydrographs and the records."""
+    store = store_root / "FFRD"
+    data = store / FLOWS_DATA
+    (data / "records").mkdir(parents=True, exist_ok=True)
+    for name in ("flow-curve.json", "hydrograph-patterns.json", "secondary-patterns.json", "met.csv", "inflow.csv"):
+        shutil.copyfile(FLOWS_FIXTURE / name, data / name)
+    shutil.copyfile(FLOWS_FIXTURE / "tributary.csv", data / "records" / "tributary.csv")
+    (store / FLOWS_OUTPUT).mkdir(parents=True, exist_ok=True)
+    return store
+
+
 @pytest.fixture
 def spy(monkeypatch):
     """Wrap a Stochastics function so a test sees that the plugin delegates to it: ``calls = spy(module, name)``.

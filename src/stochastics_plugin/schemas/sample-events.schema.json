@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/sample-events.schema.json",
   "title": "sample-events",
-  "description": "Make every sampling decision of a run and write it as an event recipe (contract stochastics.recipe 1.0): a storm-transposition run through the generator transposition_generator selects (stochastics.recipe.sst.generate_sst_fixed_quota, optionally with the event-manifest view, contract pyhydrologics.forcing.event-manifest 1.0; or generate_sst_iid, generate_sst_annual_maxima, generate_sst_parent_events; docs/design/storm-transposition-input-contract.md), or a rainfall-frequency (Mode 2) run through stochastics.recipe.rainfall.generate_rainfall_frequency (docs/design/mode2-input-contract.md). With seed_source master-seed one job decides the whole run (the engine layouts); with seeds-json one job decides one CC event, one recipe row (the cc-per-event layout).",
+  "description": "Make every sampling decision of a run and write it as an event recipe (contract stochastics.recipe 1.0): a storm-transposition run through the generator transposition_generator selects (stochastics.recipe.sst.generate_sst_fixed_quota, optionally with the event-manifest view, contract pyhydrologics.forcing.event-manifest 1.0; or generate_sst_iid, generate_sst_annual_maxima, generate_sst_parent_events; docs/design/storm-transposition-input-contract.md), a rainfall-frequency (Mode 2) run through stochastics.recipe.rainfall.generate_rainfall_frequency (docs/design/mode2-input-contract.md), a volume-frequency (Mode 1) run through stochastics.recipe.volume.generate_volume_frequency (docs/design/mode1-input-contract.md), either frequency family with secondary sources through stochastics.recipe.secondaries.add_secondaries (docs/design/secondaries-input-contract.md), or a date-index chain run over a supplied record through stochastics.recipe.chain_drivers.generate_continuous_met or generate_inflow_record_events (docs/design/chain-input-contract.md). With seed_source master-seed one job decides the whole run (the engine layouts); with seeds-json one job decides one CC event, one recipe row (the cc-per-event layout).",
   "type": "object",
   "required": ["attributes", "inputs", "outputs"],
   "properties": {
@@ -11,7 +11,29 @@
       "additionalProperties": false,
       "required": [],
       "properties": {
-        "recipe_design_family": {"type": "string", "enum": ["storm-transposition", "rainfall-frequency"], "default": "storm-transposition", "description": "storm-transposition: storm-transposition sampling over a storm catalog (transposition_generator); rainfall-frequency: Mode 2, a frequency curve with a magnitude stratification and storm patterns."},
+        "recipe_design_family": {"type": "string", "enum": ["storm-transposition", "rainfall-frequency", "volume-frequency", "chain-continuous", "chain-inflow-events"], "default": "storm-transposition", "description": "storm-transposition: storm-transposition sampling over a storm catalog (transposition_generator); rainfall-frequency: Mode 2, a precipitation-frequency curve with a magnitude stratification and storm patterns; volume-frequency: Mode 1, an average-flow or volume frequency curve with a magnitude stratification and inflow hydrograph patterns; chain-continuous: date-index chain horizons over a meteorologic record; chain-inflow-events: date-index chains (event windows or horizons) over an inflow record."},
+        "primary_source": {"type": "string", "minLength": 1, "default": "Inflow", "description": "volume-frequency with hydrograph_patterns: the model's name of the primary source the hydrographs feed (stochastics.hydrograph_preparation.primary_source_units); a forcing_units document names it otherwise."},
+        "secondaries": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["option", "token"], "properties": {"option": {"type": "string", "enum": ["copula-linked", "seasonal-block", "seasonal-knn"]}, "token": {"type": "string", "pattern": "^[0-9a-f]{64}#[0-9]+$"}}}, "description": "volume-frequency and rainfall-frequency: the secondary sources (stochastics.recipe.secondaries.add_secondaries; docs/design/secondaries-input-contract.md). copula-linked (volume-frequency, whole run): {option, token, copula: {family, theta, degrees_of_freedom}, marginal: {type, parameters}, critical_duration_hours, basis}, its hydrographs the token's entry of secondary_patterns; seasonal-block / seasonal-knn: {option, token, record: {step_hours, units, time_basis, ..., features, feature_weights, chain_series}, block_steps | neighbour_count, month_tolerance, variant_block_steps}, the record the secondary_record table."},
+        "secondary_mode": {"type": "string", "enum": ["default", "engine-parity"], "default": "default", "description": "default: the copula-linked draws of the engine and one shared seasonal chain (Stochastics); engine-parity: the Hydrologics drivers' draws, one chain per secondary (whole run only)."},
+        "record_table": {"type": "object", "required": ["step_hours", "units", "time_basis"], "description": "chain-continuous and chain-inflow-events: how the record input is read (stochastics.records.read_csv_record): step_hours, units {series: unit}, time_basis (utc or local), and optionally form (wide or long), time_column, series_column, value_column, series, missing, delimiter, record_id, default_features."},
+        "chain_method": {"type": "string", "enum": ["block", "stationary", "knn"], "description": "The chain method: block bootstrap (block_steps), stationary bootstrap (mean_block_steps, circular) or the kNN successor chain (neighbour_count); required for chain-inflow-events, default knn for chain-continuous."},
+        "chain_years": {"type": "integer", "minimum": 1, "description": "The synthetic years of each realization (a whole number of horizons with horizons)."},
+        "horizon_years": {"type": "integer", "minimum": 1, "description": "The calendar years of one horizon (required for chain-continuous and for chain-inflow-events horizons)."},
+        "horizon_start_month": {"type": "integer", "minimum": 1, "maximum": 12, "description": "The month whose first day opens every horizon year (10 for water years; default 1)."},
+        "chain_structure": {"type": "string", "enum": ["event-windows", "horizons"], "description": "chain-inflow-events: one chain per event window (default) or per horizon."},
+        "chain_window_steps": {"type": "integer", "minimum": 1, "description": "chain-inflow-events event windows: the window length in record steps (required there)."},
+        "chain_months": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1, "maximum": 12}, "description": "chain-inflow-events event windows: the months whose anchor date opens a window in every synthetic year (default every month)."},
+        "season_window": {"type": "object", "required": ["kind"], "description": "Which record steps may stand in for a target date: {kind: month, tolerance}, {kind: day-of-year, half_width} or {kind: none} (stochastics.chains.SeasonWindow)."},
+        "block_steps": {"type": "integer", "minimum": 1, "description": "The block length of the block bootstrap, in record steps."},
+        "mean_block_steps": {"type": "number", "minimum": 1, "description": "The mean block length of the stationary bootstrap, in record steps."},
+        "circular": {"type": "boolean", "description": "chain-inflow-events: continue the stationary bootstrap from the last record step to the first (season_window kind none only)."},
+        "neighbour_count": {"type": "integer", "minimum": 1, "description": "The kNN neighbour count (default round(sqrt(n)) per pool)."},
+        "chain_features": {"type": "array", "items": {"type": "string"}, "description": "The record series used as kNN features (the record's default features when absent)."},
+        "chain_feature_weights": {"type": "array", "items": {"type": "number"}, "description": "The kNN feature weights."},
+        "chain_series": {"type": "array", "items": {"type": "string"}, "description": "The record series whose validity governs the chain (every series by default)."},
+        "record_uncertainty": {"type": "boolean", "description": "Sample record knowledge uncertainty by a year-block bootstrap of the record (required by Predictive)."},
+        "variant_block_steps": {"type": "integer", "minimum": 1, "description": "The record-variant block length in record steps (default 365 days of steps)."},
+        "variant_season_window": {"type": "object", "required": ["kind"], "description": "The record variant's season window, as season_window (default day-of-year 15)."},
         "transposition_generator": {"type": "string", "enum": ["fixed-quota", "iid-events", "annual-maxima", "parent-events"], "default": "fixed-quota", "description": "Storm-transposition only. fixed-quota: a fixed-quota design (transposition_design) through generate_sst_fixed_quota; iid-events: the IID event sampler (event_sampler) through generate_sst_iid (design sst-iid, scope iid-event); annual-maxima: direct annual draws of the event sampler's parent through generate_sst_annual_maxima (design sst-annual-maxima, scope annual-maximum); parent-events: the parent-strata sampler (event_sampler with parent_strata) through generate_sst_parent_events (design sst-parametric, scope parent_strata.weight_scope). The event-sampler generators write PointEstimate recipes."},
         "transposition_design": {"type": "object", "required": ["type"], "properties": {"type": {"type": "string", "enum": ["UniformTranspositionDesign", "EnumeratedDepthDesign", "ParametricTranspositionDesign"]}}, "description": "The design dictionary (TranspositionSamplingDesign.from_dict): UniformTranspositionDesign (strata_count; 1 is plain SST), EnumeratedDepthDesign (strata_count, shallow_tail_mass, deep_tail_mass) or ParametricTranspositionDesign (parent, depth_units, band_ends, scaling_mode, magnitude, pattern_depth_exponent, minimum_pattern_depth; its kernels bind the watershed as their one sub-basin). transposition_generator fixed-quota only."},
         "events_per_stratum": {"type": "integer", "minimum": 1, "description": "Events drawn in each stratum of each realization (transposition_generator fixed-quota)."},
@@ -31,7 +53,7 @@
         "first_event_number": {"type": "integer", "minimum": 0, "default": 1, "description": "The run's first CC event number and the event number of the first element of a seeds.json array. A run that reads the realization seed (FullUncertainty with catalog_uncertainty, or rainfall-frequency FullUncertainty) must be numbered from 0: seed-generator's RealizationModel, the supported model, gives event n the realization seed of floor(n / events_per_realization), and any other first_event_number is refused for every event (exit 2). The default 1 serves runs that read no realization seed."},
         "run_seed": {"type": "integer", "minimum": -9223372036854775808, "maximum": 9223372036854775807, "description": "One signed 64-bit seed shared by every CC event of the run (seeds-json): the Latin-hypercube epistemic design is drawn once from it over the run's realizations (required when that design has consumers), and the Poisson years of an IID event-sampler run with synthetic_years derive from it (required there)."},
         "seed_generator_events_per_realization": {"type": "integer", "minimum": 1, "description": "seed-generator-plugin's events_per_realization (seeds-json; default the run's E). Its RealizationModel gives event n the realization seed of floor(n / this); a recipe that reads the realization seed is refused when that realization is not the event's."},
-        "time_step_hours": {"type": "number", "exclusiveMinimum": 0, "description": "The model routing step, in hours; every storm's step must equal it. Required for storm-transposition; optional for rainfall-frequency, where it must equal the pattern documents' grid."},
+        "time_step_hours": {"type": "number", "exclusiveMinimum": 0, "description": "The model routing step, in hours; every storm's step must equal it. Required for storm-transposition and for volume-frequency with hydrograph_patterns; optional for rainfall-frequency and volume-frequency with pattern documents, where it must equal the documents' grid, and for the chain families (with window_steps and critical_duration_hours; the record step and the chain length by default)."},
         "window_steps": {"type": "integer", "minimum": 1, "description": "The event window length, in steps. Required for storm-transposition; optional for rainfall-frequency, where it must equal the pattern documents' grid."},
         "critical_duration_hours": {"type": "number", "exclusiveMinimum": 0, "description": "The critical duration, an integral multiple of the step. Required for storm-transposition; optional for rainfall-frequency, where it must equal the pattern documents' grid."},
         "antecedent_offset_steps": {"type": "integer", "minimum": 0, "default": 0, "description": "The storm offset within the window, in steps."},
@@ -79,6 +101,18 @@
             ]
           },
           "else": {
+          "if": {
+            "properties": {"recipe_design_family": {"const": "volume-frequency"}},
+            "required": ["recipe_design_family"]
+          },
+          "then": {"required": ["magnitude_stratification", "events_per_magnitude_bin", "seasonality_month_weights"]},
+          "else": {
+          "if": {
+            "properties": {"recipe_design_family": {"enum": ["chain-continuous", "chain-inflow-events"]}},
+            "required": ["recipe_design_family"]
+          },
+          "then": {"required": ["chain_years", "record_table"]},
+          "else": {
             "required": [
               "time_step_hours",
               "window_steps",
@@ -108,6 +142,8 @@
                 "then": {"required": ["parent_strata"]}
               }
             ]
+          }
+          }
           }
         },
         {
@@ -140,7 +176,11 @@
         "pattern_summary": {"type": "object", "description": "rainfall-frequency: the pattern-summary document (stochastics.pattern-summary 1.0), with forcing_units.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
         "forcing_units": {"type": "object", "description": "rainfall-frequency: the forcing-units document (stochastics.forcing-units 1.0), with pattern_summary.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
         "random_slots": {"type": "object", "description": "rainfall-frequency, optional: the model's random slots (stochastics.random-slots 1.0).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
-        "level_grids": {"type": "object", "description": "rainfall-frequency, optional: a JSON list of {target, levels} (whole-run FullUncertainty only).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
+        "level_grids": {"type": "object", "description": "rainfall-frequency, optional: a JSON list of {target, levels} (whole-run FullUncertainty only).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "hydrograph_patterns": {"type": "object", "description": "volume-frequency: the inflow hydrograph patterns (stochastics-plugin.hydrograph-patterns 1.0), prepared on the payload's grid for primary_source; or give pattern_summary and forcing_units of kind hydrograph.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "secondary_patterns": {"type": "object", "description": "With copula-linked secondaries: a JSON object of content token to that secondary's hydrograph patterns document (stochastics-plugin.hydrograph-patterns 1.0).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "secondary_record": {"type": "object", "description": "With seasonal secondaries: the record table (CSV) every seasonal secondary resamples, read with each declaration's record spec.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "record": {"type": "object", "description": "chain-continuous and chain-inflow-events: the record table (CSV), read with record_table.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
       }
     },
     "outputs": {
@@ -163,7 +203,29 @@
         }
       },
       "then": {"properties": {"inputs": {"required": ["frequency_curve"]}}},
-      "else": {"properties": {"inputs": {"required": ["catalog", "watershed", "transposition_domain"]}}}
+      "else": {
+        "if": {
+          "properties": {
+            "attributes": {
+              "properties": {"recipe_design_family": {"const": "volume-frequency"}},
+              "required": ["recipe_design_family"]
+            }
+          }
+        },
+        "then": {"properties": {"inputs": {"required": ["frequency_curve"]}}},
+        "else": {
+          "if": {
+            "properties": {
+              "attributes": {
+                "properties": {"recipe_design_family": {"enum": ["chain-continuous", "chain-inflow-events"]}},
+                "required": ["recipe_design_family"]
+              }
+            }
+          },
+          "then": {"properties": {"inputs": {"required": ["record"]}}},
+          "else": {"properties": {"inputs": {"required": ["catalog", "watershed", "transposition_domain"]}}}
+        }
+      }
     }
   ]
 }

@@ -12,10 +12,17 @@ The families (``recipe_design_family``), one entry each of ``FAMILIES``:
   event-manifest output (fixed-quota designs) ``stochastics.recipe.views.to_event_manifest`` with
   ``stochastics.archive.manifest.write_event_manifest``;
 - ``rainfall-frequency`` (Mode 2): ``stochastics_plugin.actions._mode2`` (the Mode 2 input contract,
-  ``docs/design/mode2-input-contract.md``) and ``stochastics.recipe.rainfall.generate_rainfall_frequency``.
+  ``docs/design/mode2-input-contract.md``) and ``stochastics.recipe.rainfall.generate_rainfall_frequency``;
+- ``volume-frequency`` (Mode 1): ``stochastics_plugin.actions._mode1`` (``docs/design/mode1-input-contract.md``) and
+  ``stochastics.recipe.volume.generate_volume_frequency``;
+- ``chain-continuous`` and ``chain-inflow-events``: ``stochastics_plugin.actions._chains``
+  (``docs/design/chain-input-contract.md``) and ``stochastics.recipe.chain_drivers.generate_continuous_met`` or
+  ``generate_inflow_record_events`` over the ``record`` input.
 
-A further family (the volume-frequency recipes, source-element series, chain records) is one more ``FAMILIES``
-entry with its precheck and generator, and one more value of the schema's ``recipe_design_family``.
+Both frequency families take secondary sources (``secondaries``; ``stochastics_plugin.actions._secondaries``,
+``docs/design/secondaries-input-contract.md``): their decisions join the primary recipe through
+``stochastics.recipe.secondaries.add_secondaries``. A further family is one more ``FAMILIES`` entry with its
+precheck and generator, and one more value of the schema's ``recipe_design_family``.
 
 The recipe is written with ``stochastics.recipe.parquet.write_recipe``.
 
@@ -37,7 +44,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from stochastics_plugin.actions import _mode2, _sst_events
+from stochastics_plugin.actions import _chains, _mode1, _mode2, _secondaries, _sst_events
 from stochastics_plugin.actions._engine import bind_geometry, design_sub_basins, storm_dates
 from stochastics_plugin.cc_runs import cc_position, check_run_alignment, read_cc_seeds
 from stochastics_plugin.errors import ConfigurationError
@@ -98,7 +105,15 @@ def precheck(attributes: dict[str, Any]) -> None:
         stray = [name for name in ("run_seed", "seed_generator_events_per_realization") if name in attributes]
         if stray:
             raise ConfigurationError(f"{', '.join(stray)} belong to seed_source 'seeds-json'.")
-    FAMILIES[attributes["recipe_design_family"]].precheck(attributes)
+    family = attributes["recipe_design_family"]
+    owned = _mode2.set_attributes(attributes, tuple(FAMILY_ATTRIBUTES))
+    foreign = [name for name in owned if family not in FAMILY_ATTRIBUTES[name]]
+    if foreign:
+        owners = sorted({f for name in foreign for f in FAMILY_ATTRIBUTES[name]})
+        raise ConfigurationError(f"{', '.join(foreign)} belong to {', '.join(owners)}; recipe_design_family is "
+                                 f"{family!r}.")
+    FAMILIES[family].precheck(attributes)
+    _secondaries.precheck(attributes)
 
 
 def _precheck_storm_transposition(attributes: dict[str, Any]) -> None:
@@ -198,6 +213,16 @@ def _fixed_quota(context: ActionContext) -> tuple[Any, Any]:
     return recipe, binding
 
 
+def _check_inputs(context: ActionContext) -> None:
+    """Refuse an input of another family among the inputs the newer families introduced."""
+    family = context.attributes["recipe_design_family"]
+    foreign = [name for name, owners in FAMILY_INPUTS.items() if name in context.inputs and family not in owners]
+    if foreign:
+        owners = sorted({f for name in foreign for f in FAMILY_INPUTS[name]})
+        raise ConfigurationError(f"Inputs {', '.join(foreign)} belong to {', '.join(owners)}; recipe_design_family "
+                                 f"is {family!r}.", data_source=foreign[0])
+
+
 def run(context: ActionContext) -> None:
     """Generate the recipe (and the event-manifest views) of the configured run or CC event.
 
@@ -210,7 +235,10 @@ def run(context: ActionContext) -> None:
 
     a = context.attributes
     precheck(a)
+    _check_inputs(context)
     recipe, binding = FAMILIES[a["recipe_design_family"]].generate(context)
+    if a["recipe_design_family"] in _FREQUENCY_FAMILIES:
+        recipe = _secondaries.apply(context, recipe)
     with refusals("writing the recipe"):
         manifest = write_recipe(context.output("recipe"), recipe)
     counts = recipe.manifest.counts
@@ -245,6 +273,16 @@ def _rainfall_frequency(context: ActionContext) -> tuple[Any, None]:
     return _mode2.run(context), None
 
 
+def _volume_frequency(context: ActionContext) -> tuple[Any, None]:
+    """Generate the Mode 1 recipe (``_mode1.run``); a volume-frequency run binds no catalog."""
+    return _mode1.run(context), None
+
+
+def _chain(context: ActionContext) -> tuple[Any, None]:
+    """Generate a chain recipe (``_chains.run``); a chain run binds no catalog."""
+    return _chains.run(context), None
+
+
 @dataclass(frozen=True)
 class Family:
     """One ``recipe_design_family`` of ``sample-events``.
@@ -265,9 +303,30 @@ class Family:
 FAMILIES: dict[str, Family] = {
     "storm-transposition": Family(_precheck_storm_transposition, _storm_transposition),
     "rainfall-frequency": Family(_mode2.precheck, _rainfall_frequency),
+    "volume-frequency": Family(_mode1.precheck, _volume_frequency),
+    "chain-continuous": Family(_chains.precheck, _chain),
+    "chain-inflow-events": Family(_chains.precheck, _chain),
 }
 """Every ``recipe_design_family``: its precheck and its generator (the schema's enum lists the same names)."""
 
+_FREQUENCY_FAMILIES = ("rainfall-frequency", "volume-frequency")
+"""The families whose recipes take secondary sources."""
 
-SPEC = ActionSpec("sample-events", "Generate the event recipe of a storm-transposition or rainfall-frequency run.",
-                  run, precheck)
+FAMILY_ATTRIBUTES: dict[str, tuple[str, ...]] = {
+    **{name: _chains.CHAIN_FAMILIES for name in _chains.CHAIN_ATTRIBUTES},
+    "primary_source": ("volume-frequency",),
+    **{name: _FREQUENCY_FAMILIES for name in _secondaries.SECONDARY_ATTRIBUTES},
+}
+"""The attributes of the volume-frequency, chain and secondary contracts, with the families that take them (the
+older families refuse their own foreign attributes in their prechecks)."""
+
+FAMILY_INPUTS: dict[str, tuple[str, ...]] = {
+    "hydrograph_patterns": ("volume-frequency",),
+    "record": _chains.CHAIN_FAMILIES,
+    **{name: _FREQUENCY_FAMILIES for name in _secondaries.SECONDARY_INPUTS},
+}
+"""The inputs of the volume-frequency, chain and secondary contracts, with the families that take them."""
+
+
+SPEC = ActionSpec("sample-events", "Generate the event recipe of a storm-transposition, rainfall-frequency, "
+                  "volume-frequency or date-index chain run.", run, precheck)
