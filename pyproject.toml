@@ -29,7 +29,7 @@ dependencies = [
     # recorded commit (scripts/stage_stochastics.py; build/stochastics-src/STOCHASTICS_COMMIT), version 0.2.0.
     "hydrostochastics[archive,catalogs,domain,geo,netcdf]==0.2.0",
     # RMC.Numerics for Stochastics: the interim local build until 2.3.0 is published.
-    "rmc-numerics==2.3.0.dev2",
+    "rmc-numerics==2.3.0.dev3",
     "jsonschema==4.26.0",
 ]
 

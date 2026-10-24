@@ -10,16 +10,16 @@ permissions:
 
 env:
   STOCHASTICS_REPOSITORY: USACE-RMC/Stochastics
-  STOCHASTICS_COMMIT: 9d37b642cdc493a97a747cbf9902145f296a168d
+  STOCHASTICS_COMMIT: c4bff61a262219c8da40859f1c06aeae5a4156b6
   NUMERICS_REPOSITORY: USACE-RMC/Numerics
-  # The commit python/rmc-numerics (rmc-numerics 2.3.0.dev2, the shared loader and the wrappers) installs from.
-  NUMERICS_REF: c8042f13a54668f22e1481ac0b27efca7ee7989c
-  # rmc-numerics 2.3.0.dev2 ships a Numerics.dll built from source rather than taken from a NuGet package. The
+  # The commit python/rmc-numerics (rmc-numerics 2.3.0.dev3, the shared loader and the wrappers) installs from.
+  NUMERICS_REF: 49232711a2ae0521834b9485b4d1754856c8e5de
+  # rmc-numerics 2.3.0.dev3 ships a Numerics.dll built from source rather than taken from a NuGet package. The
   # numerics-dll job builds it from this commit with the recorded command and checks it against this SHA-256;
   # build_wheel.py refuses any other file when it stages the DLL. Both move to the published package at the
   # RMC.Numerics 2.3.0 release.
-  NUMERICS_SOURCE_COMMIT: 2660f1a589cc5460953885e08a990be39d6f27a9
-  NUMERICS_SHA256: 209e7dbdc65f8ebe30f8254eb385d45c1dbc60bb562bea5d572d0399f5d4e921
+  NUMERICS_SOURCE_COMMIT: ab0983a93e97a920379fdfdac4705713c90c374c
+  NUMERICS_SHA256: fb1a02dbd108dd8c135735253a66f60573cc6ad0914c31158550e6197ac9b91c
   DOTNET_RUNTIME_VERSION: 10.0.11
   PY_COLORS: "0"
 
@@ -84,7 +84,7 @@ jobs:
           printf '{ "sdk": { "version": "10.0.400", "rollForward": "disable" } }\n' > global.json
           test "$(dotnet --version)" = "10.0.400"
           test "$(dotnet --list-runtimes | grep '^Microsoft.NETCore.App ' | cut -d' ' -f2)" = "10.0.11"
-          dotnet build Numerics/Numerics.csproj -c Release -f net10.0 -p:Version=2.3.0-dev.2 -p:ContinuousIntegrationBuild=true
+          dotnet build Numerics/Numerics.csproj -c Release -f net10.0 -p:Version=2.3.0-dev.3 -p:ContinuousIntegrationBuild=true
           actual="$(sha256sum Numerics/bin/Release/net10.0/Numerics.dll | cut -d' ' -f1)"
           echo "Numerics.dll SHA-256 $actual"
           test "$actual" = "$NUMERICS_SHA256"
