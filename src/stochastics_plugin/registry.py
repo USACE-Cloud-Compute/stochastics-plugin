@@ -7,6 +7,7 @@ the SDK's ``PluginManager.run_actions``, which neither validates nor maps failur
 from __future__ import annotations
 
 from stochastics_plugin.actions import (
+    assemble_frequency,
     build_catalog,
     build_domain,
     export_event,
@@ -20,7 +21,7 @@ __all__ = ["ACTIONS", "action_name", "get"]
 
 ACTIONS: dict[str, ActionSpec] = {spec.name: spec for spec in (
     build_domain.SPEC, build_catalog.SPEC, prepare.SPEC, sample_events.SPEC, export_event.SPEC,
-    resample_catalog.SPEC)}
+    resample_catalog.SPEC, assemble_frequency.SPEC)}
 """Every action, in pipeline order."""
 
 

@@ -20,6 +20,7 @@ Every claim cites `file:line` at the commit below. Paths are relative to the rep
 | SD | Hydrologics `docs/superpowers/specs/2026-10-17-stochastics-split-design.md` | 31d16e35 |
 | PP | Hydrologics `docs/plans/2026-10-13-four-repo-program-plan.md` | 31d16e35 |
 | CS | `cc-standards` `standards.md` | cc50e8b |
+| P | this plugin (`stochastics-plugin`), row R10 only | the commit that adds `assemble-frequency` |
 
 Format behaviour marked "(probe)" was confirmed by running M's `hms/{met,grid,control,mca}.go`
 (standard library only) unchanged in a throwaway `golang:1.23-alpine` container on synthetic inputs;
@@ -153,6 +154,7 @@ the `full_simulation_sst` set (M `actions/full_simulation_sst.go:44-59`, `102-19
 | R7 | `storm_date` and `storm_type` columns are parsed but never used (R `model/SSTTable.java:28-29`; no other reference) | n/a | n/a | n/a | none |
 | R8 | Normalization grid: `hms-data` `normalization-file` (`trinity_72hr_100yr_in.tif`) is only staged into `data/` (R `...AllPlacementsAction.java:235-256`, R `actions/ComputeSimulationAllPlacementsAction.md:174-180`); any bias is applied inside HMS | `StormCatalog.climatology_adjustment` dense grid (S `catalog/catalog.py:265`, `327-356`, `439`); no isopercentile producer | partial | M, PP §8 E3; which side applies the bias is a HEC question (PP §11 Q1) | HYDRO-2360, HYDRO-2371 |
 | R9 | Outputs keyed by `$<eventnumber>` and `{ENV::CC_EVENT_IDENTIFIER}` (R `...AllPlacementsAction.java:709-740`, R `actions/ComputeSimulationAllPlacementsAction.md:211-243`) | none | gap | S | HYDRO-4009 |
+| R10 | Peak tables: one CSV per exported duration D (model time steps), header `eventNumber,<DSS pathname>,...`, one row per computed event `<n>,<value>,...,` (trailing comma, Java `Double.toString`), the value the largest D-step moving mean; a failed event writes no row; per event `{D}h_peaks_{ENV::CC_EVENT_IDENTIFIER}.csv` or one file upserted by event number (R `...AllPlacementsAction.java:505-588`, `652-700`; R `actions/ComputeSimulationAllPlacementsAction.md:45-46`, `226-233`) | `assemble-frequency` reads them as `stochastics.responses` 1.0 (`peaks` merged or `event_peaks` per event; target `B/C@D`; an absent row is a failed event) and fans the run in through `stochastics.postprocess` (P `src/stochastics_plugin/actions/_peaks.py`, `src/stochastics_plugin/actions/assemble_frequency.py`) | equal | S | HYDRO-4010 |
 
 ## F. Format specification (byte level)
 

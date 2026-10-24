@@ -12,7 +12,7 @@ store is a container on port 9000 of the host.
 | `local-loop/docker-compose.yaml` | The object store (`s3`: moto's S3 server, the default; `minio`: MinIO behind the `minio` profile) and the `seed` service (the plugin image running `seed_store.py`). |
 | `local-loop/local.env` | Throwaway credentials, buckets and endpoints of the CC store (`CC_*`), the model library store (`FFRD_*`) and the signed AORC mirror (`AORC_*`, the cloud-compute `AORC` profile, with `AORC_S3_ALLOW_HTTP=true` because the local store speaks plain http). cccli reads it with `-e`; its parser refuses comment lines, so the file has none. |
 | `local-loop/seed_store.py` | Creates the buckets `cc-store`, `ffrd-model-library` and `aorc-mirror` and uploads the six-storm and shg-storms fixtures (the directory inputs with their `.files.json` index); the shg-storms AORC chunk cache goes where `build-catalog` publishes its cache, which the loop cannot run without the AORC archive. The fixture's 1980 store goes into `aorc-mirror` as `1980.zarr/<key>`, the layout of the NOAA bucket. |
-| `local-loop/fan_in.py` | After the per-event loop: enumerates both runs' recipe keys from a template (`stochastics_plugin.cc_runs`), reads each through its `.files.json` index and assembles them with the engine's fan-in (`event_table_from_cc_events`), standing in for the frequency-curve plugin. |
+| `local-loop/fan_in.py` | After the per-event loop: enumerates both runs' recipe keys from a template (`stochastics_plugin.cc_runs`), reads each through its `.files.json` index and assembles them with the engine's fan-in (`event_table_from_cc_events`): the table `assemble-frequency` builds for a `cc-per-event` run, shown without responses. |
 | `manifests/compute/local-loop-cc.compute.json` | The per-event compute: cccli's `array` generator, CC events 0 to 11, each running `sample-events-cc.json` (a 12-event storm-transposition run, 2 strata x 6, `seed_source: seeds-json`) and `sample-events-mode2-cc.json` (a three-realization `FullUncertainty` rainfall-frequency run, 2 bins x 2 events, `run_seed`), both reading the twelve-event `seeds.json` of `tests/fixtures/mode2`. |
 | `manifests/compute/build-domain-slam.json` | The SLAM build-domain job of the event loop: `domain_method: slam` on the slam fixture (eight synthetic seasons, `aorc_chunk_source: cache-input`), SIM domains at 1.5 and 3 times the watershed's area, `domain_bootstrap_seed` 20261023. It depends on `prepare.json` only because cloudcompute keeps only manifests that take part in a `depends-on` edge. |
 | `local-loop/list_store.py` | Lists every model-library object with its size and SHA-256: the run receipt. |
@@ -181,8 +181,8 @@ assembles them with the engine's fan-in:
 | storm-transposition (1 realization of 12) | 12 | none | 1.0 |
 | rainfall-frequency (3 realizations of 4) | 12 | none | 3.0 (1 per realization) |
 
-No event has routed responses in the loop, so each is a missing event in the table (`missing_events` 12); the
-frequency-curve plugin supplies the responses.
+No event has routed responses in the loop, so each is a missing event in the table (`missing_events` 12); with
+the responses a model routes, `assemble-frequency` assembles the run's curves.
 
 **Reruns.** Running either compute again (new payload identifiers) skips every job: each logs "outputs of run … are
 complete", and cccli exits 0.

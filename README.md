@@ -7,13 +7,15 @@ The USACE cloud-compute plugin for stochastic rainfall forcing: a thin `cc-py-sd
 Stochastics package (`stochastics`, distribution `hydrostochastics`; repository `USACE-RMC/HydroForcing`, to be
 renamed `USACE-RMC/Stochastics`). Its actions build a transposition domain, build a storm catalog, prepare
 placements and weights, make every sampling decision of a run as an event recipe, export one event's runner
-inputs, and resample catalogs for knowledge uncertainty. It replaces `storm-cloud-plugin`, `hms-mutator-plugin`
-and `slam-plugin`; a sibling fan-in plugin (`frequency-curve-plugin`) assembles frequency curves from the
-per-event responses. Every computation is a Stochastics call; nothing scientific is implemented here.
+inputs, resample catalogs for knowledge uncertainty, and fan a run in: `assemble-frequency` assembles the
+frequency curves of a run from its recipes and the responses routed from them. It replaces `storm-cloud-plugin`,
+`hms-mutator-plugin` and `slam-plugin`. Every computation is a Stochastics call; nothing scientific is implemented
+here.
 
 Status: alpha. Stubs: [docs/stubs.md](docs/stubs.md). Local loop: [docs/local-loop.md](docs/local-loop.md).
 Mode 2 input contract: [docs/design/mode2-input-contract.md](docs/design/mode2-input-contract.md). Storm-transposition input
 contract (every design and generator): [docs/design/storm-transposition-input-contract.md](docs/design/storm-transposition-input-contract.md).
+Fan-in input contract: [docs/design/assemble-frequency-input-contract.md](docs/design/assemble-frequency-input-contract.md).
 
 ## Runtime
 
@@ -48,6 +50,7 @@ before any action runs. Set each action's `type` to its name (see the SDK note b
 | `sample-events` | `generate_sst_fixed_quota` (Uniform, EnumeratedDepth and Parametric designs), `generate_sst_iid`, `generate_sst_annual_maxima`, `generate_sst_parent_events` (`transposition_generator`) or `generate_rainfall_frequency` (Mode 2), with `cc_seeds`/`cc_event` per CC event; `write_recipe`, `to_event_manifest` | storm-transposition: `catalog`, `watershed`, `transposition_domain`, optional `prepared`; rainfall-frequency: `frequency_curve`, `storm_patterns` or `pattern_summary` + `forcing_units`, optional `random_slots`, `level_grids`; optional `seeds` | `recipe` (directory; per CC event `recipes/<run>/events/{ENV::CC_EVENT_NUMBER}/`), optional `event_manifest` (storm-transposition) |
 | `export-event` | `read_recipe`, `to_event_manifest`, `write_event_manifest`; `stochastics.exports` (`storms_csv`, `hms_grid`, `hms_met`, `dss`, `rainyday`, `stac`), `StormExtractor`, `TemperatureExtractor`; `stochastics.normalization` for a normalized catalog | `recipe`, `catalog`; per format `meteorologic_model`, `control_specification`, `domain`, `aorc_cache` (the published cache), `sub_basin_hyetographs`, `normalization_record`, `normal_grid`, `source_catalog`, `watershed`, `transposition_domain`, `catalog_stac` (the `catalog/stac` tree) | `event_products` (directory; `stac-item/` holds the event's checksummed STAC item) |
 | `resample-catalog` | `StormCatalogSource`, `draw_knowledge` (or `cc_knowledge_draws` per CC event), `realization_table`, `chain_table` | `catalog`, optional `seeds` | `catalog_realizations` (directory) |
+| `assemble-frequency` | `read_recipe`, `read_responses`, `EventTable.from_recipe` or `gather_cc_events` with `event_table_from_cc_events`; `measures` (`StratifiedAnnual`, `PoissonEvents`, `AnnualMaximum`), `assemble` or `assemble_cc_events`, `curves_table`, `metadata_for`, `write_frequency_curves`; optional `beta_limits_at_erl`; `kish_effective_sample_size` | `recipe` (whole run) or `event_recipes` (per CC event, a key template); `responses` / `event_responses` (`stochastics.responses` 1.0) or hms-runner's `peaks` / `event_peaks` (one duration, `peak_duration_steps`); optional `job_statuses`, `poisson_year_counts` | `frequency_curves` (directory: results 1.3 curves, Beta artifacts, diagnostics) |
 
 HEC-HMS runs each event at its storm's own date with no time shift (`control_start_rule: storm-start`); the `.grid`
 time is the required `grid_modified_time`. Isopercentile normalization, forced storm dates and the cached-chunk DSS

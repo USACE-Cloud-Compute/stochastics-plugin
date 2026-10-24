@@ -315,6 +315,9 @@ Handing that forcing to HEC-HMS is not possible yet (section 9).
 
 ## 7. How the post-processor fan-in receives it
 
+The fan-in is this plugin's `assemble-frequency` action over `stochastics.postprocess`
+([assemble-frequency-input-contract.md](assemble-frequency-input-contract.md)).
+
 **Whole run.** The post-processor reads the recipe and the routed responses
 (`stochastics.responses` 1.0, `stochastics.responses.parquet.read_responses`), then calls:
 
@@ -379,7 +382,7 @@ The curves' `provenance["cloud_compute"]` records the missing and absent events.
 | Chunking: `generate_rainfall_frequency` takes no `realizations_per_chunk` (the SST generator does). | A large whole-run `FullUncertainty` recipe is one chunk. |
 | Realization-seed check: the fan-in does not check that the events of one realization carry the same `cc_seeds.realization_seed`. It catches a misaligned realization only when the knowledge rows differ. | The plugin refuses a misaligned numbering at sampling time wherever the recipe reads the realization seed (`check_seed_generator_alignment`, question 8); a fan-in check is still proposed. |
 | Unrepresentable values: the generator raises a bare `RuntimeError` when a quantile or scale is not representable. | It would exit 1 (internal). The plugin wraps the generator call to exit 6. A named Stochastics exception would remove the wrapper. |
-| Responses: converting `hms-runner` outputs into `stochastics.responses` 1.0 is not in this repository. | The fan-in needs it for either mode. |
+| Responses: `assemble-frequency` reads hms-runner's peak tables as `stochastics.responses` 1.0 (`stochastics_plugin.actions._peaks`), but hms-runner routes storm-transposition events only. | A Mode 2 event's responses come from a model that routes it, as `stochastics.responses` 1.0. |
 
 ## 10. Design choices (each question with its answer and the reason)
 
