@@ -10,6 +10,7 @@ runs.
 |---|---|---|---|---|
 | `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization`; `stac-item` without `stochastics.exports.stac` | the module or function, named in the message | HYDRO-2361 to HYDRO-2364 by format; HYDRO-2360; HYDRO-2367 | a Stochastics build that provides the module (every build `scripts/stage_stochastics.py` stages does) |
 | `sample-events` | `transposition_generator` `iid-events`, `annual-maxima` or `parent-events` with `uncertainty_mode` `FullUncertainty` or `Predictive`, or with `catalog_uncertainty` | the knowledge-uncertainty modes of `generate_sst_iid`, `generate_sst_annual_maxima` and `generate_sst_parent_events` (PointEstimate only) | HYDRO-2311 | a Stochastics build whose event-sampler generators take a mode and knowledge sources |
+| `export-event` | `volume-hydrograph` (a volume-frequency event's scaled inflow as an HEC-HMS gage series); `chain-gages` with a flow series in `chain_gage_series` (an inflow record's chain) | a flow variable of `stochastics.exports.dss.write_gage_series` (`GAGE_VARIABLES` holds precipitation and temperature) | to be assigned | a Stochastics build whose gage writer writes flow series |
 
 ## How export-event calls the export writers
 

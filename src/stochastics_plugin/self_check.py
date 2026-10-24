@@ -27,6 +27,7 @@ from stochastics_plugin.versions import engine_identity, numerics_runtime_identi
 __all__ = ["ENGINE_MODULES", "PAYLOAD_LOCATIONS", "run_self_check"]
 
 ENGINE_MODULES: tuple[str, ...] = (
+    "stochastics.apply.chains",
     "stochastics.archive.assemble",
     "stochastics.archive.cache",
     "stochastics.archive.fetch",
@@ -38,6 +39,7 @@ ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.catalog.blob",
     "stochastics.catalog.bootstrap",
     "stochastics.catalog.readers",
+    "stochastics.chains",
     "stochastics.contracts",
     "stochastics.domain",
     "stochastics.domain.domains",
@@ -57,6 +59,8 @@ ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.frequency.curve",
     "stochastics.frequency.tabular",
     "stochastics.geometry.spatial",
+    "stochastics.hydrograph_preparation",
+    "stochastics.identity",
     "stochastics.knowledge.outer_loop",
     "stochastics.normalization",
     "stochastics.normalization.raster",
@@ -68,11 +72,15 @@ ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.postprocess.table",
     "stochastics.postprocess.uncertainty.beta",
     "stochastics.random",
+    "stochastics.recipe.chain_drivers",
     "stochastics.recipe.parquet",
     "stochastics.recipe.point_table",
     "stochastics.recipe.rainfall",
+    "stochastics.recipe.secondaries",
     "stochastics.recipe.sst",
     "stochastics.recipe.views",
+    "stochastics.recipe.volume",
+    "stochastics.records",
     "stochastics.responses.model",
     "stochastics.responses.parquet",
     "stochastics.sampling.events",
@@ -83,6 +91,8 @@ ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.transposition.enumeration",
     "stochastics.transposition.kernels",
     "stochastics.transposition.prepared",
+    "rmc_numerics.copulas",
+    "rmc_numerics.distributions",
     # The format libraries the export writers load on first use: HEC-DSS (its bundled libhecdss) and netCDF-C;
     # GDAL through rasterio reads the normal grid and polygonizes the valid transposition region; boto3 supplies
     # the job-role credentials of the signed AORC mirror.

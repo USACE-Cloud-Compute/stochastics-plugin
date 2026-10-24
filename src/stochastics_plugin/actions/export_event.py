@@ -18,6 +18,9 @@ inputs into them and turns their refusals into the plugin's exit classes.
   ``stochastics.exports.rainyday.export_rainyday_archive``;
 - ``hms-bias-grid`` (the catalog): the normal grid HEC-HMS applies as its bias grid, staged unchanged after
   ``stochastics.normalization.require_bias_grid_file`` proves it is the file the catalog was normalized with;
+- ``chain-gages`` (a chain recipe's event row) and ``volume-hydrograph`` (a stub): the recipes that bind no storm
+  catalog, exported alone by ``stochastics_plugin.actions._chain_export`` (``stochastics.apply.chains.gather_chain``
+  into ``stochastics.exports.dss.write_gage_series``);
 - ``stac-item`` (an event), written last: the STAC item of the event's storm from the ``catalog_stac`` tree
   ``build-catalog`` wrote, rebuilt by ``stochastics.exports.stac.storm_item_document`` with every file this run
   wrote as an asset carrying its SHA-256 multihash (``file:checksum``) and size (``ExportFile``).
@@ -85,6 +88,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from stochastics_plugin.actions import _chain_export
 from stochastics_plugin.actions._aorc_source import aorc_object_source, precheck_source
 from stochastics_plugin.actions._archive import copy_tree, fetch_scan_chunks, fetch_temperature_chunks, run_archive
 from stochastics_plugin.actions._engine import (
@@ -195,6 +199,10 @@ def precheck(attributes: dict[str, Any]) -> None:
     ConfigurationError
         For a request the action refuses (exit 2); a stub is an ``UnsupportedRequestError``.
     """
+    if _chain_export.requested(attributes):
+        _chain_export.precheck(attributes)
+        _row_index(attributes)
+        return
     precheck_source(attributes)
     formats = list(attributes["export_formats"])
     for export_format in formats:
@@ -941,6 +949,9 @@ def run(context: ActionContext) -> None:
     """
     a = context.attributes
     precheck(a)
+    if _chain_export.requested(a):
+        _chain_export.run(context)
+        return
     formats = list(a["export_formats"])
     from stochastics.recipe.parquet import read_recipe
 

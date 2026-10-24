@@ -157,6 +157,9 @@ This is the seed-generator-plugin's `seeds.json`, read by this plugin's `read_se
 into the engine's seeds by `stochastics.random.CloudComputeSeeds.from_seed_set`.
 `block_seed` is required there.
 
+Secondary sources (`secondaries`, seasonal block or kNN over the `secondary_record` table) join a rainfall-frequency
+recipe after the generator, in a whole run or a CC event: [secondaries contract](secondaries-input-contract.md).
+
 ## 3. Payload attributes
 
 ### 3.1 Existing attributes Mode 2 reuses
