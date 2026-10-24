@@ -8,15 +8,14 @@ runs.
 
 | Action | Request | Missing | HYDRO issue | Lights up when |
 |---|---|---|---|---|
-| `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization`; `stac-item` without `stochastics.exports.stac` | the module or function, named in the message | HYDRO-2361 to HYDRO-2364 by format; HYDRO-2360; HYDRO-2367 | a Stochastics build that provides the module (every build `scripts/stage_stochastics.py` stages does) |
+| `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization`; `stac-item` without `stochastics.exports.stac`; `volume-hydrograph`, or a flow series of `chain-gages`, without `stochastics.exports.dss.write_flow_series` or `stochastics.exports.hms_gage` | the module or function, named in the message | HYDRO-2361 to HYDRO-2364 by format; HYDRO-2360; HYDRO-2367; HYDRO-5551 for the flow writers | a Stochastics build that provides the module (every build `scripts/stage_stochastics.py` stages does) |
 | `sample-events` | `transposition_generator` `iid-events`, `annual-maxima` or `parent-events` with `uncertainty_mode` `FullUncertainty` or `Predictive`, or with `catalog_uncertainty` | the knowledge-uncertainty modes of `generate_sst_iid`, `generate_sst_annual_maxima` and `generate_sst_parent_events` (PointEstimate only) | HYDRO-2311 | a Stochastics build whose event-sampler generators take a mode and knowledge sources |
-| `export-event` | `volume-hydrograph` (a volume-frequency event's scaled inflow as an HEC-HMS gage series); `chain-gages` with a flow series in `chain_gage_series` (an inflow record's chain) | a flow variable of `stochastics.exports.dss.write_gage_series` (`GAGE_VARIABLES` holds precipitation and temperature) | to be assigned | a Stochastics build whose gage writer writes flow series |
 
 ## How export-event calls the export writers
 
 There is no common entry point: `export-event` calls each module's public functions. `ENGINE_EXPORTERS` in `src/stochastics_plugin/actions/export_event.py` lists, per
-format, the module, the functions it calls and the HYDRO issue; a build without them is the stub of the last row
-above.
+format, the module, the functions it calls and the HYDRO issue (`GAGE_EXPORTERS` the flow-series and gage-file
+writers); a build without them is the stub of the first row above.
 
 | Format | Functions | Inputs beyond the recipe and catalog | Required attributes |
 |---|---|---|---|
@@ -27,6 +26,8 @@ above.
 | `netcdf` | `rainyday.export_rainyday_archive` | `domain/geometry` and AORC chunks | `event_index`, or `rainyday_first_day` and `rainyday_last_day` |
 | `hms-bias-grid` | `normalization.require_bias_grid_file` (the staged file's SHA-256 against the record) | `normalization_record`, `normal_grid` | `hms_applies_bias_grid: true` |
 | `stac-item` | `stac.storm_item_document`, `StormItem`, `ExportFile`, `write_storm_item`, `file_checksum`, `storm_collection_id` | `catalog_stac` (the `build-catalog` `catalog/stac` tree) | `event_index` |
+| `volume-hydrograph` (alone, no catalog) | `apply.hydrograph.write_volume_event`; `dss.write_flow_series`, `flow_series_window`; `hms_gage.GageRecord`, `write_gage_file`; `hms_met.rewrite_control` with a control specification | `hydrograph_patterns`; optional `control_specification` | `event_index`, `gage_modified_time` |
+| `chain-gages` (alone, no catalog) | `apply.chains.gather_chain`; `dss.write_gage_series` (precipitation, temperature), `write_flow_series` (flow); `hms_gage.write_gage_file`; `hms_met.rewrite_control` with a control specification | `record`; optional `control_specification` | `event_index`, `chain_gage_series`, `record_table`; `gage_modified_time` with a flow series |
 
 Inputs that neither the recipe, the catalog nor a declared data source carries are attributes: the basin path
 template, the Grid Manager name, the DSS area name (stormhub passes the catalog identifier, which the blob does not

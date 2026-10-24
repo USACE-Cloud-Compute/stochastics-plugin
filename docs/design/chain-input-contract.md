@@ -52,21 +52,28 @@ unit.
 `export_formats: ["chain-gages"]` (alone) gathers the chain of recipe row `event_index - first_event_number`
 (`stochastics.apply.chains.gather_chain`: every series read at the same composed source indices, so multi-site and
 cross-variable dependence are the record's own) and writes the series of `chain_gage_series` as HEC-DSS gages
-(`stochastics.exports.dss.write_gage_series`) into `event_products/chain-gages/<output_stem>-event-<row>.dss`:
+(`stochastics.exports.dss.write_gage_series` for precipitation and temperature, `write_flow_series` for flow) into
+`event_products/chain-gages/<output_stem>-event-<row>.dss`:
 
 | Attribute | Content |
 |---|---|
-| `chain_gage_series` (required) | `{series: {variable: precipitation \| temperature, location, column?}}`: the DSS B part of each series, and the column of a two-dimensional series |
+| `chain_gage_series` (required) | `{series: {variable: precipitation \| temperature \| flow, location, column?, data_type?}}`: the DSS B part and gage name of each series, the column of a two-dimensional series, and for a flow series its data type: `PER-AVER` (the default; the record readers return step means, stamped at each step end) or `INST-VAL` (at each step start) |
 | `record_table` (required) and the `record` input | The record the recipe was decided on, read as `sample-events` read it; its chain fingerprint must equal the recipe's (exit 3 otherwise) |
 | `chain_features`, `chain_series` | The kNN features and validity series the recipe was generated with, when they differ from the recorded ones |
 | `gage_output_unit`, `gage_basin_name`, `gage_version` | The precipitation output unit and the A and F parts of the pathnames |
+| `gage_modified_time` | The modified time of `<output_stem>-event-<row>.gage`, the HEC-HMS 4.13 gage file of the precipitation and flow series (`stochastics.exports.hms_gage.write_gage_file`, `External DSS`, one variant over each series' window); required with a flow series, optional otherwise (the `.gage` is written when it is given). Temperature series are not listed (the summary names them) |
+| `gage_manager_name`, `gage_dss_directory` | The gage manager name (`output_stem` by default) and the DSS directory of each gage's `Filename` (`data` by default) |
+| `control_specification` input (optional) | Its start and end rewritten (`stochastics.exports.hms_met.rewrite_control`) to the window every precipitation and flow series covers |
 
 A horizon row exports its whole horizon (the window a model simulates continuously); an event window exports the
-window. The writer takes intervals of 1 to 12 hours, the unit labels `mm` and `in` for precipitation and `K` and
-`DEG C` for temperature, and no flow series. A daily chain, another unit label or a mismatched pair of units is
-refused (exit 2); a flow series (an inflow record) is the stub of the missing flow gage writer (`docs/stubs.md`).
+window. The precipitation and temperature writer takes intervals of 1 to 12 hours and the unit labels `mm` and `in`
+for precipitation and `K` and `DEG C` for temperature; the flow writer takes intervals of one minute to one day and
+the flow unit labels of cfs and cubic metres per second (written `CFS`, `M3/S`), so a daily inflow chain exports its flow. A daily precipitation
+or temperature series, another unit label, a mismatched pair of units, or a flow series without `gage_modified_time`
+is refused (exit 2).
 Sub-daily refinement of a daily chain (`gather_chain(fine_record=...)`) is not exposed.
 
 The tests compare every recipe with the generators called directly (`tests/test_chains.py`) and the gage values
-with `gather_chain` called directly (`tests/test_chain_export.py`); the records are synthetic, and no scientific
+with `gather_chain` called directly (`tests/test_chain_export.py`, the flow series in `tests/test_flow_export.py`);
+the records are synthetic, and no scientific
 validation is claimed.

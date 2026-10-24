@@ -1,7 +1,8 @@
 # The flows fixture
 
 The inputs of the volume-frequency, secondary-source and date-index chain payloads
-(`payloads/volume-frequency.payload.json`, `payloads/chain-continuous.payload.json`), written by `make_fixture.py`
+(`payloads/volume-frequency.payload.json`, `payloads/volume-hydrograph.payload.json`,
+`payloads/chain-continuous.payload.json`), written by `make_fixture.py`
 (deterministic: a rerun writes the same bytes):
 
 ```
