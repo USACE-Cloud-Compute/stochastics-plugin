@@ -142,7 +142,7 @@ def hydrograph_entries(document: Any) -> dict[str, Any]:
     ``{"name", "series": {"start", "step_hours", "values"}}`` (a direct series) or ``{"name", "window": [start,
     end]}`` (the base record's samples at or after the start and at or before the end), with optional ``weight``
     (default 1) and ``eligible_months`` (twelve flags, January first). Timestamps are naive ISO 8601, the start of
-    the first sample; flows are in the grid's flow unit (cfs or m3/s).
+    the first sample; flows are in the grid's flow unit (cfs or cubic metres per second).
 
     Parameters
     ----------

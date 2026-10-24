@@ -11,7 +11,7 @@ routes them (`stochastics_plugin.actions._mode1`). Secondary sources join the re
 
 | Data source | Content |
 |---|---|
-| `frequency_curve` (file, required) | One `stochastics.frequency.curve` 1.0 record (`FrequencyCurve.from_json`) of the maximum **average flow** (cfs or m3/s) or **volume** (acre-feet or cubic metres) over the critical duration, in the grid's unit system, at the grid's critical duration. Certain, or uncertain with an estimated or imported ensemble. A tabular curve or a stored point table is refused (exit 2). |
+| `frequency_curve` (file, required) | One `stochastics.frequency.curve` 1.0 record (`FrequencyCurve.from_json`) of the maximum **average flow** (cfs or cubic metres per second) or **volume** (acre-feet or cubic metres) over the critical duration, in the grid's unit system, at the grid's critical duration. Certain, or uncertain with an estimated or imported ensemble. A tabular curve or a stored point table is refused (exit 2). |
 | `hydrograph_patterns` (file) | The inflow hydrographs, `stochastics-plugin.hydrograph-patterns` 1.0 (section 2), prepared on the payload's grid for `primary_source` by `stochastics.hydrograph_preparation.prepare_hydrograph_patterns` and `HydrographPreparation.to_prepared` with `primary_source_units` |
 | `pattern_summary` + `forcing_units` (directories) | In place of `hydrograph_patterns`: the pattern-summary (kind `hydrograph`) and forcing-units (one `source` row) documents a pattern holder exported (`stochastics.pattern-summary` 1.0, `stochastics.forcing-units` 1.0); their grid is the generator's, and payload grid attributes must equal it |
 | `random_slots` (directory, optional) | The model's random slots (`stochastics.random-slots` 1.0): event-cadence uniform and seed slots, and realization-cadence percentile and row slots in the knowledge-uncertainty modes |
@@ -34,7 +34,7 @@ routes them (`stochastics_plugin.actions._mode1`). Secondary sources join the re
   at or after its start and at or before its end), each a `HydrographEntry`; `weight` defaults to 1 and
   `eligible_months` (twelve flags, January first) to every month.
 - Timestamps are naive ISO 8601, the start of the first sample; flows are in the grid's flow unit (cfs for
-  `USCustomary`, m3/s for `Metric`).
+  `USCustomary`, cubic metres per second for `Metric`).
 - Preparation resamples each pattern onto the grid by linear interpolation (its first sample is step 0, values
   after its last sample hold it, missing values read as zero) and finds its peak critical-duration window (ties to
   the earliest), the engine's `HydrographPatternSet.Prepare`. A zero-weight pattern cannot be summarized: leave it
