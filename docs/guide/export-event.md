@@ -1,0 +1,96 @@
+# Runner inputs: `export-event`
+
+`export-event` turns a recipe into the files a runner reads: for one event, one realization or the whole catalog.
+Every file is written by a Stochastics writer (`stochastics.exports`, `stochastics.archive`); the plugin routes the
+recipe, the catalog and the declared inputs into them. The writers and their required inputs are listed in
+[stubs](../stubs.md), "How export-event calls the export writers".
+
+| `export_formats` entry | Scope | Writes |
+|---|---|---|
+| `event-manifest` | a realization | the event-manifest view (`pyhydrologics.forcing.event-manifest` 1.0) |
+| `event-manifest-row` | an event | the manifest row of `event_index` |
+| `storms-csv` | a realization | `storms.csv` (hms-runner's seven columns), `storms.weights.csv` (event number, weight, multiplier), `storms.crs.json` |
+| `hms-grid` | the catalog | the HEC-HMS Grid Manager file `<output_stem>.grid` of every catalog storm |
+| `hms-met` | an event | the event's mutated `.met` and `.control` |
+| `dss-precipitation` | an event | the event storm's SHG grids as HEC-DSS (with its 2-m temperature grids when `dss_include_temperature`) and optional sub-basin gage series |
+| `netcdf` | an event or a day range | the RainyDay daily NetCDF archive |
+| `hms-bias-grid` | the catalog | the normal grid, unchanged, for HEC-HMS to apply as its bias grid |
+| `stac-item` | an event, written last | the event storm's STAC item listing every file of this export with its checksum |
+| `chain-gages` | a chain recipe's event | the chain-gathered record series as DSS gage series |
+| `volume-hydrograph` | | not yet available (a [stub](../stubs.md)) |
+
+The files of one event agree with each other: a storm's DSS file is named
+`<YYYYMMDD>_<D>hr_st1_r<rank>.dss`, its grid in the `.grid` and the `Precip Grid Name` of the `.met` are that name
+without `.dss`, and the `.met` storm centre is the event's `storms.csv` row. HEC-HMS runs the event at its storm's
+own historical date with no time shift (`control_start_rule: storm-start`, the default); the recipe's month anchor
+stays in `storms.csv` as provenance.
+
+## Inputs
+
+| Data source | Needed by |
+|---|---|
+| `recipe` (directory), `catalog` | every storm-transposition format |
+| `watershed` | `storms-csv`, `hms-met` (the anchor of the storm centres); normalized catalogs |
+| `meteorologic_model`, `control_specification` | `hms-met`: the study's `.met` and `.control` |
+| `domain` (`geometry`, `sampling_map`) | `dss-precipitation`, `netcdf` |
+| `aorc_cache` (directory) | `dss-precipitation`, `netcdf` with `aorc_chunk_source: cache-input` (the default): the cache `build-catalog` published |
+| `sub_basin_hyetographs` | optional gage series of `dss-precipitation` |
+| `normalization_record`, `normal_grid`, `transposition_domain`, `source_catalog` | an event of a normalized catalog |
+| `catalog_stac` (directory) | `stac-item` |
+| `record` | `chain-gages` |
+
+Key attributes: `event_index` (the CC event number, usually `{ENV::CC_EVENT_NUMBER}`; the recipe row is
+`event_index - first_event_number`), `realization`, `output_stem`, `basin_path_template` (required with
+`storms-csv`), `grid_manager_name`, `dss_area_name` and `grid_modified_time` (required with `hms-grid`; the time
+keeps the `.grid` byte-stable), `storm_center_unit`, `control_start_rule`, `dss_grid_source`, `dss_layout`,
+`hms_applies_bias_grid` (required with a normalization record).
+
+## Worked payload
+
+`payloads/hec-exports.payload.json` samples a recipe and exports every HEC file of event 2 (the export action,
+abridged; the sample's fixed `.grid` time is replaced here by a placeholder):
+
+```json
+{"name": "export-event", "type": "export-event",
+ "attributes": {
+   "export_formats": "[\"storms-csv\", \"hms-grid\", \"hms-met\", \"dss-precipitation\", \"netcdf\"]",
+   "event_index": "2", "output_stem": "shg",
+   "basin_path_template": "basins/{storm_date:%Y-%m-%d}_Upper_calibration1",
+   "grid_manager_name": "shg-storms", "grid_modified_time": "2024-06-01T09:00:00",
+   "dss_area_name": "shg storms", "dss_include_temperature": "true",
+   "polygon_coordinate_reference_system": "EPSG:5070"},
+ "inputs": ["recipe", "catalog", "watershed", "meteorologic_model", "control_specification", "domain", "aorc_cache"]}
+```
+
+`payloads/export-event.payload.json` writes the event-manifest view of one event; `payloads/isopercentile.payload.json`
+exports events of a normalized catalog.
+
+## Outputs
+
+`event_products` (directory): one subdirectory per format (`storms-csv/`, `hms-grid/`, `hms-met/`,
+`dss-precipitation/`, `netcdf/`, `hms-bias-grid/`, `stac-item/`, ...), with the `.files.json` index.
+
+## Refusals
+
+- Missing required attributes for a format (`basin_path_template`, the `.grid` names and time, `dss_area_name`):
+  exit 2 (schema).
+- A normalized catalog exported to DSS without its record; `hms_applies_bias_grid` that would apply the ratio
+  twice or never; `hms-bias-grid` for a record applied by Stochastics; a storm cell moved off the catalog grid
+  unless `normalization_outside_grid: unit_ratio`: exit 2.
+- An `event_index` the recipe does not hold, or that precedes `first_event_number`; a `cc-per-event` recipe without
+  `first_event_number`; a recipe without storm indices (the HEC formats need a storm-transposition recipe): exit 2.
+- An input a requested format needs but the payload does not declare; a storm outside the catalog; a sampling map
+  built for another scan geometry; a source catalog, record or normal grid that is not the one the normalization
+  record names: exit 3.
+- `aorc_chunk_source: archive` without `confirm_archive_download`: exit 2.
+- `volume-hydrograph`, and `chain-gages` with a flow series: unsupported requests (exit 2, [stubs](../stubs.md)).
+
+## Next: hms-runner
+
+`hms-runner` reads the data source `storms` (`storms.csv`: `event_number, storm_path, x, y, storm_type,
+storm_date, basin_path`) with the event's `.grid`, `.met`, `.control` and DSS files, routes the event in HEC-HMS,
+and writes one peak table per exported duration (the largest D-step moving mean of each output series). hms-runner
+keeps only rows of exactly seven columns, so the event weight and multiplier travel in `storms.weights.csv`. Those
+peak tables are the `peaks` / `event_peaks` inputs of [`assemble-frequency`](assemble-frequency.md). hms-runner
+routes storm-transposition events only; a rainfall-frequency event has no `storms.csv` row (no storm grid or centre)
+and its responses come from another model.

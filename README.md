@@ -10,7 +10,7 @@ frequency curves of a run from its recipes and the responses routed from them. I
 `hms-mutator-plugin` and `slam-plugin`. Every computation is a Stochastics call; nothing scientific is implemented
 here.
 
-Status: alpha. Stubs: [docs/stubs.md](docs/stubs.md). Local loop: [docs/local-loop.md](docs/local-loop.md).
+Status: alpha. User guide, one page per action and how they chain: [docs/guide/index.md](docs/guide/index.md). Stubs: [docs/stubs.md](docs/stubs.md). Local loop: [docs/local-loop.md](docs/local-loop.md).
 Mode 2 input contract: [docs/design/mode2-input-contract.md](docs/design/mode2-input-contract.md). Storm-transposition input
 contract (every design and generator): [docs/design/storm-transposition-input-contract.md](docs/design/storm-transposition-input-contract.md).
 Fan-in input contract: [docs/design/assemble-frequency-input-contract.md](docs/design/assemble-frequency-input-contract.md).
