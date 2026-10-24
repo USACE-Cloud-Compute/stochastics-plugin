@@ -9,7 +9,7 @@ reads a study author's records (``docs/design/mode2-input-contract.md`` §2). De
 bytes.
 
 - ``frequency-curve.json``: a certain point-depth curve (Gumbel(2.2, 0.5) inches, 6 hours), contract
-  ``hydroforcing.frequency.curve`` 1.0 (``FrequencyCurve.to_json``).
+  ``stochastics.frequency.curve`` 1.0 (``FrequencyCurve.to_json``).
 - ``stored-point-mean.json``: a stored expected-probability table (``stochastics.recipe.stored-point-mean`` 1.0) at
   eight AEPs of the same Gumbel, naming the curve's content hash as its source (the ensemble digest is a
   placeholder: the table only exercises the record's dispatch and reader).

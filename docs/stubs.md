@@ -175,8 +175,8 @@ statuses, and refuses (exit 3, listing the event numbers) absent events whose we
 `recipe_design_family: rainfall-frequency` implements `docs/design/mode2-input-contract.md` in
 `stochastics_plugin.actions._mode2`:
 
-- inputs: `frequency_curve` (dispatched on its `contract`: `hydroforcing.frequency.curve`,
-  `hydroforcing.frequency.tabular`, `stochastics.recipe.stored-point-mean`, `stochastics.recipe.stored-point-table`,
+- inputs: `frequency_curve` (dispatched on its `contract`: `stochastics.frequency.curve`,
+  `stochastics.frequency.tabular`, `stochastics.recipe.stored-point-mean`, `stochastics.recipe.stored-point-table`,
   each 1.0; another record exit 3), and `storm_patterns` (the `stochastics.patterns` archive) or `pattern_summary`
   with `forcing_units`; optional `random_slots` and `level_grids` (whole-run `FullUncertainty` only);
 - attributes: `magnitude_stratification`, `events_per_magnitude_bin`, `seasonality_month_weights`,

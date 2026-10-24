@@ -1,11 +1,9 @@
 # stochastics-plugin
 
-Repository class: **Plugin** (cc-standards §1.1). The repository is still named `hydroforcing-plugin`; its rename
-to `stochastics-plugin` follows the Stochastics repository rename.
+Repository class: **Plugin** (cc-standards §1.1).
 
 The USACE cloud-compute plugin for stochastic rainfall forcing: a thin `cc-py-sdk` wrapper around the
-Stochastics package (`stochastics`, distribution `hydrostochastics`; repository `USACE-RMC/HydroForcing`, to be
-renamed `USACE-RMC/Stochastics`). Its actions build a transposition domain, build a storm catalog, prepare
+Stochastics package (`stochastics`, distribution `hydrostochastics`; repository `USACE-RMC/Stochastics`). Its actions build a transposition domain, build a storm catalog, prepare
 placements and weights, make every sampling decision of a run as an event recipe, export one event's runner
 inputs, resample catalogs for knowledge uncertainty, and fan a run in: `assemble-frequency` assembles the
 frequency curves of a run from its recipes and the responses routed from them. It replaces `storm-cloud-plugin`,

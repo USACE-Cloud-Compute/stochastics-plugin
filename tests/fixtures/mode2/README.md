@@ -9,7 +9,7 @@ The persisted inputs of a rainfall-frequency (Mode 2) run, each written by its S
 
 | File | Content |
 |---|---|
-| `frequency-curve.json` | A certain point-depth curve, Gumbel(2.2, 0.5) inches over 6 hours (`hydroforcing.frequency.curve` 1.0, `FrequencyCurve.to_json`; the display id is fixed). |
+| `frequency-curve.json` | A certain point-depth curve, Gumbel(2.2, 0.5) inches over 6 hours (`stochastics.frequency.curve` 1.0, `FrequencyCurve.to_json`; the display id is fixed). |
 | `stored-point-mean.json` | A stored expected-probability table of the same Gumbel at eight AEPs (`stochastics.recipe.stored-point-mean` 1.0); its ensemble digest is a placeholder: it exercises the record's dispatch and reader. |
 | `patterns.stochastics-patterns` | Three storm patterns (frontal, convective, uniform; weights 1, 2, 1; winter, summer and all months) on two sub-basins (30 and 10 area units), hourly over six steps (`stochastics.patterns` 1.0). |
 | `pattern-summary/`, `forcing-units/` | The same patterns as the summary and units documents (`stochastics.pattern-summary` 1.0, `stochastics.forcing-units` 1.0). |

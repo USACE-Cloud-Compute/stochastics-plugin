@@ -41,7 +41,7 @@ test = ["pytest==9.1.1", "ruff==0.17.1", "numpydoc==1.11.0"]
 stochastics-plugin = "stochastics_plugin.cli:main"
 
 [project.urls]
-Repository = "https://github.com/USACE-Cloud-Compute/hydroforcing-plugin"
+Repository = "https://github.com/USACE-Cloud-Compute/stochastics-plugin"
 
 [tool.setuptools.dynamic]
 version = { attr = "stochastics_plugin.__version__" }

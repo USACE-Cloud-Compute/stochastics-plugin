@@ -92,7 +92,7 @@ def test_the_whole_run_is_the_engines_recipe(tmp_path: Path) -> None:
     recipe = _recipe(store, "mode2-point-estimate")
     assert recipe.manifest.fingerprint == _engine().manifest.fingerprint
     assert recipe.manifest.design == "rainfall-frequency" and recipe.manifest.counts.events_per_realization == 6
-    assert outcome.summary["frequency_curve_contract"] == "hydroforcing.frequency.curve"
+    assert outcome.summary["frequency_curve_contract"] == "stochastics.frequency.curve"
     assert outcome.summary["inputs"]["grid_fingerprint"] == recipe.manifest.inputs["grid_fingerprint"]
 
 

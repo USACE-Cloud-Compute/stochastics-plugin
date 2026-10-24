@@ -90,7 +90,7 @@ def check(repository: Path, commit: str, target: Path) -> str:
 def main(argv: list[str] | None = None) -> int:
     """Run the command line."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--repository", required=True, type=Path, help="the Stochastics (HydroForcing) checkout")
+    parser.add_argument("--repository", required=True, type=Path, help="the Stochastics checkout")
     parser.add_argument("--commit", default=DEFAULT_COMMIT, help=f"the commit to stage (default {DEFAULT_COMMIT})")
     parser.add_argument("--target", type=Path, default=DEFAULT_TARGET, help="the staging directory")
     parser.add_argument("--check", action="store_true", help="verify the staging directory instead of writing it")

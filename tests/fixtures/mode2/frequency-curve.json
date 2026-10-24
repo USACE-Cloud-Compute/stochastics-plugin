@@ -1,5 +1,5 @@
 {
- "contract": "hydroforcing.frequency.curve",
+ "contract": "stochastics.frequency.curve",
  "version": "1.0",
  "id": "2f6b1c1e-6a3b-4d6e-9c55-0d3e6b1a7c20",
  "name": "mode2 fixture point depth",

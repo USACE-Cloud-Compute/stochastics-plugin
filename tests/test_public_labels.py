@@ -213,8 +213,8 @@ def test_public_text_cites_no_internal_labels() -> None:
     ("docs/superpowers/specs/x.md", "assistant name"),
     ("replays the C# oracle", "derivation narration"),
     ("the port of SLAM-SIGSIM", "derivation narration"),
-    ("C:\\GIT\\HydroForcing", "Windows path"),
-    ("--repository C:/GIT/HydroForcing", "Windows path"),
+    ("C:\\GIT\\Stochastics", "Windows path"),
+    ("--repository C:/GIT/Stochastics", "Windows path"),
     ("recorded in BACKLOG.md", "working record"),
     ("see the hand-over note", "working record"),
 ])

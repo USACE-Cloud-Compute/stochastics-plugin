@@ -16,7 +16,7 @@ Every claim cites `file:line` at the commit below. Paths are relative to the rep
 | R | `hms-runner` (Java) | 6ebfd39 |
 | SG | `seed-generator-plugin` (Go) | bedc5f7 |
 | SC | `storm-cloud-plugin` | d754419 |
-| S | Stochastics (`USACE-RMC/HydroForcing`, package `src/stochastics`) | dacd4ba |
+| S | Stochastics (`USACE-RMC/Stochastics`, package `src/stochastics`) | dacd4ba |
 | SD | Hydrologics `docs/superpowers/specs/2026-10-17-stochastics-split-design.md` | 31d16e35 |
 | PP | Hydrologics `docs/plans/2026-10-13-four-repo-program-plan.md` | 31d16e35 |
 | CS | `cc-standards` `standards.md` | cc50e8b |

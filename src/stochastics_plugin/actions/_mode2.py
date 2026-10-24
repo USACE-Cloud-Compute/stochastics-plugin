@@ -3,7 +3,7 @@
 ``docs/design/mode2-input-contract.md`` is the specification:
 
 - the frequency curve is the ``frequency_curve`` record, dispatched on its ``contract`` field
-  (``hydroforcing.frequency.curve`` 1.0 ``FrequencyCurve.from_json``, ``hydroforcing.frequency.tabular`` 1.0
+  (``stochastics.frequency.curve`` 1.0 ``FrequencyCurve.from_json``, ``stochastics.frequency.tabular`` 1.0
   ``TabularFrequencyCurve.from_json``, ``stochastics.recipe.stored-point-mean`` 1.0
   ``StoredPointMean.from_document``, ``stochastics.recipe.stored-point-table`` 1.0
   ``StoredPointMedian.from_document``; anything else is an input error, exit 3). The plugin never estimates a curve;
@@ -54,8 +54,8 @@ MODE2_INPUTS = ("frequency_curve", "storm_patterns", "pattern_summary", "forcing
                 "level_grids")
 
 CURVE_CONTRACTS = {
-    "hydroforcing.frequency.curve": "1.0",
-    "hydroforcing.frequency.tabular": "1.0",
+    "stochastics.frequency.curve": "1.0",
+    "stochastics.frequency.tabular": "1.0",
     "stochastics.recipe.stored-point-mean": "1.0",
     "stochastics.recipe.stored-point-table": "1.0",
 }
@@ -191,9 +191,9 @@ def read_curve(path: Path) -> tuple[Any, str]:
             known = ", ".join(f"{c} {v}" for c, v in CURVE_CONTRACTS.items())
             raise ValueError(f"contract {contract!r} version {version!r} is not a frequency-curve record the plugin "
                              f"reads ({known}).")
-        if contract == "hydroforcing.frequency.curve":
+        if contract == "stochastics.frequency.curve":
             return FrequencyCurve.from_json(text), contract
-        if contract == "hydroforcing.frequency.tabular":
+        if contract == "stochastics.frequency.tabular":
             return TabularFrequencyCurve.from_json(text), contract
         if contract == "stochastics.recipe.stored-point-mean":
             return StoredPointMean.from_document(document), contract

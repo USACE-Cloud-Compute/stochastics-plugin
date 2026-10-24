@@ -66,9 +66,9 @@ an input error (exit 3).
 
 | Contract and version | Stochastics reader | Carries | Modes it may serve |
 |---|---|---|---|
-| `hydroforcing.frequency.curve` 1.0 (contracts section 26) | `stochastics.frequency.curve.FrequencyCurve.from_json` | a certain curve, or an uncertain curve with its estimate (`results.parameter_sets`) or its imported ensemble | certain: all modes; estimated uncertain: `Predictive`, `FullUncertainty` |
-| `hydroforcing.numerics.parameter-ensemble` 1.0 (section 25) | read inside the section 26 record (`imported_ensemble`, checked against `ensemble_digest`) | an imported parameter ensemble | only embedded in a curve record (question 2) |
-| `hydroforcing.frequency.tabular` 1.0 (section 26.1) | `stochastics.frequency.tabular.TabularFrequencyCurve.from_json` | a supplied uncertain magnitude table; its percentiles are the `FrequencyCurve` epistemic consumer | `Predictive`, `FullUncertainty` |
+| `stochastics.frequency.curve` 1.0 (contracts section 26) | `stochastics.frequency.curve.FrequencyCurve.from_json` | a certain curve, or an uncertain curve with its estimate (`results.parameter_sets`) or its imported ensemble | certain: all modes; estimated uncertain: `Predictive`, `FullUncertainty` |
+| `stochastics.numerics.parameter-ensemble` 1.0 (section 25) | read inside the section 26 record (`imported_ensemble`, checked against `ensemble_digest`) | an imported parameter ensemble | only embedded in a curve record (question 2) |
+| `stochastics.frequency.tabular` 1.0 (section 26.1) | `stochastics.frequency.tabular.TabularFrequencyCurve.from_json` | a supplied uncertain magnitude table; its percentiles are the `FrequencyCurve` epistemic consumer | `Predictive`, `FullUncertainty` |
 | `stochastics.recipe.stored-point-mean` 1.0 (section 30.9) | `stochastics.recipe.rainfall.StoredPointMean.from_document` | the stored expected-probability curve of an uncertain source | `PointEstimate` |
 | `stochastics.recipe.stored-point-table` 1.0 (section 30.9) | `stochastics.recipe.point_table.StoredPointMedian.from_document` | the co-monotonic median nodes of an uncertain table | `PointEstimate` |
 
@@ -116,7 +116,7 @@ This is one of three choices:
 | `areal_reduction_source` | Extra attributes | Stochastics call | Valid for |
 |---|---|---|---|
 | `none` | none | (no factor) | basin-average curves only (the generator refuses a factor for them) |
-| `nureg-cr7271-table` | `drainage_area` (mi² or km², following `unit_system`), `hydrologic_unit_region` (`01` to `18`, a number, or the region name) | `stochastics.frequency.arf_table.estimate_areal_reduction(drainage_area, region, unit_system)`. It reads the bundled `hydroforcing.frequency.arf-table` 1.0 (section 27). Its warnings go into the job summary. | point curves |
+| `nureg-cr7271-table` | `drainage_area` (mi² or km², following `unit_system`), `hydrologic_unit_region` (`01` to `18`, a number, or the region name) | `stochastics.frequency.arf_table.estimate_areal_reduction(drainage_area, region, unit_system)`. It reads the bundled `stochastics.frequency.arf-table` 1.0 (section 27). Its warnings go into the job summary. | point curves |
 | `supplied` | `areal_reduction_factor`: the `ArealReductionFactor.to_dict` object (`fixed_factor`, `durations_hours`, `factors`, `extrapolation`) | `stochastics.frequency.arf_table.ArealReductionFactor.from_dict` | point curves |
 
 Optional attribute `areal_reduction_uncertainty` (knowledge modes, point curves): the
