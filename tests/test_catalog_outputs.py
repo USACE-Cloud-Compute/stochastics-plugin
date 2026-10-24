@@ -237,3 +237,20 @@ def test_temperature_chunks_need_the_published_cache(tmp_path: Path) -> None:
     with pytest.raises(ConfigurationError, match="aorc_cache") as caught:
         cli.validate_payload(cli.load_payload_file(write_payload(document, tmp_path)))
     assert caught.value.exit_code == 2
+
+
+@pytest.mark.parametrize("profile", [None, "stormhub-6819c65", "stormhub", "strict"])
+def test_the_ranking_profile_reaches_rank_and_catalog(tmp_path: Path, recorder, profile: str | None) -> None:
+    from stochastics.archive.mirror.ranking import DEFAULT_RANKING_PROFILE, RANKING_PROFILES
+
+    store_root = tmp_path / "stores"
+    seed_shg_store(store_root)
+    _run(_build_document(ranking_profile=profile, include_temperature_chunks=None), store_root, tmp_path / "work")
+    expected = DEFAULT_RANKING_PROFILE if profile is None else profile
+    passed = {c[0]: c[c.index("--profile") + 1] for c in recorder.commands if "--profile" in c}
+    assert passed == {"rank": expected, "catalog": expected}
+    assert DEFAULT_RANKING_PROFILE == "stormhub-6819c65"
+    from stochastics_plugin.validation import load_schema
+
+    declared = load_schema("build-catalog")["properties"]["attributes"]["properties"]["ranking_profile"]
+    assert (declared["default"], tuple(declared["enum"])) == (DEFAULT_RANKING_PROFILE, RANKING_PROFILES)
