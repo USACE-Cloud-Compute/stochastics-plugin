@@ -40,9 +40,19 @@ jobs:
           ref: ${{ env.NUMERICS_SOURCE_COMMIT }}
           path: _numerics-src
           persist-credentials: false
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with:
-          dotnet-version: "10.0.400"
+      # The C# compiler records the version of the .NET runtime it runs on in the embedded PDB, and the
+      # host rolls forward to the newest installed 10.0 patch. Hosted runners carry newer 10.0 runtimes
+      # than the 10.0.11 that SDK 10.0.400 bundles, so the SDK is installed alone in its own directory
+      # and the build sees no other runtime.
+      - name: Install .NET SDK 10.0.400 alone
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'dotnet-sdk-10.0.400'
+          $script = Join-Path $env:RUNNER_TEMP 'dotnet-install.ps1'
+          Invoke-WebRequest -Uri https://builds.dotnet.microsoft.com/dotnet/scripts/v1/dotnet-install.ps1 -OutFile $script
+          & $script -Version 10.0.400 -InstallDir $dir -NoPath
+          "DOTNET_ROOT=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       # The repository's own global.json rolls forward to the newest installed feature band; the
       # recorded build used SDK 10.0.400, so the SDK is pinned exactly for this build.
       - name: Build Numerics.dll with the recorded command
@@ -51,6 +61,7 @@ jobs:
         run: |
           printf '{ "sdk": { "version": "10.0.400", "rollForward": "disable" } }\n' > global.json
           test "$(dotnet --version)" = "10.0.400"
+          test "$(dotnet --list-runtimes | grep '^Microsoft.NETCore.App ' | cut -d' ' -f2)" = "10.0.11"
           dotnet build Numerics/Numerics.csproj -c Release -f net10.0 -p:Version=2.3.0-dev.2 -p:ContinuousIntegrationBuild=true
           actual="$(sha256sum Numerics/bin/Release/net10.0/Numerics.dll | cut -d' ' -f1)"
           echo "Numerics.dll SHA-256 $actual"
