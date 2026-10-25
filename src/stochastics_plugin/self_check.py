@@ -28,6 +28,8 @@ __all__ = ["ENGINE_MODULES", "PAYLOAD_LOCATIONS", "run_self_check"]
 
 ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.apply.chains",
+    "stochastics.apply.hydrograph",
+    "stochastics.apply.secondaries",
     "stochastics.archive.assemble",
     "stochastics.archive.cache",
     "stochastics.archive.fetch",
@@ -50,6 +52,7 @@ ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.domain.watershed",
     "stochastics.cli.archive",
     "stochastics.exports.dss",
+    "stochastics.exports.hms_gage",
     "stochastics.exports.hms_grid",
     "stochastics.exports.hms_met",
     "stochastics.exports.rainyday",
@@ -121,10 +124,15 @@ def _payload_directory(requested: Path | None) -> Path | None:
 
 def _engine_functions() -> dict[str, str]:
     """Check every public engine name ``export-event`` calls, per format (``engine_module``), without running it."""
-    from stochastics_plugin.actions.export_event import ENGINE_EXPORTERS, NORMALIZATION_EXPORTERS, engine_module
+    from stochastics_plugin.actions.export_event import (
+        ENGINE_EXPORTERS,
+        GAGE_EXPORTERS,
+        NORMALIZATION_EXPORTERS,
+        engine_module,
+    )
 
     checked: dict[str, str] = {}
-    for export_format in {**ENGINE_EXPORTERS, **NORMALIZATION_EXPORTERS}:
+    for export_format in {**ENGINE_EXPORTERS, **NORMALIZATION_EXPORTERS, **GAGE_EXPORTERS}:
         try:
             engine_module(export_format)
             checked[export_format] = "ok"

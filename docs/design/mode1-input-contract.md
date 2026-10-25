@@ -70,8 +70,42 @@ The recipe (`stochastics.recipe` 1.0, design `volume-frequency`, `write_recipe`)
 events carry `nonexceedance`, `weight`, `stratum_id`, `month`, `event_start`, `magnitude`, `target`, `pattern_id`
 and `scale_factor`. The model that holds the hydrographs applies them (`stochastics.apply.hydrograph.write_volume_event`
 for a holder that keeps the prepared flows). `assemble-frequency` assembles the routed responses under the
-stratified measure. `export-event` has no HEC-HMS hydrograph writer: the `volume-hydrograph` format is the stub of
-the missing flow gage series (`docs/stubs.md`).
+stratified measure. `export-event` writes an event's inflow for HEC-HMS (section 6).
 
 Scientific validation of the recipes is out of scope: the tests compare every recipe with the direct Stochastics
 calls (`tests/test_mode1.py`), which reproduce the Hydrologics driver's draws.
+
+## 6. Export of an event's inflow (`export-event`, `volume-hydrograph`)
+
+`export_formats: ["volume-hydrograph"]` (alone, no catalog) exports recipe row `event_index - first_event_number`
+of a `volume-frequency` recipe (another design is an input error, exit 3) into `event_products/volume-hydrograph/`:
+
+| File | Content |
+|---|---|
+| `<output_stem>-event-<row>.dss` | The scaled inflow hydrograph of the recipe's primary source, materialized by `stochastics.apply.hydrograph.write_volume_event` from `hydrograph_patterns` (the document the recipe was decided on, prepared again on the recipe's own grid; another document is refused by its pattern table, exit 2), written by `stochastics.exports.dss.write_flow_series` as one `INST-VAL` `FLOW` series in `CFS` or `M3/S` (the grid's unit system) at the grid's step: value `t` at `event_start + t * step`, the flow at the step's start, which is how HEC-HMS's own flow gages and prepared hydrographs define it. Pathname `/<gage_basin_name>/<gage_location>/FLOW//<E>/<gage_version>/`. Beside it, one series per secondary source the recipe decides, at its `secondary_gages` location, stamped alike (the engine binds every source on the same step): a copula-linked secondary's own pattern scaled by its recorded factor (`stochastics.apply.secondaries.write_copula_secondary_event`, the pattern from `secondary_patterns`, prepared as sample-events prepared it), and a seasonal secondary's series of the `record` input gathered at its chain through any record variant (`write_seasonal_secondary_event`; `record_table` reads the record as sample-events read `secondary_record`, and its chain fingerprint must equal the recipe's) |
+| `<output_stem>-event-<row>.gage` | The HEC-HMS 4.13 gage file of that series (`stochastics.exports.hms_gage.write_gage_file`): one `Flow` gage per source, named by its location, `External DSS`, `Filename` `<gage_dss_directory>\<dss file>`, one variant from the first to the last stamp (`flow_series_window`), modified `gage_modified_time` (required) |
+| the `control_specification` file name | With a `control_specification` input: its start and end rewritten to that window (`stochastics.exports.hms_met.rewrite_control`); its time interval is left as given and must suit the grid's step |
+
+| Attribute | Content |
+|---|---|
+| `event_index`, `first_event_number` | The row exported |
+| `gage_location` | The primary's B part and gage name (the recipe's primary source name when absent) |
+| `secondary_gages` | `{token: {location, series?, scaling_mode?}}` for every secondary the recipe decides (exactly those): the location, a seasonal secondary's series of the record (its only series when absent), and a copula-linked secondary's pattern-set scaling mode (`entire_pattern`, the engine's default for a pattern set, or `peak_duration_window`) |
+| `record_table` | With seasonal secondaries: the spec of the `record` input |
+| `gage_basin_name`, `gage_version` | The A and F parts |
+| `gage_modified_time` (required) | The `.gage` modified time, ISO 8601 (byte-stable output) |
+| `gage_manager_name`, `gage_dss_directory` | The gage manager name (`output_stem` by default) and the DSS directory of `Filename` (`data` by default) |
+
+The HEC-HMS basin model's source element reads the gage through `Flow Method: GAGE_FLOW` and `Flow Gage:
+<gage_location>` (each secondary's source element through its own location); the basin model stays the modeller's.
+An event the recipe does not route (status other than 0) writes
+`<output_stem>-event-<row>.not-routed.json` instead. Refusals (exit 2): another format beside it, a missing
+`event_index`, `hydrograph_patterns` or `gage_modified_time`, a modified time that is not ISO 8601, a `catalog`
+input, a `record` input without seasonal secondaries, `secondary_gages` that do not name exactly the decided
+secondaries or repeat a location, a series the record lacks or in another unit than the grid's, seasonal
+secondaries without `record_table`, and a record or secondary patterns other than the recipe's; a Stochastics build without the flow-series or gage-file writer is the stub of `docs/stubs.md`.
+The tests (`tests/test_flow_export.py`) compare the series bit for bit with `write_volume_event` and the secondary
+kernels called directly, and the `.gage` and `.control` byte for byte with the Stochastics writers; the Stochastics
+writers are themselves tested against HEC-HMS 4.13's own records and gage files, and the secondary kernels against
+the engine's per-source inflows. HEC-HMS was not run on these files, and no scientific validation
+is claimed.

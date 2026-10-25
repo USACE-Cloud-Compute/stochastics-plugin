@@ -85,6 +85,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("docs/stubs.md", "HYDRO-2361"): "The stub table names the issue that delivers the missing function (stub rule).",
     ("docs/stubs.md", "HYDRO-2364"): "The stub table names the issue that delivers the missing function (stub rule).",
     ("docs/stubs.md", "HYDRO-2367"): "The stub table names the issue that delivers the missing function (stub rule).",
+    ("docs/stubs.md", "HYDRO-5551"): "The stub table names the issue that delivers the missing function (stub rule).",
     ("src/stochastics_plugin/actions/_sst_events.py", "HYDRO-2311"):
         "The event-sampler stub names the issue that delivers the missing modes (stub rule).",
     ("src/stochastics_plugin/actions/export_event.py", "HYDRO-2360"):
@@ -99,6 +100,8 @@ ALLOWED: dict[tuple[str, str], str] = {
         "ENGINE_EXPORTERS carries the issue the stub message names (stub rule).",
     ("src/stochastics_plugin/actions/export_event.py", "HYDRO-2367"):
         "ENGINE_EXPORTERS carries the issue the stub message names (stub rule).",
+    ("src/stochastics_plugin/actions/export_event.py", "HYDRO-5551"):
+        "GAGE_EXPORTERS carries the issue the stub message names (stub rule).",
     ("src/stochastics_plugin/errors.py", "HYDRO-2362"):
         "The docstring example of the issue argument every stub message names (stub rule).",
     ("tests/test_actions.py", "HYDRO-2362"): "The stub test checks that the message names the issue (stub rule).",

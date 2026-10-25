@@ -1,0 +1,144 @@
+{
+  "attributes": {
+    "study": "flows-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [],
+  "outputs": [],
+  "actions": [
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Decide a whole volume-frequency (Mode 1) run: four magnitude bins of five events of a 48-hour average-flow curve, the inflow hydrographs prepared on a daily grid, a copula-linked tributary and a seasonal kNN tributary.",
+      "attributes": {
+        "recipe_design_family": "volume-frequency",
+        "master_seed": "20261024",
+        "magnitude_stratification": "{\"type\": \"MagnitudeStratification\", \"min_aep\": 0.0001, \"max_aep\": 0.99, \"number_of_bins\": 4, \"scale\": \"normal\", \"rule\": \"uniform_in_variate\", \"skip_event_aep\": 0.5}",
+        "events_per_magnitude_bin": "5",
+        "seasonality_month_weights": "[0.5, 0.8, 2.5, 3.0, 2.0, 1.2, 0.6, 0.3, 0.5, 0.9, 0.7, 0.5]",
+        "time_step_hours": "24",
+        "window_steps": "10",
+        "critical_duration_hours": "48",
+        "primary_source": "Inflow",
+        "secondaries": "[{\"option\": \"copula-linked\", \"token\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0\", \"copula\": {\"family\": \"Gumbel\", \"theta\": 1.5}, \"marginal\": {\"type\": \"Gumbel\", \"parameters\": [400.0, 80.0]}, \"critical_duration_hours\": 48, \"basis\": \"average_flow\"}, {\"option\": \"seasonal-knn\", \"token\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#0\", \"record\": {\"step_hours\": 24, \"units\": {\"flow\": \"cfs\"}, \"time_basis\": \"utc\", \"record_id\": \"tributary\"}}]",
+        "secondary_mode": "default"
+      },
+      "stores": [],
+      "inputs": [
+        {
+          "name": "frequency_curve",
+          "paths": {
+            "default": "{ATTR::scenario}/data/flows/flow-curve.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "hydrograph_patterns",
+          "paths": {
+            "default": "{ATTR::scenario}/data/flows/hydrograph-patterns.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "secondary_patterns",
+          "paths": {
+            "default": "{ATTR::scenario}/data/flows/secondary-patterns.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "secondary_record",
+          "paths": {
+            "default": "{ATTR::scenario}/data/flows/records/tributary.csv"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "recipe",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/volume-hydrograph"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    },
+    {
+      "name": "export-event",
+      "type": "export-event",
+      "description": "Write event 7's inflows, the primary's scaled hydrograph and both secondaries' (the copula-linked tributary's scaled pattern and the seasonal kNN creek's gathered record), as HEC-DSS flow series and the HEC-HMS gage file that names them, for the model's source elements.",
+      "attributes": {
+        "export_formats": "[\"volume-hydrograph\"]",
+        "event_index": "7",
+        "gage_basin_name": "FLOWS",
+        "gage_version": "EVENT 7",
+        "gage_modified_time": "2026-10-24T08:30:00",
+        "gage_manager_name": "flows-fixture",
+        "secondary_gages": "{\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0\": {\"location\": \"Tributary\"}, \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb#0\": {\"location\": \"Creek\"}}",
+        "record_table": "{\"step_hours\": 24, \"units\": {\"flow\": \"cfs\"}, \"time_basis\": \"utc\", \"record_id\": \"tributary\"}"
+      },
+      "stores": [],
+      "inputs": [
+        {
+          "name": "recipe",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/volume-hydrograph"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "hydrograph_patterns",
+          "paths": {
+            "default": "{ATTR::scenario}/data/flows/hydrograph-patterns.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "secondary_patterns",
+          "paths": {
+            "default": "{ATTR::scenario}/data/flows/secondary-patterns.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "record",
+          "paths": {
+            "default": "{ATTR::scenario}/data/flows/records/tributary.csv"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "event_products",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/events/event-7"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    }
+  ]
+}

@@ -1,9 +1,9 @@
-"""``export-event`` of chain-gathered forcing (``chain-gages``) and the volume-hydrograph stub.
+"""``export-event`` of chain-gathered forcing (``chain-gages``) and its refusals.
 
 A chain recipe of an hourly meteorologic record is decided by sample-events; export-event gathers one row's chain
 (``stochastics.apply.chains.gather_chain``) and writes its precipitation and temperature series as HEC-DSS gages
 (``stochastics.exports.dss.write_gage_series``). The series are compared with the same two calls made directly;
-the flow series and the volume hydrograph are the stub of the missing flow gage writer.
+flow series and volume hydrographs are tested in ``tests/test_flow_export.py``.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from stochastics_plugin import cli
-from stochastics_plugin.errors import ConfigurationError, InputError, UnsupportedRequestError
+from stochastics_plugin.errors import ConfigurationError, InputError
 from tests.conftest import FLOWS_DATA, FLOWS_OUTPUT, payload_document, seed_flows_store, write_payload
 
 pytestmark = pytest.mark.engine
@@ -120,8 +120,8 @@ def test_chain_gages_are_the_gathered_record_series(chain, tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize(("attributes", "error", "match"), [
-    ({"chain_gage_series": {"air": {"variable": "flow", "location": "Out"}}}, UnsupportedRequestError, "flow"),
-    ({"export_formats": ["volume-hydrograph"]}, UnsupportedRequestError, "flow variable"),
+    ({"chain_gage_series": {"air": {"variable": "flow", "location": "Out"}}}, ConfigurationError, "gage_modified_time"),
+    ({"export_formats": ["volume-hydrograph"]}, ConfigurationError, "hydrograph_patterns"),
     ({"export_formats": ["chain-gages", "event-manifest"]}, ConfigurationError, "catalog"),
     ({"chain_gage_series": None}, ConfigurationError, "chain_gage_series"),
     ({"chain_gage_series": {"air": {"variable": "wind", "location": "Out"}}}, ConfigurationError, "variable"),

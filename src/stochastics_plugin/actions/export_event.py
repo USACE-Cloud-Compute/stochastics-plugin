@@ -18,9 +18,12 @@ inputs into them and turns their refusals into the plugin's exit classes.
   ``stochastics.exports.rainyday.export_rainyday_archive``;
 - ``hms-bias-grid`` (the catalog): the normal grid HEC-HMS applies as its bias grid, staged unchanged after
   ``stochastics.normalization.require_bias_grid_file`` proves it is the file the catalog was normalized with;
-- ``chain-gages`` (a chain recipe's event row) and ``volume-hydrograph`` (a stub): the recipes that bind no storm
-  catalog, exported alone by ``stochastics_plugin.actions._chain_export`` (``stochastics.apply.chains.gather_chain``
-  into ``stochastics.exports.dss.write_gage_series``);
+- ``chain-gages`` (a chain recipe's event row) and ``volume-hydrograph`` (a volume-frequency event): the recipes that
+  bind no storm catalog, exported alone by ``stochastics_plugin.actions._chain_export``
+  (``stochastics.apply.chains.gather_chain``, or ``stochastics.apply.hydrograph.write_volume_event`` and
+  ``stochastics.apply.secondaries`` for every source of a volume-frequency event, into
+  ``stochastics.exports.dss.write_gage_series`` and ``write_flow_series``, with the gage file of
+  ``stochastics.exports.hms_gage.write_gage_file`` and an optional ``hms_met.rewrite_control``);
 - ``stac-item`` (an event), written last: the STAC item of the event's storm from the ``catalog_stac`` tree
   ``build-catalog`` wrote, rebuilt by ``stochastics.exports.stac.storm_item_document`` with every file this run
   wrote as an asset carrying its SHA-256 multihash (``file:checksum``) and size (``ExportFile``).
@@ -102,7 +105,8 @@ from stochastics_plugin.actions._stac import STAC_FORMAT, catalog_stac_item, wri
 from stochastics_plugin.errors import ConfigurationError, InputError, UnsupportedRequestError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
-__all__ = ["ENGINE_EXPORTERS", "EVENT_FORMATS", "NORMALIZATION_EXPORTERS", "SPEC", "engine_module", "precheck",
+__all__ = ["ENGINE_EXPORTERS", "EVENT_FORMATS", "GAGE_EXPORTERS", "NORMALIZATION_EXPORTERS", "SPEC", "engine_module",
+           "precheck",
            "run"]
 
 log = logging.getLogger("stochastics_plugin.export_event")
@@ -133,6 +137,16 @@ NORMALIZATION_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
 }
 """The normalization functions a normalized catalog's DSS export calls (checked when a record is declared)."""
 
+GAGE_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    "flow-series": ("stochastics.exports.dss", ("write_flow_series", "flow_series_window", "flow_pathname"),
+                    "HYDRO-5551"),
+    "hms-gage": ("stochastics.exports.hms_gage", ("GageRecord", "write_gage_file"), "HYDRO-5551"),
+    "secondary-apply": ("stochastics.apply.secondaries", ("secondary_sources", "write_copula_secondary_event",
+                                                          "write_seasonal_secondary_event"), "HYDRO-5551"),
+}
+"""The writers of the flow series and the HEC-HMS gage file (``volume-hydrograph``, the flows of ``chain-gages``) and
+the secondary-source apply kernels (``volume-hydrograph``)."""
+
 EVENT_FORMATS = ("event-manifest-row", "hms-met", "dss-precipitation", "stac-item")
 """Formats that export one event and need ``event_index`` (``netcdf`` too, unless a day range is given)."""
 
@@ -146,7 +160,7 @@ def engine_module(export_format: str) -> ModuleType:
     Parameters
     ----------
     export_format : str
-        A key of ``ENGINE_EXPORTERS`` or ``NORMALIZATION_EXPORTERS``.
+        A key of ``ENGINE_EXPORTERS``, ``NORMALIZATION_EXPORTERS`` or ``GAGE_EXPORTERS``.
 
     Returns
     -------
@@ -158,7 +172,7 @@ def engine_module(export_format: str) -> ModuleType:
     UnsupportedRequestError
         When the module, or one of the public names the plugin calls, is absent, naming the HYDRO issue.
     """
-    module_name, names, issue = {**ENGINE_EXPORTERS, **NORMALIZATION_EXPORTERS}[export_format]
+    module_name, names, issue = {**ENGINE_EXPORTERS, **NORMALIZATION_EXPORTERS, **GAGE_EXPORTERS}[export_format]
     try:
         module = importlib.import_module(module_name)
     except ModuleNotFoundError as error:
