@@ -29,6 +29,7 @@ __all__ = ["ENGINE_MODULES", "PAYLOAD_LOCATIONS", "run_self_check"]
 ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.apply.chains",
     "stochastics.apply.hydrograph",
+    "stochastics.apply.secondaries",
     "stochastics.archive.assemble",
     "stochastics.archive.cache",
     "stochastics.archive.fetch",

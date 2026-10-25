@@ -6,15 +6,19 @@
   regular series per entry of ``chain_gage_series`` (``{series: {variable, location, column?, data_type?}}``) at the
   chain's step. Precipitation and temperature go through ``stochastics.exports.dss.write_gage_series`` (intervals of
   1 to 12 hours, the unit labels ``mm``/``in`` and ``K``/``DEG C``); flow, the series of an inflow record, through
-  ``write_flow_series`` (intervals of one minute to one day, flows in cfs or cubic metres per second), as ``PER-AVER`` step
-  means by default (the record readers return step means) or ``INST-VAL`` (``data_type``). A horizon row exports its
-  whole horizon (the chain a model simulates continuously); an event window exports the window.
+  ``write_flow_series`` (intervals of one minute to one day, flows in cfs or cubic metres per second), as
+  ``PER-AVER`` step means by default (the record readers return step means) or ``INST-VAL`` (``data_type``). A
+  horizon row exports its whole horizon (the chain a model simulates continuously); an event window exports the
+  window.
 - ``volume-hydrograph`` (a volume-frequency event): the scaled inflow hydrograph of the recipe's primary source,
   materialized by ``stochastics.apply.hydrograph.write_volume_event`` from the ``hydrograph_patterns`` document the
   recipe was decided on (prepared on the recipe's own grid), written by ``write_flow_series`` as an ``INST-VAL``
   flow series stamped at each step start from the row's ``event_start`` (a prepared step value is the flow at the
-  step's start, and HEC-HMS's own flow gages are ``INST-VAL``). Secondary sources are not exported: the summary
-  names them (``secondaries_not_exported``).
+  step's start, and HEC-HMS's own flow gages are ``INST-VAL``). Every secondary source the recipe decides is written
+  beside it, each at its ``secondary_gages`` location, by ``stochastics.apply.secondaries``: a copula-linked
+  secondary's own pattern (``secondary_patterns``, prepared as sample-events prepared it) scaled by its recorded
+  factor, and a seasonal secondary's ``record`` series gathered at its chain through any record variant (read with
+  ``record_table``, whose chain fingerprint must be the recipe's), each stamped like the primary.
 
 Beside the DSS file each format writes the HEC-HMS gage file that names its precipitation and flow series
 (``stochastics.exports.hms_gage.write_gage_file``, ``External DSS``, one variant over the window
@@ -50,6 +54,8 @@ FLOW_DATA_TYPES = ("PER-AVER", "INST-VAL")
 _GAGE_VARIABLES = ("precipitation", "temperature", "flow")
 _ENTRY_KEYS = {"variable", "location", "column", "data_type"}
 _GAGE_SEPARATOR = "\\"
+_SECONDARY_GAGE_KEYS = {"location", "series", "scaling_mode"}
+_SCALING_MODES = ("entire_pattern", "peak_duration_window")
 
 
 def requested(attributes: dict[str, Any]) -> bool:
@@ -100,7 +106,8 @@ def precheck(attributes: dict[str, Any]) -> None:
     Raises
     ------
     UnsupportedRequestError
-        When this Stochastics build lacks the flow-series or gage-file writer the request needs.
+        When this Stochastics build lacks the flow-series or gage-file writer, or the secondary apply kernels, the
+        request needs.
     ConfigurationError
         For a catalog-free format beside another format; ``chain-gages`` without ``event_index``,
         ``chain_gage_series`` or ``record_table``, or with a malformed series entry; ``volume-hydrograph`` without
@@ -115,6 +122,15 @@ def precheck(attributes: dict[str, Any]) -> None:
     if formats[0] == "volume-hydrograph":
         if "event_index" not in attributes:
             raise ConfigurationError("volume-hydrograph needs event_index.")
+        engine_module("secondary-apply")
+        gages = attributes.get("secondary_gages", {})
+        for token, entry in (gages.items() if isinstance(gages, dict) else [("", None)]):
+            if not isinstance(entry, dict) or set(entry) - _SECONDARY_GAGE_KEYS or not entry.get("location") \
+                    or entry.get("scaling_mode", "entire_pattern") not in _SCALING_MODES:
+                raise ConfigurationError(f"secondary_gages[{token!r}] must be {{location, series?, scaling_mode?: "
+                                         "entire_pattern | peak_duration_window}.")
+    elif "secondary_gages" in attributes:
+        raise ConfigurationError("secondary_gages names the secondary sources of volume-hydrograph.")
     else:
         missing = [name for name in ("event_index", "chain_gage_series", "record_table") if name not in attributes]
         if missing:
@@ -309,12 +325,78 @@ def _run_chain(context: ActionContext, recipe: Any, row: int) -> None:
                   "rows": [int(i) for i in gathered.group.event_indices]}})
 
 
+def _secondary_inflows(context: ActionContext, recipe: Any, row: int, decided: dict[str, str]) -> list[Any]:
+    """Each decided secondary's inflow of the row (``stochastics.apply.secondaries``), in declaration order."""
+    import json
+
+    import numpy as np
+    from stochastics.apply.secondaries import write_copula_secondary_event, write_seasonal_secondary_event
+
+    from stochastics_plugin.actions._records import chain_record, prepare_document, read_record
+    from stochastics_plugin.actions.export_event import _required_input
+
+    a = context.attributes
+    gages = dict(a.get("secondary_gages") or {})
+    missing, extra = sorted(set(decided) - set(gages)), sorted(set(gages) - set(decided))
+    if missing or extra:
+        raise ConfigurationError(f"secondary_gages names each secondary the recipe decides once: missing "
+                                 f"{missing or 'none'}, not decided {extra or 'none'}.")
+    seasonal = [token for token, option in decided.items() if option != "copula-linked"]
+    if "record" in context.inputs and not seasonal:
+        raise ConfigurationError("volume-hydrograph reads a record only for seasonal secondaries; this recipe has "
+                                 "none.", data_source="record")
+    grid = recipe.manifest.grid
+    unit = recipe.patterns["value_unit"][0]
+    record = series_record = None
+    if seasonal:
+        if "record_table" not in a:
+            raise ConfigurationError("The seasonal secondaries gather the secondary record: give record_table, the "
+                                     "spec sample-events read it with.")
+        series_record = read_record(_required_input(context, "record"), dict(a["record_table"]), "record")
+        record = chain_record(series_record, dict(a["record_table"]), "record")
+    documents = None
+    inflows = []
+    for token, option in decided.items():
+        entry = gages[token]
+        inflow = np.empty(grid.window_steps, dtype=np.float64)
+        if option == "copula-linked":
+            if documents is None:
+                with reading_input("secondary_patterns"):
+                    documents = json.loads(_required_input(context, "secondary_patterns").read_text(encoding="utf-8"))
+                    if not isinstance(documents, dict):
+                        raise ValueError("secondary_patterns must map each content token to a hydrograph patterns "
+                                         "document.")
+            if token not in documents:
+                raise InputError(f"secondary_patterns holds no hydrograph patterns for {token!r}.",
+                                 data_source="secondary_patterns")
+            # Prepared as sample-events prepared them for the decision, so the pattern table binds.
+            prepared = prepare_document(documents[token], "secondary_patterns", grid, token)
+            with refusals(f"secondary {token}"):
+                write_copula_secondary_event(recipe, row, token, prepared, inflow,
+                                             scaling_mode=entry.get("scaling_mode", "entire_pattern"))
+        else:
+            names = list(series_record.names)
+            name = entry.get("series", names[0] if len(names) == 1 else None)
+            if name not in names:
+                raise ConfigurationError(f"secondary_gages[{token!r}].series names the record series this secondary "
+                                         f"gathers; the record holds {names}.")
+            if series_record.units[name] != unit:
+                raise ConfigurationError(f"secondary_gages[{token!r}]: the record series {name!r} is in "
+                                         f"{series_record.units[name]}; the grid's flows are in {unit}.")
+            values = np.ascontiguousarray(series_record.values[name], dtype=np.float64)
+            with refusals(f"secondary {token}"):
+                write_seasonal_secondary_event(recipe, row, token, values, inflow, record=record)
+        inflows.append((entry["location"], token, option, inflow))
+    return inflows
+
+
 def _run_volume(context: ActionContext, recipe: Any, row: int) -> None:
-    """Write the ``volume-hydrograph`` flow series of the requested event row."""
+    """Write the ``volume-hydrograph`` flow series of the requested event row: the primary and every secondary."""
     import json
 
     import numpy as np
     from stochastics.apply.hydrograph import write_volume_event
+    from stochastics.apply.secondaries import secondary_sources
     from stochastics.exports.dss import flow_series_window, write_flow_series
     from stochastics.hydrograph_preparation import flow_unit
 
@@ -322,21 +404,15 @@ def _run_volume(context: ActionContext, recipe: Any, row: int) -> None:
     from stochastics_plugin.actions.export_event import _event, _required_input
 
     a = context.attributes
-    if "record" in context.inputs:
-        raise ConfigurationError("volume-hydrograph scales the recipe's hydrograph patterns; it reads no record.",
-                                 data_source="record")
     manifest = recipe.manifest
     if manifest.design != "volume-frequency":
         raise InputError(f"volume-hydrograph exports a volume-frequency recipe; the recipe's design is "
                          f"{manifest.design!r}.", data_source="recipe")
+    with refusals("the recipe's secondaries"):
+        decided = secondary_sources(recipe)
     event = _event(recipe, row)
     target = context.output("event_products") / "volume-hydrograph"
     target.mkdir(parents=True, exist_ok=True)
-    secondaries = sorted((manifest.configuration.get("secondaries") or {}).get("declarations", {}))
-    if secondaries:
-        log.warning("volume-hydrograph writes the primary source only; secondary sources %s are not exported",
-                    ", ".join(secondaries))
-        context.summary["secondaries_not_exported"] = secondaries
     if event.status != 0:
         notice = {"event_index": row, "status": event.status, "formats": ["volume-hydrograph"]}
         log.warning("event %d is not routed (status %d): volume-hydrograph not written", row, event.status)
@@ -352,23 +428,28 @@ def _run_volume(context: ActionContext, recipe: Any, row: int) -> None:
     inflow = np.empty(grid.window_steps, dtype=np.float64)
     with refusals("the volume-frequency event"):
         write_volume_event(recipe, row, prepared, inflow)
-    location = a.get("gage_location", source)
+    sources = [(a.get("gage_location", source), None, "primary", inflow)]
+    sources += _secondary_inflows(context, recipe, row, decided)
+    locations = [location for location, *_ in sources]
+    if len(set(locations)) != len(locations):
+        raise ConfigurationError(f"Every source needs its own gage location; got {locations}.")
     unit = flow_unit(grid.unit_system)
     path = target / f"{a['output_stem']}-event-{row}.dss"
     with refusals("the flow series"):
-        (pathname,) = write_flow_series(path, window_start=event.event_start, values=inflow[np.newaxis, :],
-                                        locations=[location], value_unit=unit, data_type="INST-VAL",
-                                        basin=a["gage_basin_name"], version=a["gage_version"],
-                                        interval_hours=grid.time_step_hours)
+        pathnames = write_flow_series(path, window_start=event.event_start,
+                                      values=np.stack([values for *_, values in sources]), locations=locations,
+                                      value_unit=unit, data_type="INST-VAL", basin=a["gage_basin_name"],
+                                      version=a["gage_version"], interval_hours=grid.time_step_hours)
         window = flow_series_window(event.event_start, grid.window_steps, interval_hours=grid.time_step_hours)
     written = [{"variable": "flow", "location": location, "pathname": pathname, "window": window,
-                "data_type": "INST-VAL"}]
+                "data_type": "INST-VAL", "source": "primary" if token is None else token, "option": option}
+               for (location, token, option, _), pathname in zip(sources, pathnames, strict=True)]
     files = [f"volume-hydrograph/{path.name}"] + [f"volume-hydrograph/{name}"
                                                    for name in _hec_text(context, target, path, written)]
     context.summary.update({
-        "formats": ["volume-hydrograph"], "files": files, "pathnames": [pathname], "series": _summary_series(written),
-        "recipe_fingerprint": manifest.fingerprint, "event_row": row, "primary_source": source, "flow_unit": unit,
-        "steps": grid.window_steps, "step_hours": grid.time_step_hours})
+        "formats": ["volume-hydrograph"], "files": files, "pathnames": list(pathnames),
+        "series": _summary_series(written), "recipe_fingerprint": manifest.fingerprint, "event_row": row,
+        "primary_source": source, "flow_unit": unit, "steps": grid.window_steps, "step_hours": grid.time_step_hours})
 
 
 def run(context: ActionContext) -> None:
@@ -377,9 +458,9 @@ def run(context: ActionContext) -> None:
     Parameters
     ----------
     context : ActionContext
-        The ``export-event`` context: the ``recipe`` input, the ``record`` input (``chain-gages``) or the
-        ``hydrograph_patterns`` input (``volume-hydrograph``), the optional ``control_specification``, and the
-        ``event_products`` output.
+        The ``export-event`` context: the ``recipe`` input, the ``record`` input (``chain-gages``, and the seasonal
+        secondaries of ``volume-hydrograph``), the ``hydrograph_patterns`` and ``secondary_patterns`` inputs
+        (``volume-hydrograph``), the optional ``control_specification``, and the ``event_products`` output.
     """
     from stochastics.recipe.parquet import read_recipe
 

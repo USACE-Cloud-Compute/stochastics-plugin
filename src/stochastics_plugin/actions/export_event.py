@@ -20,7 +20,8 @@ inputs into them and turns their refusals into the plugin's exit classes.
   ``stochastics.normalization.require_bias_grid_file`` proves it is the file the catalog was normalized with;
 - ``chain-gages`` (a chain recipe's event row) and ``volume-hydrograph`` (a volume-frequency event): the recipes that
   bind no storm catalog, exported alone by ``stochastics_plugin.actions._chain_export``
-  (``stochastics.apply.chains.gather_chain`` or ``stochastics.apply.hydrograph.write_volume_event`` into
+  (``stochastics.apply.chains.gather_chain``, or ``stochastics.apply.hydrograph.write_volume_event`` and
+  ``stochastics.apply.secondaries`` for every source of a volume-frequency event, into
   ``stochastics.exports.dss.write_gage_series`` and ``write_flow_series``, with the gage file of
   ``stochastics.exports.hms_gage.write_gage_file`` and an optional ``hms_met.rewrite_control``);
 - ``stac-item`` (an event), written last: the STAC item of the event's storm from the ``catalog_stac`` tree
@@ -140,8 +141,11 @@ GAGE_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
     "flow-series": ("stochastics.exports.dss", ("write_flow_series", "flow_series_window", "flow_pathname"),
                     "HYDRO-5551"),
     "hms-gage": ("stochastics.exports.hms_gage", ("GageRecord", "write_gage_file"), "HYDRO-5551"),
+    "secondary-apply": ("stochastics.apply.secondaries", ("secondary_sources", "write_copula_secondary_event",
+                                                          "write_seasonal_secondary_event"), "HYDRO-5551"),
 }
-"""The writers of the flow series and the HEC-HMS gage file (``volume-hydrograph``, the flows of ``chain-gages``)."""
+"""The writers of the flow series and the HEC-HMS gage file (``volume-hydrograph``, the flows of ``chain-gages``) and
+the secondary-source apply kernels (``volume-hydrograph``)."""
 
 EVENT_FORMATS = ("event-manifest-row", "hms-met", "dss-precipitation", "stac-item")
 """Formats that export one event and need ``event_index`` (``netcdf`` too, unless a day range is given)."""

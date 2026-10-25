@@ -212,17 +212,113 @@ def test_an_unrouted_volume_event_writes_its_notice(flows, tmp_path: Path) -> No
     assert not list((store / FLOWS_OUTPUT / "events" / "flow" / "volume-hydrograph").glob("*.dss"))
 
 
-def test_secondary_sources_are_named_as_not_exported(flows, tmp_path: Path) -> None:
+COPULA = "a" * 64 + "#0"
+SEASONAL = "b" * 64 + "#0"
+TRIBUTARY = {"step_hours": 24, "units": {"flow": "cfs"}, "time_basis": "utc", "record_id": "tributary"}
+GAGES = {COPULA: {"location": "Tributary"}, SEASONAL: {"location": "Creek"}}
+
+
+def _with_secondaries(**attributes: Any) -> dict:
+    """A volume-hydrograph export of the recipe with secondaries, with every secondary input."""
+    document = _volume(**{"secondary_gages": GAGES, "record_table": TRIBUTARY, **attributes})
+    document["actions"][0]["inputs"] += [
+        _source("secondary_patterns", "{ATTR::scenario}/data/flows/secondary-patterns.json"),
+        _source("record", "{ATTR::scenario}/data/flows/records/tributary.csv")]
+    return document
+
+
+def _expected_secondaries(store: Path, recipe: Any, row: int) -> dict[str, np.ndarray]:
+    """Each secondary's inflow of a row, from the Stochastics calls directly."""
+    from stochastics.apply.secondaries import write_copula_secondary_event, write_seasonal_secondary_event
+    from stochastics.hydrograph_preparation import prepare_hydrograph_patterns, primary_source_units
+    from stochastics.records import read_csv_record
+
+    from stochastics_plugin.actions._records import hydrograph_entries
+
+    grid = recipe.manifest.grid
+    document = json.loads((FLOWS_FIXTURE / "secondary-patterns.json").read_text(encoding="utf-8"))[COPULA]
+    read = hydrograph_entries(document)
+    prepared = prepare_hydrograph_patterns(read["entries"], time_step_hours=grid.time_step_hours,
+                                           window_steps=grid.window_steps,
+                                           critical_duration_hours=grid.critical_duration_hours,
+                                           default_base=read["base"]).to_prepared(grid, primary_source_units(COPULA))
+    copula = np.empty(grid.window_steps)
+    write_copula_secondary_event(recipe, row, COPULA, prepared, copula)
+    record = read_csv_record(store / FLOWS_DATA / "records" / "tributary.csv", step_hours=24.0,
+                             units=TRIBUTARY["units"], time_basis="utc", record_id="tributary")
+    seasonal = np.empty(grid.window_steps)
+    write_seasonal_secondary_event(recipe, row, SEASONAL, np.asarray(record.values["flow"], dtype=np.float64),
+                                   seasonal, record=record.chain_record())
+    return {"Tributary": copula, "Creek": seasonal}
+
+
+def test_every_source_of_a_volume_event_is_exported(flows, tmp_path: Path) -> None:
+    """The primary and both secondaries (copula-linked and seasonal kNN) become one flow gage each."""
     store_root, store = flows["store_root"], flows["store"]
     _sample(store_root, tmp_path / "work-secondaries", "volume-frequency", "volume")
     recipe = _recipe(store, "volume")
     row, _ = _routed_row(recipe)
-    outcome, = _run(_volume(event_index=row), store_root, tmp_path / "work")
-    assert outcome.summary["secondaries_not_exported"] == sorted(
-        recipe.manifest.configuration["secondaries"]["declarations"])
-    series = _series(store / FLOWS_OUTPUT / "events" / "flow" / "volume-hydrograph" / f"event-event-{row}.dss",
-                     "/FLOWS/Inflow/FLOW//1Day/EVENT/")
-    assert np.array_equal(np.asarray(series.values, dtype=np.float64), _expected_inflow(recipe, row))
+    outcome, = _run(_with_secondaries(event_index=row), store_root, tmp_path / "work")
+    assert outcome.summary["pathnames"] == ["/FLOWS/Inflow/FLOW//1DAY/EVENT/", "/FLOWS/Tributary/FLOW//1DAY/EVENT/",
+                                            "/FLOWS/Creek/FLOW//1DAY/EVENT/"]
+    assert [s["source"] for s in outcome.summary["series"]] == ["primary", COPULA, SEASONAL]
+    assert "secondaries_not_exported" not in outcome.summary
+    folder = store / FLOWS_OUTPUT / "events" / "flow" / "volume-hydrograph"
+    expected = {"Inflow": _expected_inflow(recipe, row), **_expected_secondaries(store, recipe, row)}
+    times = None
+    for location, values in expected.items():
+        series = _series(folder / f"event-event-{row}.dss", f"/FLOWS/{location}/FLOW//1Day/EVENT/")
+        assert (series.units, series.data_type) == ("CFS", "INST-VAL")
+        assert np.array_equal(np.asarray(series.values, dtype=np.float64).view(np.uint64), values.view(np.uint64))
+        times = times or list(series.times)
+        assert list(series.times) == times
+    text = (folder / f"event-event-{row}.gage").read_bytes().decode("utf-8")
+    assert [line for line in text.split("\r\n") if line.startswith("Gage: ")] == [
+        "Gage: Inflow", "Gage: Tributary", "Gage: Creek"]
+
+
+@pytest.mark.parametrize(("changes", "error", "match", "code"), [
+    ({"secondary_gages": {COPULA: {"location": "Tributary"}}}, ConfigurationError, "missing", 2),
+    ({"secondary_gages": {**GAGES, "c" * 64 + "#0": {"location": "X"}}}, ConfigurationError, "not decided", 2),
+    ({"secondary_gages": {COPULA: {"location": "Tributary"}, SEASONAL: {"location": "Tributary"}}},
+     ConfigurationError, "own gage location", 2),
+    ({"secondary_gages": {**GAGES, SEASONAL: {"location": "Creek", "series": "stage"}}}, ConfigurationError,
+     "series", 2),
+    ({"secondary_gages": {**GAGES, COPULA: {"location": "T", "scaling_mode": "window"}}}, ConfigurationError,
+     "scaling_mode", 2),
+    ({"record_table": None}, ConfigurationError, "record_table", 2),
+])
+def test_secondary_refusals(flows, tmp_path: Path, changes: dict, error: type, match: str, code: int) -> None:
+    store_root, store = flows["store_root"], flows["store"]
+    _sample(store_root, tmp_path / "work-secondaries", "volume-frequency", "volume")
+    row, _ = _routed_row(_recipe(store, "volume"))
+    with pytest.raises(error, match=match) as raised:
+        _run(_with_secondaries(event_index=row, **changes), store_root, tmp_path / "work")
+    assert raised.value.exit_code == code
+
+
+def test_a_record_other_than_the_recipe_s_is_refused(flows, tmp_path: Path) -> None:
+    store_root, store = flows["store_root"], flows["store"]
+    _sample(store_root, tmp_path / "work-secondaries", "volume-frequency", "volume")
+    row, _ = _routed_row(_recipe(store, "volume"))
+    lines = (store / FLOWS_DATA / "records" / "tributary.csv").read_text(encoding="utf-8").splitlines()
+    date, value = lines[40].split(",")
+    lines[40] = f"{date},{float(value) * 2.0!r}"
+    (store / FLOWS_DATA / "records" / "tributary-other.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    document = _with_secondaries(event_index=row)
+    document["actions"][0]["inputs"][-1]["paths"]["default"] = "{ATTR::scenario}/data/flows/records/tributary-other.csv"
+    with pytest.raises(ConfigurationError, match="fingerprint") as raised:
+        _run(document, store_root, tmp_path / "work")
+    assert raised.value.exit_code == 2
+
+
+def test_a_record_without_seasonal_secondaries_is_refused(flows, tmp_path: Path) -> None:
+    row, _ = _routed_row(_recipe(flows["store"], "volume"))
+    document = _volume(event_index=row)
+    document["actions"][0]["inputs"].append(_source("record", "{ATTR::scenario}/data/flows/records/tributary.csv"))
+    with pytest.raises(ConfigurationError, match="seasonal") as raised:
+        _run(document, flows["store_root"], tmp_path / "work")
+    assert raised.value.exit_code == 2
 
 
 @pytest.mark.parametrize("data_type", [None, "PER-AVER", "INST-VAL"])
@@ -309,6 +405,20 @@ def test_the_sample_payload_decides_and_exports_an_event(tmp_path: Path) -> None
     outcomes = _run(payload_document("volume-hydrograph"), store_root, tmp_path / "work")
     assert [outcome.summary["formats"] for outcome in outcomes[1:]] == [["volume-hydrograph"]]
     recipe = _recipe(store, "volume-hydrograph")
-    series = _series(store / FLOWS_OUTPUT / "events" / "event-7" / "volume-hydrograph" / "event-event-7.dss",
-                     "/FLOWS/Inflow/FLOW//1Day/EVENT 7/")
-    assert np.array_equal(np.asarray(series.values, dtype=np.float64), _expected_inflow(recipe, 7))
+    row = 7
+    assert recipe.events()["status"][row] == 0
+    expected = {"Inflow": _expected_inflow(recipe, row), **_expected_secondaries(store, recipe, row)}
+    for location, values in expected.items():
+        series = _series(store / FLOWS_OUTPUT / "events" / "event-7" / "volume-hydrograph" / "event-event-7.dss",
+                         f"/FLOWS/{location}/FLOW//1Day/EVENT 7/")
+        assert np.array_equal(np.asarray(series.values, dtype=np.float64), values), location
+
+
+def test_a_build_without_the_secondary_kernels_is_the_stub(flows, tmp_path: Path, monkeypatch) -> None:
+    from stochastics_plugin.actions import export_event
+
+    module, names, issue = export_event.GAGE_EXPORTERS["secondary-apply"]
+    monkeypatch.setitem(export_event.GAGE_EXPORTERS, "secondary-apply", ("stochastics.apply.absent", names, issue))
+    with pytest.raises(UnsupportedRequestError, match="stochastics.apply.absent") as raised:
+        _run(_volume(), flows["store_root"], tmp_path / "work")
+    assert raised.value.exit_code == 2
