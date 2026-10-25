@@ -277,6 +277,55 @@ def test_every_source_of_a_volume_event_is_exported(flows, tmp_path: Path) -> No
         "Gage: Inflow", "Gage: Tributary", "Gage: Creek"]
 
 
+@pytest.mark.parametrize("scaling_mode", ["entire_pattern", "peak_duration_window"])
+@pytest.mark.parametrize("duration", [24, 72])
+def test_a_copula_secondary_is_exported_on_its_own_critical_duration(flows, tmp_path: Path, duration: int,
+                                                                    scaling_mode: str) -> None:
+    """A copula-linked secondary whose critical duration differs from the primary's 48 hours is prepared on its own."""
+    from dataclasses import replace
+
+    from stochastics.apply.secondaries import write_copula_secondary_event
+    from stochastics.hydrograph_preparation import prepare_hydrograph_patterns, primary_source_units
+
+    from stochastics_plugin.actions._records import hydrograph_entries
+
+    # Arrange: the sample payload's secondaries with the copula-linked one at its own duration.
+    store_root, store = flows["store_root"], flows["store"]
+    secondaries = json.loads(payload_document("volume-frequency")["actions"][0]["attributes"]["secondaries"])
+    for declaration in secondaries:
+        if declaration["token"] == COPULA:
+            declaration["critical_duration_hours"] = duration
+    _sample(store_root, tmp_path / "work-secondaries", "volume-frequency", "volume", secondaries=secondaries)
+    recipe = _recipe(store, "volume")
+    row, _ = _routed_row(recipe)
+    gages = {**GAGES, COPULA: {"location": "Tributary", "scaling_mode": scaling_mode}}
+
+    # Act
+    _run(_with_secondaries(event_index=row, secondary_gages=gages), store_root, tmp_path / "work")
+
+    # Assert: the copula series equals the kernel fed with the patterns prepared at the secondary's duration, and
+    # that preparation differs from the primary duration's (so the duration matters).
+    read = hydrograph_entries(json.loads((FLOWS_FIXTURE / "secondary-patterns.json").read_text(encoding="utf-8"))
+                              [COPULA])
+    grid = recipe.manifest.grid
+    assert grid.critical_duration_hours == 48.0
+
+    def prepared_at(hours: float) -> Any:
+        at = replace(grid, critical_duration_hours=hours)
+        return prepare_hydrograph_patterns(read["entries"], time_step_hours=at.time_step_hours,
+                                           window_steps=at.window_steps, critical_duration_hours=hours,
+                                           default_base=read["base"]).to_prepared(at, primary_source_units(COPULA))
+
+    own = prepared_at(float(duration))
+    assert own.summary.content_sha256 == recipe.secondary_patterns[COPULA].content_sha256
+    assert not np.array_equal(own.summary["peak_value"], prepared_at(48.0).summary["peak_value"])
+    expected = np.empty(grid.window_steps)
+    write_copula_secondary_event(recipe, row, COPULA, own, expected, scaling_mode=scaling_mode)
+    folder = store / FLOWS_OUTPUT / "events" / "flow" / "volume-hydrograph"
+    series = _series(folder / f"event-event-{row}.dss", "/FLOWS/Tributary/FLOW//1Day/EVENT/")
+    assert np.array_equal(np.asarray(series.values, dtype=np.float64).view(np.uint64), expected.view(np.uint64))
+
+
 @pytest.mark.parametrize(("changes", "error", "match", "code"), [
     ({"secondary_gages": {COPULA: {"location": "Tributary"}}}, ConfigurationError, "missing", 2),
     ({"secondary_gages": {**GAGES, "c" * 64 + "#0": {"location": "X"}}}, ConfigurationError, "not decided", 2),

@@ -16,9 +16,10 @@
   flow series stamped at each step start from the row's ``event_start`` (a prepared step value is the flow at the
   step's start, and HEC-HMS's own flow gages are ``INST-VAL``). Every secondary source the recipe decides is written
   beside it, each at its ``secondary_gages`` location, by ``stochastics.apply.secondaries``: a copula-linked
-  secondary's own pattern (``secondary_patterns``, prepared as sample-events prepared it) scaled by its recorded
-  factor, and a seasonal secondary's ``record`` series gathered at its chain through any record variant (read with
-  ``record_table``, whose chain fingerprint must be the recipe's), each stamped like the primary.
+  secondary's own pattern (``secondary_patterns``, prepared as sample-events prepared it, on the secondary's own
+  critical duration) scaled by its recorded factor, and a seasonal secondary's ``record`` series gathered at its
+  chain through any record variant (read with ``record_table``, whose chain fingerprint must be the recipe's), each
+  stamped like the primary.
 
 Beside the DSS file each format writes the HEC-HMS gage file that names its precipitation and flow series
 (``stochastics.exports.hms_gage.write_gage_file``, ``External DSS``, one variant over the window
@@ -34,6 +35,7 @@ Every computation is a Stochastics call; this module routes the recipe, the reco
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -369,8 +371,12 @@ def _secondary_inflows(context: ActionContext, recipe: Any, row: int, decided: d
             if token not in documents:
                 raise InputError(f"secondary_patterns holds no hydrograph patterns for {token!r}.",
                                  data_source="secondary_patterns")
-            # Prepared as sample-events prepared them for the decision, so the pattern table binds.
-            prepared = prepare_document(documents[token], "secondary_patterns", grid, token)
+            # Prepared as sample-events prepared them for the decision (the recipe's grid at the secondary's own
+            # critical duration, as the engine prepares a secondary pattern set), so the pattern table binds.
+            duration = recipe.manifest.configuration["secondaries"]["declarations"][token]["critical_duration_hours"]
+            with refusals(f"secondary {token}: critical_duration_hours"):
+                own = replace(grid, critical_duration_hours=float(duration))
+            prepared = prepare_document(documents[token], "secondary_patterns", own, token)
             with refusals(f"secondary {token}"):
                 write_copula_secondary_event(recipe, row, token, prepared, inflow,
                                              scaling_mode=entry.get("scaling_mode", "entire_pattern"))
