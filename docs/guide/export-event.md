@@ -29,7 +29,7 @@ stays in `storms.csv` as provenance.
 
 | Data source | Needed by |
 |---|---|
-| `recipe` (directory), `catalog` | every storm-transposition format |
+| `recipe` (directory) or `recipe_slices` (exactly one), `catalog` | every storm-transposition format |
 | `watershed` | `storms-csv`, `hms-met` (the anchor of the storm centres); normalized catalogs |
 | `meteorologic_model`, `control_specification` | `hms-met`: the study's `.met` and `.control` |
 | `domain` (`geometry`, `sampling_map`) | `dss-precipitation`, `netcdf` |
@@ -39,11 +39,26 @@ stays in `storms.csv` as provenance.
 | `catalog_stac` (directory) | `stac-item` |
 | `record` | `chain-gages` |
 
-Key attributes: `event_index` (the CC event number, usually `{ENV::CC_EVENT_NUMBER}`; the recipe row is
-`event_index - first_event_number`), `realization`, `output_stem`, `basin_path_template` (required with
+Key attributes: `event_index` (the CC event number, usually `{ENV::CC_EVENT_NUMBER}`; with `recipe` the exported
+row is `event_index - first_event_number`, with `recipe_slices` the event job of that number), `realization`, `output_stem`, `basin_path_template` (required with
 `storms-csv`), `grid_manager_name`, `dss_area_name` and `grid_modified_time` (required with `hms-grid`; the time
 keeps the `.grid` byte-stable), `storm_center_unit`, `control_start_rule`, `dss_grid_source`, `dss_layout`,
 `hms_applies_bias_grid` (required with a normalization record).
+
+## A planned cloud-compute run
+
+A cloud-compute run decides once: its planner (`sample-events` with the `recipe_slices` output) writes the whole
+recipe and its slices. Each CC event's `export-event` declares `recipe_slices` with two paths, `recipe` (the
+planner's recipe directory, of which only the manifest and side tables are fetched) and `slices` (its slice
+directory, of which only `index.json` and the one slice holding the job are fetched), and exports the job of event
+number `event_index` (`stochastics.recipe.slices.read_job`). The job's rows are the whole run's rows bit for bit,
+so every format writes what the whole recipe would. A job of several rows (`rows_per_job`, or several chains)
+writes each row's files below `row-<event_index>/`. A row the recipe does not route writes a not-routed notice
+instead of its per-event files.
+
+The realization formats (`event-manifest`, `event-manifest-row`, whose annual exceedance reads the whole
+realization, and `storms-csv`) read every row of a realization: export them from the whole `recipe`, once per
+realization, not per event job. `manifests/export-event-slices.json` exports one event job of a planned run.
 
 ## Worked payload
 
@@ -77,8 +92,12 @@ exports events of a normalized catalog.
 - A normalized catalog exported to DSS without its record; `hms_applies_bias_grid` that would apply the ratio
   twice or never; `hms-bias-grid` for a record applied by Stochastics; a storm cell moved off the catalog grid
   unless `normalization_outside_grid: unit_ratio`: exit 2.
-- An `event_index` the recipe does not hold, or that precedes `first_event_number`; a `cc-per-event` recipe without
-  `first_event_number`; a recipe without storm indices (the HEC formats need a storm-transposition recipe): exit 2.
+- An `event_index` the recipe does not hold, or that precedes `first_event_number`; a recipe without storm indices
+  (the HEC formats need a storm-transposition recipe): exit 2.
+- With `recipe_slices`: both or neither of `recipe` and `recipe_slices`, no `event_index`, an event number outside the
+  planned run, a `first_event_number` that is not the slice index's, a realization format: exit 2. A slice that is
+  missing or whose digest, rows or recipe do not match the index, and a recipe of the retired per-event layout:
+  exit 3.
 - An input a requested format needs but the payload does not declare; a storm outside the catalog; a sampling map
   built for another scan geometry; a source catalog, record or normal grid that is not the one the normalization
   record names: exit 3.

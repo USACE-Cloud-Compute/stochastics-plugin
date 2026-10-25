@@ -4,8 +4,9 @@ Every artifact the action writes is compared byte for byte with the same Stochas
 stratified measure of a fixed-quota design, the Poisson-events measure of IID and importance-weighted parent events
 (ordinary and self-normalized estimators) over supplied Poisson year counts, the annual-maximum measure of annual
 draws (weighted plotting positions, both estimators, both inversions), the Kish effective sample size, the Beta
-limits at an equivalent record length given as an input, and the cloud-compute fan-in of a ``cc-per-event`` run.
-hms-runner peak tables become the same responses as their Parquet twin. Refusals exit 2 before any input is fetched.
+limits at an equivalent record length given as an input (the planned cloud-compute fan-in is
+``tests/test_fan_out.py``). hms-runner peak tables become the same responses as their Parquet twin. Refusals exit 2
+before any input is fetched.
 """
 
 from __future__ import annotations
@@ -416,75 +417,6 @@ def test_a_peak_column_that_is_no_dss_pathname_is_refused() -> None:
     assert _peaks.peak_target_id("//WEBSTER/FLOW//1Hour/RUN:X/", "72") == "WEBSTER/FLOW@72"
 
 
-# -- the cloud-compute fan-in --------------------------------------------------------------------------------------
-
-EVENTS = 6  # 2 strata x 3 events
-
-
-def _cc_recipes() -> list[Any]:
-    from stochastics.random import CloudComputeEvent, CloudComputeSeeds
-    from stochastics.recipe.sst import generate_sst_fixed_quota
-    from stochastics.transposition.designs import UniformTranspositionDesign
-
-    catalog, kernels = _binding()
-    recipes = []
-    for number in range(EVENTS):
-        seeds = CloudComputeSeeds.from_seed_set({"event_seed": 1000 + number, "realization_seed": 7, "block_seed": 3})
-        recipes.append(generate_sst_fixed_quota(UniformTranspositionDesign(2), catalog, kernels, grid=_grid(),
-                                                events_per_stratum=3, realizations=1, cc_seeds=seeds,
-                                                cc_event=CloudComputeEvent(number, EVENTS, 0, 1)))
-    return recipes
-
-
-@pytest.mark.parametrize("responses_kind", ["parquet", "peaks"])
-def test_cc_run_is_the_engines_fan_in(store, tmp_path: Path, responses_kind: str) -> None:
-    from stochastics.postprocess import measures
-    from stochastics.postprocess.cc_events import assemble_cc_events, event_table_from_cc_events
-    from stochastics.postprocess.results import read_frequency_curves
-
-    store_root, seeded = store
-    recipes = _cc_recipes()
-    failed = 4
-    for number, recipe in enumerate(recipes):
-        _put_recipe(seeded, f"{RUNS}/events/{number}", recipe)
-        if number == 2:
-            continue  # no responses: a missing event
-        values = _values(recipe)
-        if responses_kind == "parquet":
-            _put_responses(seeded, f"{RUNS}/responses/{number}.parquet", _responses(recipe, values))
-        elif np.isfinite(values[0]):
-            path = seeded / RUNS / "peaks" / f"24h_peaks_{number}.csv"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(_peak_text({number: float(values[0])}), encoding="utf-8")
-    (seeded / RUNS / "statuses.json").write_text(json.dumps({str(failed): "FAILED"}), encoding="utf-8")
-    inputs = {"event_recipes": {"default": _relative(f"{RUNS}/events/{{event_number}}")},
-              "job_statuses": {"default": _relative(f"{RUNS}/statuses.json")}}
-    target = TARGET
-    if responses_kind == "parquet":
-        inputs["event_responses"] = {"default": _relative(f"{RUNS}/responses/{{event_number}}.parquet")}
-    else:
-        inputs["event_peaks"] = {"default": _relative(f"{RUNS}/peaks/24h_peaks_{{event_number}}.csv")}
-        target = "J1/FLOW@24"
-    attributes = {**GRID, "realization_count": "1", "events_per_realization": str(EVENTS), "targets": [target]}
-    if responses_kind == "peaks":
-        attributes["peak_duration_steps"] = "24"
-    outcome, = _run(_payload(inputs, attributes, f"cc-{responses_kind}"), store_root, tmp_path / "work")
-
-    pairs = []
-    for number, recipe in enumerate(recipes):
-        responses = None if number == 2 else _responses(recipe)
-        pairs.append((recipe, responses))
-    run = event_table_from_cc_events(pairs, failed_events=[(0, failed)], targets=[TARGET])
-    curve = assemble_cc_events(run, measures.StratifiedAnnual(), level_nodes=12, aep_nodes=10)
-    ours, _ = read_frequency_curves(seeded / RUNS / f"cc-{responses_kind}" / "frequency.curves.parquet")
-    level_rows = np.asarray(ours["axis"]) == "aep-at-level"
-    assert np.asarray(ours["value"])[level_rows].tobytes() == curve.aep_at_level[0].tobytes()
-    diagnostics = json.loads((seeded / RUNS / f"cc-{responses_kind}" / "frequency.diagnostics.json").read_text())
-    assert diagnostics["events"]["layout"] == "cc-per-event"
-    assert diagnostics["events"]["missing_events"] == run.provenance["missing_events"]
-    assert outcome.summary["events"] == EVENTS
-
-
 # -- refusals ------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize(("attributes", "match"), [
@@ -511,7 +443,7 @@ def test_input_layout_refusals(store, tmp_path: Path) -> None:
     no_responses = {"recipe": {"default": _relative(f"{RUNS}/recipe")}}
     with pytest.raises(ConfigurationError, match="exactly one responses input"):
         _run(_payload(no_responses, {}), store_root, tmp_path / "work-1")
-    per_event_without_counts = {"event_recipes": {"default": _relative(f"{RUNS}/events/{{event_number}}")},
+    per_event_without_counts = {"recipe": {"default": _relative(f"{RUNS}/recipe")},
                                 "event_responses": {"default": _relative(f"{RUNS}/r/{{event_number}}")}}
     with pytest.raises(ConfigurationError, match="events_per_realization"):
         _run(_payload(per_event_without_counts, {}), store_root, tmp_path / "work-2")

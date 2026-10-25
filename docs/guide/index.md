@@ -23,10 +23,10 @@ A storm-transposition study routed by HEC-HMS runs the chain below. Each arrow i
 compute manifests: the downstream manifest declares the upstream output key as one of its inputs.
 
 ```
-seed-generator ─▶ build-domain ─▶ build-catalog ─▶ prepare ─▶ sample-events ─▶ export-event ─▶ hms-runner ─▶ assemble-frequency
-   (seeds.json)    (geometry,      (catalog,        (prepared   (recipe)         (storms.csv,     (peak tables)   (frequency
-                    sampling map)   chunk cache)     kernels)                     .grid, .met,                     curves)
-                                                        └─▶ resample-catalog       DSS)
+build-domain ─▶ build-catalog ─▶ prepare ─▶ sample-events ─▶ export-event ─▶ hms-runner ─▶ assemble-frequency
+ (geometry,      (catalog,        (prepared   (recipe,         (storms.csv,     (peak tables)   (frequency
+  sampling map)   chunk cache)     kernels)    slices)          .grid, .met,                     curves)
+                                      └─▶ resample-catalog       DSS)
 ```
 
 | Step | Reads | Writes | Read by |
@@ -34,8 +34,8 @@ seed-generator ─▶ build-domain ─▶ build-catalog ─▶ prepare ─▶ sa
 | `build-domain` | watershed and transposition-domain GeoJSON | `domain/geometry`, `domain/sampling_map` | `build-catalog`, `export-event` |
 | `build-catalog` | the domain | `catalog/default`, `catalog/aorc_cache`, `catalog/reports`, `catalog/stac` | `prepare`, `sample-events`, `export-event`, `resample-catalog` |
 | `prepare` | catalog, watershed, transposition domain | `prepared/default`, `prepared/summary` | `sample-events` |
-| `sample-events` | catalog, polygons, prepared kernels, `seeds.json` | `recipe` (and an `event_manifest` view) | `export-event`, `assemble-frequency` |
-| `export-event` | recipe, catalog, domain, chunk cache, the study's `.met`/`.control` | `event_products` | `hms-runner` |
+| `sample-events` | catalog, polygons, prepared kernels | `recipe` (and an `event_manifest` view, and the `recipe_slices` of a cloud-compute run) | `export-event`, `assemble-frequency` |
+| `export-event` | recipe (or the recipe's side tables and one slice), catalog, domain, chunk cache, the study's `.met`/`.control` | `event_products` | `hms-runner` |
 | `hms-runner` | `storms.csv` and the event's HEC-HMS files | one peak table per exported duration | `assemble-frequency` |
 | `assemble-frequency` | the recipe(s) and the peak tables or `stochastics.responses` files | `frequency_curves` | people, the Studio |
 
@@ -45,16 +45,16 @@ storm-transposition events only (it reads `storms.csv` rows with a storm grid an
 rainfall- or volume-frequency recipe come from a model that routes it (for example the Hydrologics engine through
 `pyhydrologics`), written as `stochastics.responses` 1.0, which `assemble-frequency` reads the same way.
 
-## Two ways to run a stochastic step
+## Decide once, fan out
 
-| `seed_source` | Jobs | Recipe | Fan-in |
+| Run | Jobs | Recipe | Fan-in |
 |---|---|---|---|
-| `master-seed` | one job for the whole run | every event of the run (`engine-single-pass` or `engine-full-uncertainty` layout) | `assemble-frequency` with `recipe` and `responses` or `peaks` |
-| `seeds-json` | one job per CC event, numbered by `CC_EVENT_NUMBER` | one row (`cc-per-event` layout), seeded from the event's `seeds.json` entry | `assemble-frequency` with `event_recipes` and `event_responses` or `event_peaks` templates |
+| whole run | one `sample-events` job, then the export and routing of the whole recipe | every event of the run (`engine-single-pass` or `engine-full-uncertainty` layout) | `assemble-frequency` with `recipe` and `responses` or `peaks` |
+| planned cloud-compute run | one `sample-events` planner (the whole recipe and its `recipe_slices`), then one job per CC event, numbered by `CC_EVENT_NUMBER` | the same whole recipe, cut into slices; each event job reads its own rows | `assemble-frequency` with the planner's `recipe` and `event_responses` or `event_peaks` templates |
 
-Both give the same assembled curves for the same decisions; the per-event layout lets every event run, retry and
-route independently. `seed-generator-plugin` writes `seeds.json`; its `RealizationModel` must number events from 0
-when a recipe reads the realization seed.
+Every sampling decision is made once, by the planner, so both give the same assembled curves bit for bit; the
+planned run lets every event job export, retry and route independently. A missing or failed job leaves its rows'
+responses missing under their planned weights. No job reads `seeds.json`.
 
 ## Payload conventions
 

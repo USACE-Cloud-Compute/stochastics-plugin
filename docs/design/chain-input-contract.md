@@ -39,7 +39,7 @@ unit.
 
 ## 4. Refusals (exit 2 unless noted)
 
-- `seed_source: seeds-json`; an attribute of another family (the transposition, frequency, volume and secondary
+- an attribute of another family (the transposition, frequency, volume and secondary
   attributes); an inflow-only attribute on `chain-continuous`; `chain-continuous` without `horizon_years`;
   `chain-inflow-events` without `chain_method`; a partial grid; a malformed season window;
 - an input of another family; an `event_manifest` output; the record without `record_table`;
@@ -49,8 +49,9 @@ unit.
 
 ## 5. Export of chain-gathered forcing (`export-event`, `chain-gages`)
 
-`export_formats: ["chain-gages"]` (alone) gathers the chain of recipe row `event_index - first_event_number`
-(`stochastics.apply.chains.gather_chain`: every series read at the same composed source indices, so multi-site and
+`export_formats: ["chain-gages"]` (alone) gathers the chain of recipe row `event_index - first_event_number` (of a
+planned run read from `recipe_slices`, every chain of the event job, whose jobs hold whole chains;
+`stochastics.apply.chains.gather_chain`: every series read at the same composed source indices, so multi-site and
 cross-variable dependence are the record's own) and writes the series of `chain_gage_series` as HEC-DSS gages
 (`stochastics.exports.dss.write_gage_series` for precipitation and temperature, `write_flow_series` for flow) into
 `event_products/chain-gages/<output_stem>-event-<row>.dss`:

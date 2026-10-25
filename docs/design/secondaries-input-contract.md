@@ -53,16 +53,15 @@ the family's generator wrote the primary decisions; the plugin builds the declar
 
 ## 2. Cloud-compute events
 
-A rainfall-frequency CC event (`seed_source: seeds-json`) takes seasonal secondaries in the default mode: the
-chain derives from the event's own seeds. Copula-linked secondaries and `engine-parity` need an engine layout and
-are refused there.
+A cloud-compute run decides once (the planner's `recipe_slices`), so its secondaries are the whole run's: every
+option and mode, copula-linked secondaries and `engine-parity` included, is planned and sliced like the primary
+rows, and each event job gathers its secondary inflows from its own rows.
 
 ## 3. Refusals (exit 2)
 
 - `secondary_mode` other than the default without `secondaries`; `secondary_patterns` or `secondary_record`
   without `secondaries`; an unknown option, a key the option does not take, a repeated token, a declaration
   without its record or copula inputs; a copula-linked secondary outside a volume-frequency payload;
-  `engine-parity` with `seeds-json`;
 - every refusal of the declarations and of `add_secondaries` (an invalid token, copula parameter or marginal, a
   record step other than the model step, record uncertainty in PointEstimate, default-mode secondaries that
   differ in record or settings).

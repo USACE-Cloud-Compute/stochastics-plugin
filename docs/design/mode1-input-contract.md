@@ -58,7 +58,7 @@ routes them (`stochastics_plugin.actions._mode1`). Secondary sources join the re
 
 | Request | Exit |
 |---|---|
-| `seed_source: seeds-json` (the generator has no cloud-compute layout); a storm-transposition or rainfall-frequency-only attribute (`areal_reduction_*`, `drainage_area`, `hydrologic_unit_region`, the transposition attributes); a chain attribute | 2, before any input is fetched |
+| a storm-transposition or rainfall-frequency-only attribute (`areal_reduction_*`, `drainage_area`, `hydrologic_unit_region`, the transposition attributes); a chain attribute | 2, before any input is fetched |
 | a tabular curve or stored point table; `storm_patterns`; both pattern forms; `hydrograph_patterns` without the grid attributes; `primary_source` with the documents; an `event_manifest` output; a transposition or `level_grids` input; any refusal of `generate_volume_frequency` (units, duration, grid, seasonality, slots, modes) | 2 |
 | an unreadable curve record, document or table; a hydrograph document of another contract or whose entries the engine refuses | 3 |
 | an unrepresentable quantile or scale factor (the generator's `RuntimeError`) | 6 |

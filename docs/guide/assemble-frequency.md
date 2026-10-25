@@ -1,7 +1,7 @@
 # Frequency curves: `assemble-frequency`
 
 `assemble-frequency` is the fan-in of a run: one job after the event jobs that assembles the run's frequency
-curves from its recipe (or its CC events' recipes) and the responses a model routed from them, through
+curves from its recipe and the responses a model routed from them, through
 `stochastics.postprocess`. The [fan-in input contract](../design/assemble-frequency-input-contract.md) is
 normative; the estimators are stated on the Stochastics technical reference page "Frequency estimators".
 
@@ -20,22 +20,26 @@ normative; the estimators are stated on the Stochastics technical reference page
 
 ## Inputs
 
-Exactly one events input and one responses input:
+The events input is always `recipe`, the whole recipe `sample-events` wrote; in a cloud-compute run it is the
+planner's recipe, so every weight comes from the one decision. Exactly one responses input:
 
-| Layout | Events | Responses |
-|---|---|---|
-| whole run (`master-seed`) | `recipe` | `responses` (`stochastics.responses` 1.0 Parquet), or `peaks` (hms-runner's peak table) |
-| `cc-per-event` run (`seeds-json`) | `event_recipes`: a key template naming `{event_number}` | `event_responses` or `event_peaks` (templates), or `peaks` (merged) |
+| Run | Responses |
+|---|---|
+| whole run | `responses` (`stochastics.responses` 1.0 Parquet), or `peaks` (hms-runner's peak table) |
+| planned cloud-compute run | `event_responses` or `event_peaks` (key templates naming `{event_number}`, one per event job), or `peaks` (merged) |
 
-A per-event input is fetched for every event number `first_event_number` to
-`first_event_number + realization_count x events_per_realization - 1`. Optional: `job_statuses` (a failed status
-makes the event missing) and `poisson_year_counts` (the years of a whole-run `iid-event` recipe of a fixed event
+A per-job input is fetched for every job number `first_event_number` to
+`first_event_number + realization_count x events_per_realization - 1` (the product is the run's job count). A job
+whose object is absent, or whose `job_statuses` entry is a failed status, leaves its rows' responses missing: the
+rows keep the planner's weights and are read under `missing_event_policy`, whatever the design, weight rule or
+mode. Optional: `slice_index` (the plan's `index.json`, which checks the recipe, the numbering and the job count
+against the plan), `job_statuses`, and `poisson_year_counts` (the years of an `iid-event` recipe of a fixed event
 count).
 
 hms-runner peak tables are converted to `stochastics.responses`: the target of pathname `/A/B/C/D/E/F/` at
 duration D is `B/C@D`; set `peak_duration_steps` to the table's duration (one duration per job), and
-`peak_units`. A whole-run recipe row `e` is peak row `e + event_number_offset` (default 1, the `storms.csv`
-numbering).
+`peak_units`. A recipe row `e` is peak row `e + event_number_offset` (default 1, the `storms.csv` numbering; with
+`slice_index`, its `first_job_number`).
 
 | Attribute | Meaning | Default |
 |---|---|---|
@@ -64,10 +68,9 @@ numbering).
 }
 ```
 
-For a per-event run routed by hms-runner, declare `event_recipes` (for example
-`recipes/<run>/events/{event_number}`) and `event_peaks` (for example
-`summary-data/hydrology/72h_peaks_{event_number}.csv`) with `realization_count`, `events_per_realization` and
-`peak_duration_steps`.
+For a planned run routed by hms-runner, declare the planner's `recipe`, its `slice_index` and `event_peaks` (for
+example `summary-data/hydrology/72h_peaks_{event_number}.csv`) with `first_event_number`, `realization_count`,
+`events_per_realization` and `peak_duration_steps`.
 
 ## Outputs
 
@@ -77,8 +80,8 @@ For a per-event run routed by hms-runner, declare `event_recipes` (for example
   tail effective sample sizes and the estimator identity;
 - `<stem>.target-<i>.beta-erl.curves.parquet` and `.csv` (with `beta-erl`): target `i` with its Beta limits;
 - `<stem>.diagnostics.json`: the measure, mode, design and weight scope, the Kish effective sample size of every
-  realization's weights, the smallest tail effective sample size per target, the missing, absent and failed
-  events, and the Beta inputs with their provenance.
+  realization's weights, the smallest tail effective sample size per target, the layout, the missing events and
+  the absent and failed jobs, and the Beta inputs with their provenance.
 
 Read the diagnostics before the curves: a small tail effective sample size means the rare end of the curve rests
 on a few weighted events, whatever its standard error says.
@@ -86,15 +89,16 @@ on a few weighted events, whatever its standard error says.
 ## Refusals
 
 - `normalization` with `stratified-annual`; `plotting_positions` or `inversion` with another measure; Beta
-  attributes without `beta-erl`; `erl_years` without `erl_provenance` or the reverse; a per-event input without
-  `realization_count` and `events_per_realization`; not exactly one events input, or a responses input of the other
-  layout: exit 2, before any input is fetched.
+  attributes without `beta-erl`; `erl_years` without `erl_provenance` or the reverse; a per-job input without
+  `realization_count` and `events_per_realization`: exit 2, before any input is fetched.
+- No `recipe`, or not exactly one responses input; `job_statuses` without a per-job responses input; a
+  `slice_index` whose first job number or job count differs from the payload's: exit 2.
 - `beta-erl` on a `FullUncertainty` run (the limits read a single pass); a measure or Beta read Stochastics
-  refuses; CC events without a position in their run; `poisson_year_counts` beside a recipe that carries its years:
+  refuses; `poisson_year_counts` beside a recipe that carries its years:
   exit 2.
 - An `iid-event` recipe of a fixed event count without `poisson_year_counts`, or counts that do not sum to its
-  events; an unreadable recipe, responses document or peak table; a peak row naming no event of the run; absent CC
-  events Stochastics cannot rebuild: exit 3.
+  events; an unreadable recipe, responses document, peak table or slice index; a slice index of another recipe; a peak row
+  naming no event of the run; no job left responses: exit 3.
 
 ## What the curves are
 

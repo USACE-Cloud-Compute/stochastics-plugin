@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -43,8 +43,10 @@ __all__ = [
     "CommitObject",
     "canonical_json",
     "commit",
+    "directory_entries",
     "directory_index",
     "fetch_directory",
+    "fetch_directory_file",
     "identity_attributes",
     "is_complete",
     "marker_key",
@@ -199,7 +201,8 @@ def directory_index(directory: Path) -> dict[str, Any]:
     return {"contract": DIRECTORY_INDEX_CONTRACT, "version": DIRECTORY_INDEX_VERSION, "files": files}
 
 
-def fetch_directory(store: ObjectStore, prefix: str, local: Path, data_source: str) -> str:
+def fetch_directory(store: ObjectStore, prefix: str, local: Path, data_source: str, *,
+                    include: Callable[[str], bool] | None = None) -> str:
     """Download a directory output of an earlier action (its index, then every file, each SHA-256 checked).
 
     Parameters
@@ -212,6 +215,9 @@ def fetch_directory(store: ObjectStore, prefix: str, local: Path, data_source: s
         The local directory to fill.
     data_source : str
         The input's data source name, reported in an input error.
+    include : callable, optional
+        ``include(relative_path)``: download only the files it accepts (every file by default). The identity is the
+        index's either way, and the index records every file's digest.
 
     Returns
     -------
@@ -222,6 +228,38 @@ def fetch_directory(store: ObjectStore, prefix: str, local: Path, data_source: s
     ------
     InputError
         If the index is absent or malformed, or a file is absent or differs from its recorded digest.
+    """
+    files, data = directory_entries(store, prefix, data_source)
+    local.mkdir(parents=True, exist_ok=True)
+    for entry in files:
+        relative = str(entry["path"])
+        if include is not None and not include(relative):
+            continue
+        fetch_directory_file(store, prefix, entry, local, data_source)
+    return sha256_bytes(data)
+
+
+def directory_entries(store: ObjectStore, prefix: str, data_source: str) -> tuple[list[dict[str, Any]], bytes]:
+    """Read a directory output's index: its file entries and the index bytes.
+
+    Parameters
+    ----------
+    store : ObjectStore
+        The store that holds the directory.
+    prefix : str
+        The directory's store key.
+    data_source : str
+        The input's data source name, reported in an input error.
+
+    Returns
+    -------
+    tuple
+        ``(entries, index_bytes)``: one ``{"path", "sha256", ...}`` entry per file, and the bytes of the index.
+
+    Raises
+    ------
+    InputError
+        If the index is absent or malformed.
     """
     data = store.read_bytes(join_key(prefix, DIRECTORY_INDEX))
     if data is None:
@@ -234,15 +272,43 @@ def fetch_directory(store: ObjectStore, prefix: str, local: Path, data_source: s
             raise ValueError("unknown contract")
     except (ValueError, KeyError, TypeError) as error:
         raise InputError(f"Directory index of {prefix!r} is malformed: {error}", data_source=data_source) from error
-    local.mkdir(parents=True, exist_ok=True)
-    for entry in files:
-        relative = str(entry["path"])
-        target = local.joinpath(*join_key(relative).split("/"))
-        store.download(join_key(prefix, relative), target)
-        if sha256_file(target) != entry["sha256"]:
-            raise InputError(f"File {relative!r} of directory {prefix!r} differs from its index.",
-                             data_source=data_source)
-    return sha256_bytes(data)
+    return list(files), data
+
+
+def fetch_directory_file(store: ObjectStore, prefix: str, entry: dict[str, Any], local: Path,
+                         data_source: str) -> Path:
+    """Download one file of a directory output and check it against its index entry.
+
+    Parameters
+    ----------
+    store : ObjectStore
+        The store that holds the directory.
+    prefix : str
+        The directory's store key.
+    entry : dict
+        The file's entry of the directory index (``path`` and ``sha256``).
+    local : pathlib.Path
+        The local directory the file goes below, at its relative path.
+    data_source : str
+        The input's data source name, reported in an input error.
+
+    Returns
+    -------
+    pathlib.Path
+        The local file.
+
+    Raises
+    ------
+    InputError
+        If the file is absent or differs from its recorded digest.
+    """
+    relative = str(entry["path"])
+    target = local.joinpath(*join_key(relative).split("/"))
+    store.download(join_key(prefix, relative), target)
+    if sha256_file(target) != entry["sha256"]:
+        raise InputError(f"File {relative!r} of directory {prefix!r} differs from its index.",
+                         data_source=data_source)
+    return target
 
 
 @dataclass(frozen=True)

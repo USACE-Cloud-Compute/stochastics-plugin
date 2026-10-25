@@ -54,8 +54,8 @@ events below `minimum_basin_depth` are sampled non-exceeding draws (status 2).
 }
 ```
 
-`payloads/sample-events-iid.payload.json` runs the IID event sampler; `payloads/sample-events-seeds.payload.json`
-runs one CC event from `seeds.json`.
+`payloads/sample-events-iid.payload.json` runs the IID event sampler; `payloads/sample-events-plan.payload.json`
+plans a cloud-compute run (the recipe and its slices, section [Cloud compute](#cloud-compute)).
 
 ## Rainfall frequency (Mode 2)
 
@@ -112,20 +112,36 @@ examples.
 
 | Attribute | Values |
 |---|---|
-| `uncertainty_mode` | `PointEstimate` (one realization), `FullUncertainty` (`realization_count` knowledge realizations, one knowledge draw each), `Predictive` (one knowledge draw per event; whole run only) |
-| `seed_source` | `master-seed` with `master_seed` (one job, the whole run); `seeds-json` with `event_number` (usually `{ENV::CC_EVENT_NUMBER}`), `first_event_number`, `run_seed`, and the `seeds` input (one job per CC event, one recipe row) |
+| `uncertainty_mode` | `PointEstimate` (one realization), `FullUncertainty` (`realization_count` knowledge realizations, one knowledge draw each), `Predictive` (one knowledge draw per event) |
+| `seed_source` | `master-seed` with `master_seed` (the only source: one job decides the whole run) |
 
-Under `seeds-json` an event's offset is `event_number - first_event_number`; its realization is `offset // E` and
-its row `offset mod E`, with `E` the run's events per realization. A recipe that reads the realization seed
-(`FullUncertainty` with catalog uncertainty, or rainfall-frequency `FullUncertainty`) must be numbered from 0, as
-seed-generator's realization model numbers events; a misaligned numbering is refused. A Latin-hypercube epistemic
-design over the run's realizations needs `run_seed`, shared by every CC event of the run.
+## Cloud compute
+
+A cloud-compute run decides once and fans out. One `sample-events` job (the planner, in a setup compute that runs
+once) writes the whole recipe and, with the `recipe_slices` output, cuts it into slices
+(`stochastics.recipe.slices.write_slices`): `slice-<s>.parquet` files and the slice index `index.json`
+(`stochastics.recipe.slice-index` 1.0), which digests every slice. Every CC event is then one `export-event` job that
+reads only its own rows, and `assemble-frequency` joins the jobs' responses with the planner's recipe, so a planned
+run's curves are the whole run's bit for bit, in every family, generator, design and mode.
+
+| Attribute | Content |
+|---|---|
+| `first_event_number` | the number of the first event job (default 1, usually the first `CC_EVENT_NUMBER`); job n is the job of event number `first_event_number + n` |
+| `rows_per_job` | the recipe rows one job exports and routes (default one row; one chain for the chain families, whose jobs must hold whole chains) |
+| `events_per_slice` | the rows of one slice file, a whole number of jobs (default 1,000 rows rounded up to whole jobs) |
+| `strata_per_chunk` | cuts a single-pass recipe into chunks of whole strata; a single-pass plan of more than 20,000,000 rows is written only when chunked |
+
+The run has `realization_count x events_per_realization / rows_per_job` jobs (the index's `jobs`). A row the recipe
+does not route is still one job's row; its job writes no forcing, only a not-routed notice, and `assemble-frequency`
+reads it as not routed. The seed-generator plugin's `seeds.json` is not read: the retired `seed_source: seeds-json`
+is refused, and so is a recipe of the retired per-event layout wherever it is read.
 
 ## Outputs
 
 | Output | Content |
 |---|---|
-| `recipe` | the recipe directory (`recipe.json` and its Parquet members); per CC event at a key holding `{ENV::CC_EVENT_NUMBER}` |
+| `recipe` | the recipe directory (`recipe.json` and its Parquet members) |
+| `recipe_slices` | optional: the slice directory (`index.json` and `slice-<s>.parquet`), see [Cloud compute](#cloud-compute) |
 | `event_manifest` | optional, fixed-quota storm transposition: the event-manifest view of each realization (`realization-<r>.events.parquet` and `.csv`) |
 
 ## Refusals
@@ -133,8 +149,9 @@ design over the run's realizations needs `run_seed`, shared by every CC event of
 All before any input is fetched, exit 2 unless noted:
 
 - attributes or inputs of another family or generator (each message names the family they belong to);
-- `Predictive` with `seeds-json`; a `PointEstimate` or `Predictive` run with `realization_count` other than 1;
-  `seeds-json` attributes with `master-seed`;
+- `seed_source: seeds-json`; a `PointEstimate` or `Predictive` run with `realization_count` other than 1;
+  `strata_per_chunk` in `FullUncertainty`; `events_per_slice` or `rows_per_job` without the `recipe_slices` output;
+  a job size or slice size the recipe cannot be cut into, or a single-pass plan above the row limit unchunked;
 - the event-sampler generators with `FullUncertainty`, `Predictive` or `catalog_uncertainty` (a [stub](../stubs.md));
 - `event_manifest` with an event-sampler generator (the view lists fixed-quota events only);
 - the contract refusals: see each input contract's refusal section. A value the rainfall- or volume-frequency

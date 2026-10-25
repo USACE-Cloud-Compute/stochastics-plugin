@@ -15,15 +15,13 @@ storm-transposition recipe; this action produces them on their own.
 | Data source | Content |
 |---|---|
 | `catalog` | the catalog blob |
-| `seeds` | `seed_source: seeds-json` only: the run's `seeds.json` |
 
 | Attribute | Meaning | Default |
 |---|---|---|
-| `realization_count` | realizations to draw (required; under `seeds-json` the run's R, of which the event draws one) | |
+| `realization_count` | realizations to draw (required) | |
 | `resampling_method` | the scheme | `year-block-bootstrap` |
 | `basin_hit_probability` | p of the basin rate | 1 |
-| `seed_source`, `master_seed` | the whole run from a master seed | `master-seed` |
-| `event_number`, `first_event_number`, `events_per_realization`, `seed_generator_events_per_realization`, `seeds_plugin_name` | `seeds-json`: the CC event's realization is `(event_number - first_event_number) // E`, drawn from its realization seed | |
+| `seed_source`, `master_seed` | every realization from one master seed (`master_seed` required) | `master-seed` |
 
 ## Worked payload
 
@@ -45,10 +43,9 @@ realization's storm multiset), with the `.files.json` index.
 
 ## Refusals
 
-- `master-seed` without `master_seed`; `seeds-json` without `event_number` or `events_per_realization`;
-  `seeds-json` attributes with `master-seed`: exit 2.
-- `seeds-json` numbered from other than 0, or a seed-generator realization grouping that does not give the event
-  its own realization: exit 2 (the realization seed would belong to another realization).
+- No `master_seed`; the retired `seed_source: seeds-json`: exit 2 (schema). A cloud-compute run draws its catalog
+  realizations once, in its planner (`sample-events` with `catalog_uncertainty`), and its event jobs read them from
+  the planned recipe.
 
 ## Next
 

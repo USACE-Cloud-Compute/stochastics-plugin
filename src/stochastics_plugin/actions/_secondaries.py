@@ -65,7 +65,7 @@ def precheck(attributes: dict[str, Any]) -> None:
     ------
     ConfigurationError
         For ``secondary_mode`` without ``secondaries``, an unknown option or key, a repeated token, a
-        copula-linked secondary outside a whole volume-frequency run, or ``engine-parity`` under ``seeds-json``.
+        or a copula-linked secondary outside a volume-frequency run.
     """
     declarations = attributes.get("secondaries")
     if declarations is None:
@@ -99,9 +99,6 @@ def precheck(attributes: dict[str, Any]) -> None:
             raise ConfigurationError(f"{label} needs record, the table spec of the secondary_record input.")
     if len(set(tokens)) != len(tokens):
         raise ConfigurationError("secondaries must name each token once.")
-    if attributes["secondary_mode"] == "engine-parity" and attributes["seed_source"] == "seeds-json":
-        raise ConfigurationError("secondary_mode 'engine-parity' draws the Hydrologics drivers' streams of a whole "
-                                 "run; a cloud-compute event draws the default mode's.")
 
 
 def _copula(spec: dict[str, Any]) -> Any:

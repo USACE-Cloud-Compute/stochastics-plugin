@@ -13,8 +13,8 @@
   match);
 - the magnitude stratification, the areal reduction (``none``, ``nureg-cr7271-table`` through
   ``estimate_areal_reduction``, or ``supplied``) and the seasonality are attributes;
-- ``Predictive`` runs in the whole-run mode only; the per-event mode (``seeds-json``) decides one row with
-  ``cc_seeds``/``cc_event``;
+- one job decides the whole run at ``master_seed`` in any of the three modes; a cloud-compute run slices that
+  recipe for its event jobs (``sample-events`` ``recipe_slices``);
 - the exit codes of contract section 4: precheck and generation refusals 2, unreadable inputs 3, an unrepresentable
   quantile or scale (the generator's bare ``RuntimeError``) 6, a written recipe that does not bind to its
   inputs 1.
@@ -29,7 +29,6 @@ import math
 from pathlib import Path
 from typing import Any
 
-from stochastics_plugin.cc_runs import cc_position, check_run_alignment, read_cc_seeds
 from stochastics_plugin.errors import ConfigurationError, NumericalError, PluginError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 
@@ -139,19 +138,7 @@ def precheck(attributes: dict[str, Any]) -> None:
     if source == "none" and "areal_reduction_uncertainty" in attributes:
         raise ConfigurationError("areal_reduction_uncertainty needs a point curve with an areal reduction factor; "
                                  "areal_reduction_source is 'none'.")
-    magnitude = magnitude_of(attributes)
-    if attributes["seed_source"] == "seeds-json":
-        from stochastics.recipe.rainfall import magnitude_events_per_realization
-
-        with refusals("the magnitude stratification"):
-            events = magnitude_events_per_realization(magnitude, int(attributes["events_per_magnitude_bin"]))
-        cc_position(int(attributes["event_number"]), int(attributes["first_event_number"]), events,
-                    int(attributes["realization_count"]))
-        if attributes["uncertainty_mode"] == "FullUncertainty":
-            check_run_alignment(int(attributes["event_number"]), int(attributes["first_event_number"]),
-                                events_per_realization=events,
-                                seed_generator_events_per_realization=attributes.get(
-                                    "seed_generator_events_per_realization"))
+    magnitude_of(attributes)
 
 
 # -- inputs ------------------------------------------------------------------------------------------------------
@@ -309,12 +296,12 @@ def _slots(context: ActionContext) -> Any:
     return document
 
 
-def _level_grids(context: ActionContext, per_event: bool) -> Any:
+def _level_grids(context: ActionContext) -> Any:
     path = context.optional_input("level_grids")
     if path is None:
         return None
-    if per_event or context.attributes["uncertainty_mode"] != "FullUncertainty":
-        raise ConfigurationError("level_grids belongs to a whole-run FullUncertainty recipe (contract question 14).",
+    if context.attributes["uncertainty_mode"] != "FullUncertainty":
+        raise ConfigurationError("level_grids belongs to a FullUncertainty recipe (contract question 14).",
                                  data_source="level_grids")
     with reading_input("level_grids"):
         grids = json.loads(path.read_bytes().decode("utf-8"))
@@ -388,7 +375,6 @@ def run(context: ActionContext) -> Any:
     if not all(math.isfinite(w) for w in weights):
         raise ConfigurationError("seasonality_month_weights must be finite.")
     slots = _slots(context)
-    per_event = a["seed_source"] == "seeds-json"
     arguments: dict[str, Any] = {
         "curve": curve, "magnitude": magnitude, "grid": grid, "patterns": inputs["patterns"], "units": inputs["units"],
         "events_per_bin": events_per_bin, "seasonality": weights, "areal_reduction": _areal_reduction(context,
@@ -399,19 +385,12 @@ def run(context: ActionContext) -> Any:
         arguments["slots"] = slots
     if "model_configuration_hash" in a:
         arguments["model_configuration_hash"] = a["model_configuration_hash"]
-    level_grids = _level_grids(context, per_event)
+    level_grids = _level_grids(context)
     if level_grids is not None:
         arguments["level_grids"] = level_grids
-    if per_event:
-        position = cc_position(int(a["event_number"]), int(a["first_event_number"]),
-                               int(magnitude.number_of_bins) * events_per_bin, int(a["realization_count"]))
-        seeds, event = read_cc_seeds(context, position, a.get("run_seed"),
-                                     realization_seed_used=a["uncertainty_mode"] == "FullUncertainty")
-        arguments.update({"cc_seeds": seeds, "cc_event": event, "realizations": 1})
-    else:
-        arguments["master_seed"] = int(a["master_seed"])
-        if a["uncertainty_mode"] == "FullUncertainty":
-            arguments["realizations"] = int(a["realization_count"])
+    arguments["master_seed"] = int(a["master_seed"])
+    if a["uncertainty_mode"] == "FullUncertainty":
+        arguments["realizations"] = int(a["realization_count"])
     recipe = _generate(**arguments)
     _post_conditions(recipe, (*inputs["documents"], slots))
     context.summary["frequency_curve_contract"] = contract

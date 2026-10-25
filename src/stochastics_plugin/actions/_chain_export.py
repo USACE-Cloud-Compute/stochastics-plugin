@@ -300,8 +300,8 @@ def _summary_series(written: list[dict[str, Any]]) -> list[dict[str, Any]]:
              [entry["window"][0].isoformat(), entry["window"][1].isoformat()]} for entry in written]
 
 
-def _run_chain(context: ActionContext, recipe: Any, row: int) -> None:
-    """Write the ``chain-gages`` series of the requested event row."""
+def _run_chain(context: ActionContext, recipe: Any, row: int, root: Path, summary: dict[str, Any]) -> None:
+    """Write the ``chain-gages`` series of the requested event row below ``root``, its fields into ``summary``."""
     a = context.attributes
     if "record" not in context.inputs:
         raise ConfigurationError("chain-gages gathers the record the recipe was decided on: give the record input.",
@@ -312,7 +312,7 @@ def _run_chain(context: ActionContext, recipe: Any, row: int) -> None:
                          data_source="recipe")
     entries = dict(a["chain_gage_series"])
     gathered = _gathered(context, recipe, row, sorted(entries))
-    target = context.output("event_products") / "chain-gages"
+    target = root / "chain-gages"
     target.mkdir(parents=True, exist_ok=True)
     path = target / f"{a['output_stem']}-event-{row}.dss"
     written = _write(path, gathered, entries, "precipitation", a, append=False)
@@ -320,7 +320,7 @@ def _run_chain(context: ActionContext, recipe: Any, row: int) -> None:
     written += _write_flows(path, gathered, entries, a, append=bool(written))
     files = [f"chain-gages/{path.name}"] + [f"chain-gages/{name}"
                                             for name in _hec_text(context, target, path, written)]
-    context.summary.update({
+    summary.update({
         "formats": ["chain-gages"], "files": files, "pathnames": [entry["pathname"] for entry in written],
         "series": _summary_series(written), "recipe_fingerprint": recipe.manifest.fingerprint, "event_row": row,
         "chain": {"chain_id": gathered.group.chain_id, "steps": gathered.steps, "step_hours": gathered.step_hours,
@@ -396,8 +396,9 @@ def _secondary_inflows(context: ActionContext, recipe: Any, row: int, decided: d
     return inflows
 
 
-def _run_volume(context: ActionContext, recipe: Any, row: int) -> None:
-    """Write the ``volume-hydrograph`` flow series of the requested event row: the primary and every secondary."""
+def _run_volume(context: ActionContext, recipe: Any, row: int, root: Path, summary: dict[str, Any]) -> None:
+    """Write the ``volume-hydrograph`` flow series of the requested event row (the primary and every secondary) below
+    ``root``, its fields into ``summary``."""
     import json
 
     import numpy as np
@@ -417,15 +418,15 @@ def _run_volume(context: ActionContext, recipe: Any, row: int) -> None:
     with refusals("the recipe's secondaries"):
         decided = secondary_sources(recipe)
     event = _event(recipe, row)
-    target = context.output("event_products") / "volume-hydrograph"
+    target = root / "volume-hydrograph"
     target.mkdir(parents=True, exist_ok=True)
     if event.status != 0:
         notice = {"event_index": row, "status": event.status, "formats": ["volume-hydrograph"]}
         log.warning("event %d is not routed (status %d): volume-hydrograph not written", row, event.status)
         path = target / f"{a['output_stem']}-event-{row}.not-routed.json"
         path.write_text(json.dumps(notice, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
-        context.summary.update({"formats": ["volume-hydrograph"], "files": [f"volume-hydrograph/{path.name}"],
-                                "not_routed": notice, "recipe_fingerprint": manifest.fingerprint, "event_row": row})
+        summary.update({"formats": ["volume-hydrograph"], "files": [f"volume-hydrograph/{path.name}"],
+                        "not_routed": notice, "recipe_fingerprint": manifest.fingerprint, "event_row": row})
         return
     grid = manifest.grid
     source = str(recipe.units["name"][0])
@@ -452,24 +453,25 @@ def _run_volume(context: ActionContext, recipe: Any, row: int) -> None:
                for (location, token, option, _), pathname in zip(sources, pathnames, strict=True)]
     files = [f"volume-hydrograph/{path.name}"] + [f"volume-hydrograph/{name}"
                                                    for name in _hec_text(context, target, path, written)]
-    context.summary.update({
+    summary.update({
         "formats": ["volume-hydrograph"], "files": files, "pathnames": list(pathnames),
         "series": _summary_series(written), "recipe_fingerprint": manifest.fingerprint, "event_row": row,
         "primary_source": source, "flow_unit": unit, "steps": grid.window_steps, "step_hours": grid.time_step_hours})
 
 
-def run(context: ActionContext) -> None:
-    """Write the ``chain-gages`` or ``volume-hydrograph`` export of the requested event row.
+def run(context: ActionContext, plan: Any) -> None:
+    """Write the ``chain-gages`` or ``volume-hydrograph`` export of the requested row or of the planned job's rows.
 
     Parameters
     ----------
     context : ActionContext
-        The ``export-event`` context: the ``recipe`` input, the ``record`` input (``chain-gages``, and the seasonal
-        secondaries of ``volume-hydrograph``), the ``hydrograph_patterns`` and ``secondary_patterns`` inputs
-        (``volume-hydrograph``), the optional ``control_specification``, and the ``event_products`` output.
+        The ``export-event`` context: the ``recipe`` (or ``recipe_slices``) input, the ``record`` input
+        (``chain-gages``, and the seasonal secondaries of ``volume-hydrograph``), the ``hydrograph_patterns`` and
+        ``secondary_patterns`` inputs (``volume-hydrograph``), the optional ``control_specification``, and the
+        ``event_products`` output.
+    plan : stochastics_plugin.actions.export_event.Planned
+        The recipe (or the event job's rows view) and the rows to export.
     """
-    from stochastics.recipe.parquet import read_recipe
-
     from stochastics_plugin.actions.export_event import _row_index
 
     a = context.attributes
@@ -477,12 +479,27 @@ def run(context: ActionContext) -> None:
     if "catalog" in context.inputs:
         raise ConfigurationError(f"{export_format} exports a recipe that binds no storm catalog.",
                                  data_source="catalog")
-    with reading_input("recipe"):
-        recipe = read_recipe(context.input("recipe"))
-    row = _row_index(a)
-    if row >= recipe.manifest.counts.realizations * recipe.manifest.counts.events_per_realization:
-        raise ConfigurationError(f"Event row {row} lies outside the recipe.")
-    if export_format == "volume-hydrograph":
-        _run_volume(context, recipe, row)
+    recipe = plan.recipe
+    root = context.output("event_products")
+    if plan.rows is None:
+        row = _row_index(a)
+        if row >= recipe.manifest.counts.realizations * recipe.manifest.counts.events_per_realization:
+            raise ConfigurationError(f"Event row {row} lies outside the recipe.")
+        units = [(row, root)]
+    elif len(plan.rows) == 1:
+        units = [(plan.rows[0], root)]
     else:
-        _run_chain(context, recipe, row)
+        units = [(row, root / f"row-{row}") for row in plan.rows]
+    write = _run_volume if export_format == "volume-hydrograph" else _run_chain
+    summaries = []
+    for row, directory in units:
+        summary: dict[str, Any] = {}
+        write(context, recipe, row, directory, summary)
+        summaries.append(summary)
+    if len(units) == 1:
+        context.summary.update(summaries[0])
+    else:
+        context.summary.update({"formats": [export_format], "rows": plan.rows, "events": summaries,
+                                "recipe_fingerprint": recipe.manifest.fingerprint})
+    if plan.job is not None:
+        context.summary["job"] = {"job": plan.job, "rows": plan.rows, "first_job_number": plan.first_job_number}

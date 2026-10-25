@@ -38,21 +38,21 @@
       },
       "data_paths": {},
       "store_name": "FFRD"
-    },
-    {
-      "name": "seeds",
-      "paths": {
-        "default": "{ATTR::scenario}/{ATTR::output_root}/seeds.json"
-      },
-      "data_paths": {},
-      "store_name": "FFRD"
     }
   ],
   "outputs": [
     {
       "name": "recipe",
       "paths": {
-        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/event-1"
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/plan/recipe"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "recipe_slices",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/plan/slices"
       },
       "data_paths": {},
       "store_name": "FFRD"
@@ -62,17 +62,18 @@
     {
       "name": "sample-events",
       "type": "sample-events",
-      "description": "Decide the recipe row of CC event 1 (the first event of the run) from seeds.json under the cc-per-event layout.",
+      "description": "Plan a cloud-compute run: decide the whole recipe once at the master seed (uniform design, two strata of five events) and cut it into slices of four event jobs, job 0 numbered 1.",
       "attributes": {
         "transposition_design": "{\"type\": \"UniformTranspositionDesign\", \"strata_count\": 2}",
         "events_per_stratum": "5",
-        "seed_source": "seeds-json",
-        "event_number": "1",
+        "master_seed": "4242",
         "time_step_hours": "1",
         "window_steps": "5",
         "critical_duration_hours": "1",
         "unit_system": "Metric",
-        "polygon_coordinate_reference_system": "TEST"
+        "polygon_coordinate_reference_system": "TEST",
+        "first_event_number": "1",
+        "events_per_slice": "4"
       },
       "stores": [],
       "inputs": [],

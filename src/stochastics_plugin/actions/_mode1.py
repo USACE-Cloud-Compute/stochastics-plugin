@@ -58,16 +58,12 @@ def precheck(attributes: dict[str, Any]) -> None:
     Raises
     ------
     ConfigurationError
-        For an attribute of another family, ``seed_source`` ``seeds-json``, or a stratification ``from_dict``
-        refuses.
+        For an attribute of another family, or a stratification ``from_dict`` refuses.
     """
     given = _mode2.set_attributes(attributes, _mode2.SST_ONLY + _MODE2_ONLY)
     if given:
         raise ConfigurationError(f"{', '.join(given)} belong to another family; a volume-frequency payload must not "
                                  "set them.")
-    if attributes["seed_source"] != "master-seed":
-        raise ConfigurationError("The volume-frequency generator draws a whole run in the engine layouts; it has no "
-                                 "cloud-compute layout, so it runs with seed_source 'master-seed' only.")
     _mode2.magnitude_of(attributes)
 
 

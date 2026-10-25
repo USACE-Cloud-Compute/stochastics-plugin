@@ -4,14 +4,13 @@ hms-runner (``ComputeSimulationAllPlacementsAction``) writes one CSV per exporte
 time steps): a header ``eventNumber,<DSS pathname>,...`` and one row per computed event,
 ``<event number>,<value>,...`` with a trailing comma, the value of each pathname being the largest ``D``-step
 moving mean of the event's simulated series (Java ``Double.toString``). An event that failed to compute has no
-row. ``read_peak_table`` reads such a file; ``responses_from_peak_tables`` lays the tables of one run (or of one CC
-event) over the recipe they were routed from, as ``stochastics.responses.model.RoutedResponses``:
+row. ``read_peak_table`` reads such a file; ``responses_from_peak_tables`` lays the tables of one run (merged, or
+gathered over its event jobs) over the recipe they were routed from, as ``stochastics.responses.model.RoutedResponses``:
 
 - the target of a pathname ``/A/B/C/D/E/F/`` exported at duration ``D`` is ``B/C@D`` (element ``B``, output type
   ``C@D``), so the durations of one location are distinct targets;
 - a recipe row is matched to a peak row by its event number (``storms.csv`` ``event_number``: the row's
-  ``event_index`` plus the ``event_number_offset`` of a whole-run recipe, or the CC event number of a one-row
-  ``cc-per-event`` recipe);
+  ``event_index`` plus the ``event_number_offset``, the planned run's first job number);
 - a row the recipe does not route is not routed (status 1, NaN); a routed row without a peak row, or with a
   non-finite value, failed (status 2, NaN), which the post-processor reads as a missing event.
 

@@ -11,7 +11,11 @@ invoked it:
    fetched once for every event number of the run (``first_event_number`` to ``first_event_number + R x E - 1``
    from the attributes ``first_event_number``, ``realization_count`` and ``events_per_realization``) into
    ``<local>/<event number>``, an event whose object does not exist is left out, and the input's identity is the
-   SHA-256 of every event's digest (``per_event_identity``).
+   SHA-256 of every event's digest (``per_event_identity``). An input of kind ``recipe-tables`` is a recipe
+   directory fetched without its event chunks (the manifest and the side tables an event job reads beside its
+   slice); one of kind ``slices`` is a slices directory of which only ``index.json`` is fetched, each slice file
+   being fetched on demand (``ActionContext.fetch_deferred``) and checked against the directory index, whose
+   SHA-256 is the input's identity either way.
 3. The run key is computed (``stochastics_plugin.checkpoint``). A marker of the same run key with every listed
    object present means the outputs are complete: the action is skipped. Local outputs already staged complete
    for the same run key (an earlier attempt that failed while publishing) are published without recomputing.
@@ -44,8 +48,9 @@ from stochastics_plugin.validation import action_document, coerce_attributes, lo
 from stochastics_plugin.versions import engine_identity
 from stochastics_plugin.worker_sizing import WorkerSizing, compute_threads, limit_numba_threads, resolve_workers
 
-__all__ = ["EVENT_NUMBER", "PER_EVENT_KINDS", "ActionContext", "ActionOutcome", "ActionSpec", "default_work_root",
-           "per_event_identity", "reading_input", "refusals", "run_action", "run_event_numbers", "validate_action"]
+__all__ = ["EVENT_NUMBER", "PARTIAL_DIRECTORY_KINDS", "PER_EVENT_KINDS", "ActionContext", "ActionOutcome",
+           "ActionSpec", "default_work_root", "per_event_identity", "reading_input", "refusals", "run_action",
+           "run_event_numbers", "validate_action"]
 
 log = logging.getLogger("stochastics_plugin.runtime")
 
@@ -53,6 +58,10 @@ _STAGED_COMPLETE = ".staged-complete"
 
 PER_EVENT_KINDS = ("file-per-event", "directory-per-event")
 """Input kinds fetched once per event number of the run from a key template naming ``{event_number}``."""
+
+PARTIAL_DIRECTORY_KINDS = ("recipe-tables", "slices")
+"""Directory input kinds fetched in part: a recipe without its event chunks, and a slices directory's index alone
+(its slice files on demand)."""
 
 EVENT_NUMBER = "{event_number}"
 """The placeholder of a per-event key template."""
@@ -181,6 +190,9 @@ class ActionContext:
         The worker count the container affords.
     summary : dict
         Fields the action reports; logged and returned with the outcome.
+    deferred : dict
+        Data source name to path key to ``(store, prefix, entries)``: a directory input whose files are fetched on
+        demand (``fetch_deferred``), with the entries of its directory index.
     """
 
     action: str
@@ -192,6 +204,45 @@ class ActionContext:
     output_keys: dict[str, dict[str, str]]
     workers: WorkerSizing
     summary: dict[str, Any] = field(default_factory=dict)
+    deferred: dict[str, dict[str, tuple[ObjectStore, str, dict[str, dict[str, Any]]]]] = field(default_factory=dict)
+
+    def fetch_deferred(self, name: str, path_key: str, relative: str) -> Path:
+        """Fetch one file of a partly fetched directory input, checked against its directory index.
+
+        Parameters
+        ----------
+        name : str
+            The data source name.
+        path_key : str
+            The path key.
+        relative : str
+            The file's path below the directory (for example ``slice-00003.parquet``).
+
+        Returns
+        -------
+        pathlib.Path
+            The local file, below the input's local directory.
+
+        Raises
+        ------
+        ConfigurationError
+            If the input was not declared as a partly fetched directory.
+        InputError
+            If the directory index lists no such file, or the file is absent or differs from its digest.
+        """
+        try:
+            store, prefix, entries = self.deferred[name][path_key]
+        except KeyError:
+            raise ConfigurationError(f"The {self.action} action needs input {name!r} path {path_key!r}.",
+                                     data_source=name) from None
+        entry = entries.get(relative)
+        if entry is None:
+            raise InputError(f"Directory input {name}/{path_key} lists no file {relative!r}.", data_source=name)
+        target = self.inputs[name][path_key]
+        local = target.joinpath(*relative.split("/"))
+        if local.is_file() and checkpoint.sha256_file(local) == entry["sha256"]:
+            return local
+        return checkpoint.fetch_directory_file(store, prefix, entry, target, name)
 
     def input(self, name: str, path_key: str = "default") -> Path:
         """Return the local copy of a required input.
@@ -406,6 +457,19 @@ def _merged_attributes(payload: Any, action: Any, schema: Mapping[str, Any]) -> 
     return own
 
 
+def _is_event_chunk(relative: str) -> bool:
+    """Whether a recipe directory's file is one of its event chunks (``events-<chunk>.parquet``)."""
+    name = PurePosixPath(relative).name
+    return name.startswith("events-") and name.endswith(".parquet")
+
+
+_PARTIAL_INCLUDE: dict[str, Callable[[str], bool]] = {
+    "recipe-tables": lambda relative: not _is_event_chunk(relative),
+    "slices": lambda relative: relative == "index.json",
+}
+"""The files of a partly fetched directory input that are fetched before the action runs."""
+
+
 def _basename(key: str) -> str:
     return PurePosixPath(key).name or "object"
 
@@ -520,6 +584,7 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
     attempt = root / f"{spec.name}-{os.getpid()}-{time.time_ns()}"
     inputs_dir = attempt / "inputs"
     local_inputs: dict[str, dict[str, Path]] = {}
+    deferred: dict[str, dict[str, tuple[ObjectStore, str, dict[str, dict[str, Any]]]]] = {}
     input_identity: dict[str, str] = {}
     for name, keys in input_kinds.items():
         if name not in declared_inputs:
@@ -539,7 +604,14 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
                 log.info("fetched per-event input %s/%s (%d events, identity %s)", name, path_key, fetched, digest)
                 continue
             try:
-                if kind == "directory":
+                if kind in PARTIAL_DIRECTORY_KINDS:
+                    target = inputs_dir / name / path_key
+                    digest = checkpoint.fetch_directory(source.store, key, target, name,
+                                                        include=_PARTIAL_INCLUDE[kind])
+                    entries, _ = checkpoint.directory_entries(source.store, key, name)
+                    deferred.setdefault(name, {})[path_key] = (source.store, key,
+                                                               {str(e["path"]): e for e in entries})
+                elif kind == "directory":
                     target = inputs_dir / name / path_key
                     digest = checkpoint.fetch_directory(source.store, key, target, name)
                 else:
@@ -577,7 +649,8 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
         local = staged / name / path_key
         local_outputs.setdefault(name, {})[path_key] = local if kind == "directory" else local / _basename(out_key)
 
-    context = ActionContext(spec.name, attributes, env, attempt, local_inputs, local_outputs, output_keys, workers)
+    context = ActionContext(spec.name, attributes, env, attempt, local_inputs, local_outputs, output_keys, workers,
+                            deferred=deferred)
     status = "computed"
     if (staged_root / _STAGED_COMPLETE).is_file():
         status = "republished"

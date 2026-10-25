@@ -592,42 +592,6 @@ def test_the_grid_is_byte_stable_across_runs(chain, tmp_path: Path) -> None:
     assert texts[0] == texts[1] == (chain["products"] / "hms-grid" / "shg.grid").read_bytes()
 
 
-def test_a_cc_per_event_row_carries_its_cc_event_number(chain, tmp_path: Path) -> None:
-    # hms-runner matches a storms.csv row by EventNumber == the CC event identifier, so the row of CC event 9
-    # (realization 1, event 3 of a run of 2 x 6 events numbered from 0) must be numbered 9, not event_index + 1.
-    import json
-
-    from stochastics.exports.storms_csv import read_storms_csv
-
-    seeds = [{"seeds": {"stochastics-plugin": {"event_seed": 1000 + n, "block_seed": 7,
-                                               "realization_seed": 50 + n // 6}}} for n in range(12)]
-    (chain["out"] / "seeds-cc.json").write_text(json.dumps(seeds), encoding="utf-8")
-    document = payload_document("hec-exports")
-    sample, export = document["actions"]
-    sample["attributes"].pop("master_seed")
-    sample["attributes"].update({"seed_source": "seeds-json", "event_number": "9", "first_event_number": "0",
-                                 "uncertainty_mode": "FullUncertainty", "realization_count": "2"})
-    seeds_key = "{ATTR::scenario}/{ATTR::output_root}/seeds-cc.json"
-    sample["inputs"].append({"name": "seeds", "paths": {"default": seeds_key}, "data_paths": {}, "store_name": "FFRD"})
-    recipe_key = "{ATTR::scenario}/{ATTR::output_root}/recipes/cc/events/9"
-    sample["outputs"][0]["paths"]["default"] = recipe_key
-    export["inputs"][0]["paths"]["default"] = recipe_key
-    export["attributes"].update({"export_formats": '["storms-csv", "hms-met"]', "event_index": "9",
-                                 "first_event_number": "0"})
-    export["outputs"][0]["paths"]["default"] = "{ATTR::scenario}/{ATTR::output_root}/events/cc-event-9"
-    _run(document, chain["store_root"], tmp_path / "work")
-    folder = chain["out"] / "events" / "cc-event-9"
-    rows = read_storms_csv((folder / "storms-csv" / "storms.csv").read_text(encoding="utf-8"))
-    assert [row.event_number for row in rows] == [9]
-    assert (folder / "hms-met" / "SST.met").is_file()
-    # Without first_event_number the CC event number is unknown: refused (exit 2).
-    export["attributes"].pop("first_event_number")
-    export["outputs"][0]["paths"]["default"] = "{ATTR::scenario}/{ATTR::output_root}/events/cc-event-9-unnumbered"
-    with pytest.raises(ConfigurationError, match="set first_event_number") as caught:
-        _run(document, chain["store_root"], tmp_path / "work-unnumbered")
-    assert caught.value.exit_code == 2
-
-
 def test_the_export_time_and_grid_arithmetic_is_the_engines(chain, tmp_path: Path, spy) -> None:
     """Ticks, record stamps, the grid start, SHG cells and RainyDay days come from Stochastics, not the plugin."""
     ticks = spy("stochastics.identity", "datetime_from_ticks")

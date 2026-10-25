@@ -12,8 +12,8 @@ store is a container on port 9000 of the host.
 | `local-loop/docker-compose.yaml` | The object store (`s3`: moto's S3 server, the default; `minio`: MinIO behind the `minio` profile) and the `seed` service (the plugin image running `seed_store.py`). |
 | `local-loop/local.env` | Throwaway credentials, buckets and endpoints of the CC store (`CC_*`), the model library store (`FFRD_*`) and the signed AORC mirror (`AORC_*`, the cloud-compute `AORC` profile, with `AORC_S3_ALLOW_HTTP=true` because the local store speaks plain http). cccli reads it with `-e`; its parser refuses comment lines, so the file has none. |
 | `local-loop/seed_store.py` | Creates the buckets `cc-store`, `ffrd-model-library` and `aorc-mirror` and uploads the six-storm and shg-storms fixtures (the directory inputs with their `.files.json` index); the shg-storms AORC chunk cache goes where `build-catalog` publishes its cache, which the loop cannot run without the AORC archive. The fixture's 1980 store goes into `aorc-mirror` as `1980.zarr/<key>`, the layout of the NOAA bucket. |
-| `local-loop/fan_in.py` | After the per-event loop: enumerates both runs' recipe keys from a template (`stochastics_plugin.cc_runs`), reads each through its `.files.json` index and assembles them with the engine's fan-in (`event_table_from_cc_events`): the table `assemble-frequency` builds for a `cc-per-event` run, shown without responses. |
-| `manifests/compute/local-loop-cc.compute.json` | The per-event compute: cccli's `array` generator, CC events 0 to 11, each running `sample-events-cc.json` (a 12-event storm-transposition run, 2 strata x 6, `seed_source: seeds-json`) and `sample-events-mode2-cc.json` (a three-realization `FullUncertainty` rainfall-frequency run, 2 bins x 2 events, `run_seed`), both reading the twelve-event `seeds.json` of `tests/fixtures/mode2`. |
+| `local-loop/fan_in.py` | After the planned loop: reads the planner's recipe (through its `.files.json` index, without its event rows) and the slice index, and lists every event job with its rows and its slice: what `assemble-frequency` joins for a planned run. |
+| `manifests/compute/local-loop-plan.compute.json` | The planned compute: cccli's `array` generator, CC events 1 to 6, each running `sample-events-plan.json` (the shg-storms planner: the whole recipe and its `recipe_slices`, four rows per slice; the first event computes it, the later ones find its outputs complete and skip) and `export-event-slices.json` (the event job's HEC files from its own slice). |
 | `manifests/compute/build-domain-slam.json` | The SLAM build-domain job of the event loop: `domain_method: slam` on the slam fixture (eight synthetic seasons, `aorc_chunk_source: cache-input`), SIM domains at 1.5 and 3 times the watershed's area, `domain_bootstrap_seed` 20261023. It depends on `prepare.json` only because cloudcompute keeps only manifests that take part in a `depends-on` edge. |
 | `local-loop/list_store.py` | Lists every model-library object with its size and SHA-256: the run receipt. |
 | `manifests/plugin/stochastics-plugin.local.json` | The plugin manifest: image `stochastics-plugin:local`, endpoints `http://host.docker.internal:9000`, `CC_ROOT=/cc_store`, credentials resolved by cccli's `env` secrets manager, and the optional `AORC` profile (keys as credentials; bucket, region, endpoint and `AORC_S3_ALLOW_HTTP` as environment). |
@@ -64,9 +64,9 @@ Event-scoped outputs carry `{ENV::CC_EVENT_NUMBER}` in their keys, so parallel e
 | `build-domain` | `transposition_domain: default`, `watershed: default` | `domain: geometry, sampling_map` |
 | `build-catalog` | `domain: geometry, sampling_map` (aorc-archive) or `stormhub_events: default`; `watershed`, `transposition_domain` (with `stac`) | `catalog: default, reports, forced_storms, aorc_cache` (directory), `stac` (directory) |
 | `prepare` | `catalog`, `watershed`, `transposition_domain`, optional `normal_grid` | `prepared: default, summary`; with `normal_grid` `normalized_catalog: default, record` |
-| `sample-events` | `catalog`, `watershed`, `transposition_domain`, optional `prepared`, `seeds` | `recipe: default`, optional `event_manifest: default` |
-| `export-event` | `recipe: default` (directory), `catalog: default`; per format `watershed` (`storms-csv`, `hms-met`: the anchor of the storm centres), `meteorologic_model`, `control_specification`, `domain: geometry, sampling_map`, `aorc_cache` (directory), `sub_basin_hyetographs`; for a normalized catalog `normalization_record`, `normal_grid`, `watershed`, `transposition_domain`, `source_catalog`; for `stac-item` `catalog_stac` (directory) | `event_products: default` (directory) |
-| `resample-catalog` | `catalog`, optional `seeds` | `catalog_realizations: default` (directory) |
+| `sample-events` | `catalog`, `watershed`, `transposition_domain`, optional `prepared` | `recipe: default`, optional `event_manifest: default`, `recipe_slices: default` (directory) |
+| `export-event` | `recipe: default` (directory) or `recipe_slices: recipe, slices`, `catalog: default`; per format `watershed` (`storms-csv`, `hms-met`: the anchor of the storm centres), `meteorologic_model`, `control_specification`, `domain: geometry, sampling_map`, `aorc_cache` (directory), `sub_basin_hyetographs`; for a normalized catalog `normalization_record`, `normal_grid`, `watershed`, `transposition_domain`, `source_catalog`; for `stac-item` `catalog_stac` (directory) | `event_products: default` (directory) |
+| `resample-catalog` | `catalog` | `catalog_realizations: default` (directory) |
 
 A directory output is published with an index `.files.json` (relative path, size, SHA-256 of each file); the next
 action reads the index and every file it lists, checking each digest, so no action lists a store prefix.
@@ -74,14 +74,14 @@ action reads the index and every file it lists, checking each digest, so no acti
 ## How the jobs chain
 
 ```
-seed-generator ─▶ build-domain ─▶ build-catalog ─▶ prepare ─▶ sample-events ─▶ export-event ─▶ hms-runner
-                                                       └─────▶ resample-catalog                    (per CC event)
+build-domain ─▶ build-catalog ─▶ prepare ─▶ sample-events ─▶ export-event ─▶ hms-runner
+                                     └─────▶ resample-catalog   (planner)        (per CC event)
 ```
 
 Each arrow is a `depends-on` between compute manifests of one event: the downstream manifest declares the upstream
-output key as an input data source. `seed-generator` writes `seeds.json`; `sample-events` reads it with
-`seed_source: seeds-json`, one job per CC event writing that event's one recipe row
-(`manifests/compute/local-loop-cc.compute.json`); `master_seed` runs one whole-run job.
+output key as an input data source. `sample-events` decides the whole run once from `master_seed`; with the
+`recipe_slices` output it is the planner of a cloud-compute run, and each CC event's `export-event` reads its own
+rows from the slices (`manifests/compute/local-loop-plan.compute.json`).
 `hms-runner` reads a data source named `storms` holding `storms.csv` rows (`event_number, storm_path, x, y,
 storm_type, storm_date, basin_path`), which `export-event` writes with `stochastics.exports.storms_csv`.
 `hms-runner` 6ebfd39 (`SSTTable`) keeps only rows of exactly seven columns, so the event weight and multiplier
@@ -139,8 +139,7 @@ The loop has been run with Docker Desktop on Windows, cccli built from cloudcomp
 `motoserver/moto:5.0.28`, and an image whose self-check reported the interim `Numerics.dll` (SHA-256
 `209e7dbd…f5d4e921`). The seeder puts the shg-storms AORC chunk cache at `simulations/catalog/aorc-cache/`, the
 fixture's 1980 store into the mirror bucket `aorc-mirror`, the mode2 records under the `mode2-fixture` study, the slam
-fixture under the `slam-fixture` study and the twelve-event `seeds.json` (numbered from 0) under the studies that
-read it.
+fixture under the `slam-fixture` study.
 
 **The event loop** (`local-loop.compute.json`, one event, `CC_EVENT_NUMBER=1`): eight jobs, every one computed, cccli
 exit 0.
@@ -170,19 +169,10 @@ exit 0.
   `tests/test_domain_selection.py` runs it, and builds the chosen domain's scan geometry with the engine on the slam
   fixture's cache.
 
-**The per-event loop** (`local-loop-cc.compute.json`): twelve CC events (0 to 11), 24 jobs, every one computed,
-cccli exit 0. Each event writes its one-row `cc-per-event` recipe at `recipes/cc-run/events/<n>/`
-(storm-transposition) and `recipes/mode2-run/events/<n>/` (rainfall-frequency); every job's seed-generator alignment
-is `aligned` (events numbered from 0). `local-loop/fan_in.py` then enumerates both runs by key template and
-assembles them with the engine's fan-in:
-
-| Run | Events | Absent | Sum of weights |
-|---|---|---|---|
-| storm-transposition (1 realization of 12) | 12 | none | 1.0 |
-| rainfall-frequency (3 realizations of 4) | 12 | none | 3.0 (1 per realization) |
-
-No event has routed responses in the loop, so each is a missing event in the table (`missing_events` 12); with
-the responses a model routes, `assemble-frequency` assembles the run's curves.
+**The planned loop** (`local-loop-plan.compute.json`): six CC events (1 to 6) over the shg-storms planner and its
+slices. Its jobs run under `run-local` in the test suite (`tests/test_fan_out.py`: the planner's recipe and slices
+equal a direct `write_slices`, and every event job's HEC files equal the whole recipe's export of that row); the
+compute file has not yet been run with cccli. `local-loop/fan_in.py` then lists the jobs the fan-in reads.
 
 **Reruns.** Running either compute again (new payload identifiers) skips every job: each logs "outputs of run … are
 complete", and cccli exits 0.

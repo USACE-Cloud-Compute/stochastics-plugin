@@ -2,30 +2,34 @@
 
 The action is a thin layer over ``stochastics.postprocess`` (``docs/design/assemble-frequency-input-contract.md``):
 
-- the events: a whole-run recipe (``recipe``, ``stochastics.recipe.parquet.read_recipe``) or the one-row recipes
-  of a ``cc-per-event`` run (``event_recipes``, fetched for every event number of the run from a key template);
-- the responses: ``stochastics.responses`` 1.0 Parquet (``responses`` for a whole run, ``event_responses`` per CC
-  event) or hms-runner's peak table of one exported duration (``peaks`` merged over the run, ``event_peaks`` per
-  CC event; ``peak_duration_steps``), which ``stochastics_plugin.actions._peaks`` lays over the recipe as responses;
-- the table: ``stochastics.postprocess.table.EventTable.from_recipe`` for a whole run, and for a CC run
-  ``stochastics_plugin.cc_runs.gather_cc_events`` with ``stochastics.postprocess.cc_events`` (failed jobs from the
-  optional ``job_statuses``; absent events rebuilt only where the engine can);
+- the events: the run's recipe (``recipe``, ``stochastics.recipe.parquet.read_recipe``), the planner's recipe of a
+  cloud-compute run, which decides once and fans out, so every weight is read from it;
+- the responses: ``stochastics.responses`` 1.0 Parquet (``responses`` for the whole run, ``event_responses`` per
+  event job) or hms-runner's peak table of one exported duration (``peaks`` merged over the run, ``event_peaks`` per
+  event job; ``peak_duration_steps``), which ``stochastics_plugin.actions._peaks`` lays over the recipe as
+  responses. The per-job inputs are fetched for every job number of the run from a key template
+  (``first_event_number`` to ``first_event_number + realization_count x events_per_realization - 1``); a job whose
+  object is absent, or whose ``job_statuses`` entry is a failed status (``cc_runs.FAILED_STATUSES``), leaves its
+  rows' responses missing, read under ``missing_event_policy`` with their planned weights, for every design, weight
+  rule and mode. The optional ``slice_index`` (the plan's ``index.json``) checks the recipe, the numbering and the
+  job count against the plan;
+- the table: ``stochastics.postprocess.table.EventTable.from_recipe``;
 - the IID events (``iid-event`` scope) enter Poisson synthetic years. A recipe generated over synthetic years
-  carries them (``year_id``, ``counts.synthetic_years``; Stochastics draws the counts), and a cloud-compute run's
-  CC events carry their years for the fan-in. A recipe of a fixed event count carries none: the optional
+  carries them (``year_id``, ``counts.synthetic_years``; Stochastics draws the counts). A recipe of a fixed event
+  count carries none: the optional
   ``poisson_year_counts`` input is the explicit override that gives the count of every synthetic year (empty years
   included), the events filling the years in recipe row order as ``stochastics.sampling.annual.accumulate_years``
   lays them; it is refused beside a recipe that carries its years;
 - the measure: ``stochastics.postprocess.measures`` (``StratifiedAnnual``, ``AnnualMaximum``, ``PoissonEvents``;
   ``auto`` follows the recipe's weight scope), with the ordinary or self-normalized importance-sampling estimator,
   the plotting positions and the inversion of the annual reads;
-- the curves: ``stochastics.postprocess.assemble.assemble`` (or ``assemble_cc_events``), written in the
+- the curves: ``stochastics.postprocess.assemble.assemble``, written in the
   frequency-curve results contract 1.3 (``curves_table``, ``metadata_for``, ``write_frequency_curves``);
 - the optional Beta limits at an equivalent record length given as an input
   (``stochastics.postprocess.uncertainty.beta.beta_limits_at_erl``), one artifact per target;
 - a diagnostics document: the measure, the Kish effective sample size of every realization's event weights
-  (``stochastics.postprocess.errors.kish_effective_sample_size``), the missing and absent events, and the Beta
-  inputs with their provenance.
+  (``stochastics.postprocess.errors.kish_effective_sample_size``), the absent and failed jobs, and the Beta inputs
+  with their provenance.
 
 Every computation is a Stochastics call; this module reads the inputs and routes them.
 """
@@ -61,9 +65,8 @@ the program's placeholder input, recorded as such in the curves' metadata and th
 DIAGNOSTICS_CONTRACT = ("stochastics-plugin.assemble-frequency.diagnostics", "1.0")
 """The identifier and version of the diagnostics document."""
 
-_WHOLE_RUN = ("recipe",)
-_PER_EVENT = ("event_recipes",)
 _RESPONSE_SOURCES = ("responses", "peaks", "event_responses", "event_peaks")
+_PER_JOB = ("event_responses", "event_peaks")
 
 
 def _peak_duration(context: ActionContext) -> str:
@@ -95,7 +98,7 @@ def precheck(attributes: dict[str, Any]) -> None:
     ------
     ConfigurationError
         For an option of another measure, Beta options without ``uncertainty_method`` ``beta-erl``, an
-        ``erl_years`` without its provenance, or a per-event layout without its counts.
+        ``erl_years`` without its provenance, or per-job inputs without their counts.
     """
     a = attributes
     measure = a["measure"]
@@ -213,8 +216,108 @@ def _with_poisson_years(context: ActionContext, table: Any) -> Any:
     return dataclasses.replace(table, year_id=year_id, synthetic_years=len(counts))
 
 
-def _whole_run(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]:
-    """The event table of a whole-run recipe and its responses."""
+def _slice_index(context: ActionContext, recipe: Any) -> Any:
+    """The plan's slice index (``slice_index``), checked against the recipe and the job numbering; None without it."""
+    path = context.optional_input("slice_index")
+    if path is None:
+        return None
+    from stochastics.recipe.slices import SliceIndex
+
+    a = context.attributes
+    with reading_input("slice_index"):
+        index = SliceIndex.from_document(json.loads(path.read_text(encoding="utf-8")))
+        if index.recipe_fingerprint != recipe.fingerprint:
+            raise ValueError("The slice index cuts another recipe (its recipe_fingerprint differs).")
+    if int(a["first_event_number"]) != index.first_job_number:
+        raise ConfigurationError(f"first_event_number {a['first_event_number']} is not the planned run's "
+                                 f"({index.first_job_number}, the slice index's first_job_number).")
+    if any(name in context.inputs for name in _PER_JOB) and len(run_event_numbers(a)) != index.jobs:
+        raise ConfigurationError(f"realization_count x events_per_realization is {len(run_event_numbers(a))} job "
+                                 f"numbers; the planned run has {index.jobs} jobs (the slice index's jobs).")
+    if _given(a, ("event_number_offset",)) and int(a["event_number_offset"]) != index.first_job_number:
+        raise ConfigurationError(f"event_number_offset {a['event_number_offset']} is not the planned run's peak "
+                                 f"numbering ({index.first_job_number}, the slice index's first_job_number).")
+    return index
+
+
+def _failed_numbers(context: ActionContext) -> set[int]:
+    """The job numbers whose ``job_statuses`` entry is a failed status."""
+    from stochastics_plugin.cc_runs import FAILED_STATUSES
+
+    return {number for number, status in _job_statuses(context).items() if status.upper() in FAILED_STATUSES}
+
+
+def _job_responses(context: ActionContext, recipe: Any, failed: set[int]) -> tuple[Any, list[Path], dict[str, Any]]:
+    """Every event job's responses (``event_responses``) gathered into the run's responses, failed jobs left out."""
+    from stochastics.responses.model import ResponseTable, RoutedResponses
+    from stochastics.responses.parquet import read_responses
+
+    numbers = run_event_numbers(context.attributes)
+    root = context.inputs["event_responses"]["default"]
+    files: list[Path] = []
+    parts = []
+    absent: list[int] = []
+    for number in numbers:
+        found = _files(root / str(number))
+        if not found:
+            absent.append(number)
+            continue
+        files.extend(found)
+        if number in failed:
+            continue
+        with reading_input("event_responses"):
+            parts.append(read_responses([str(p) for p in found]))
+    if not parts:
+        raise InputError("No event job left responses; there is nothing to assemble.", data_source="event_responses")
+    with reading_input("event_responses"):
+        metadata = parts[0].metadata
+        for part in parts[1:]:
+            if part.metadata != metadata:
+                raise ValueError("The event jobs' responses carry different metadata: they were routed from other "
+                                 "recipes or models.")
+        columns = {name: np.concatenate([np.asarray(part.table[name]) for part in parts])
+                   for name in parts[0].table.names}
+        responses = RoutedResponses(metadata, ResponseTable(columns))
+    return responses, files, {"jobs": len(numbers), "absent_job_numbers": absent,
+                              "failed_job_numbers": sorted(failed & set(numbers))}
+
+
+def _job_peaks(context: ActionContext, failed: set[int]) -> tuple[dict[str, Any], list[Path], dict[str, Any]]:
+    """Every event job's peak table (``event_peaks``) merged into the run's tables, failed jobs left out."""
+    numbers = run_event_numbers(context.attributes)
+    duration = _peak_duration(context)
+    root = context.input("event_peaks")
+    files: list[Path] = []
+    rows: dict[int, Any] = {}
+    pathnames: tuple[str, ...] | None = None
+    absent: list[int] = []
+    for number in numbers:
+        found = _files(root / str(number))
+        if not found:
+            absent.append(number)
+            continue
+        files.extend(found)
+        table = _peaks.read_peak_table(found[0], "event_peaks")
+        if pathnames is None:
+            pathnames = table.pathnames
+        elif table.pathnames != pathnames:
+            raise InputError(f"Event job {number}'s peak table names other pathnames than the run's.",
+                             data_source="event_peaks")
+        if number in failed:
+            continue
+        for event, values in table.rows.items():
+            if event in rows:
+                raise InputError(f"Event number {event} appears in more than one job's peak table.",
+                                 data_source="event_peaks")
+            rows[event] = values
+    if pathnames is None:
+        raise InputError("No event job left a peak table; there is nothing to assemble.", data_source="event_peaks")
+    record = {"jobs": len(numbers), "absent_job_numbers": absent, "failed_job_numbers": sorted(failed & set(numbers))}
+    return {duration: _peaks.PeakTable(pathnames, rows)}, files, record
+
+
+def _run_table(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]:
+    """The event table of the run's recipe and its responses (whole, or gathered over the event jobs)."""
     from stochastics.postprocess.table import EventTable
     from stochastics.recipe.parquet import read_recipe
     from stochastics.responses.parquet import read_responses
@@ -222,22 +325,41 @@ def _whole_run(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]
     a = context.attributes
     with reading_input("recipe"):
         recipe = read_recipe(context.input("recipe"))
+    index = _slice_index(context, recipe)
+    offset = int(a["event_number_offset"]) if index is None else index.first_job_number
+    failed = _failed_numbers(context)
+    record: dict[str, Any] = {"layout": "whole-run" if index is None else "planned"}
     if "responses" in context.inputs:
         path = context.input("responses")
         files = [path] if path.is_file() else _files(path)
         with reading_input("responses"):
             responses = read_responses([str(p) for p in files])
+    elif "event_responses" in context.inputs:
+        responses, files, gathered = _job_responses(context, recipe, failed)
+        record.update(gathered)
     else:
-        tables = _merged_peaks(context)
-        files = [context.input("peaks")]
-        numbers = _event_numbers_of(recipe, int(a["event_number_offset"]))
+        if "peaks" in context.inputs:
+            tables, files = _merged_peaks(context), [context.input("peaks")]
+        else:
+            tables, files, gathered = _job_peaks(context, failed)
+            record.update(gathered)
+        numbers = _event_numbers_of(recipe, offset)
         _check_peak_numbers(tables, set(numbers.tolist()))
         responses = _converted(recipe, tables, numbers, a)
     with reading_input("responses"):
         table = EventTable.from_recipe(recipe, responses, targets=a.get("targets"))
     if table.weight_scope == "iid-event":
         table = _with_poisson_years(context, table)
-    return table, files, {"layout": "whole-run", "events": int(len(table.event_index))}
+    from stochastics.postprocess.table import CHANNEL_MISSING
+
+    record.update({"events": int(len(table.event_index)),
+                   "missing_events": int(np.count_nonzero(np.any(np.asarray(table.channel) == CHANNEL_MISSING,
+                                                                 axis=1)))})
+    if index is not None:
+        record.update({"recipe_slices": {"jobs": index.jobs, "rows_per_job": index.rows_per_job,
+                                         "first_job_number": index.first_job_number,
+                                         "index_fingerprint": index.fingerprint}})
+    return table, files, record
 
 
 def _job_statuses(context: ActionContext) -> dict[int, str]:
@@ -250,77 +372,6 @@ def _job_statuses(context: ActionContext) -> dict[int, str]:
         if not isinstance(document, dict):
             raise ValueError("job_statuses must be a JSON object of event number to status.")
         return {int(number): str(status) for number, status in document.items()}
-
-
-def _per_event(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]:
-    """The event table of a ``cc-per-event`` run (``gather_cc_events``) and its responses."""
-    from stochastics.recipe.parquet import read_recipe
-    from stochastics.responses.parquet import write_responses
-
-    from stochastics_plugin.cc_runs import gather_cc_events
-
-    a = context.attributes
-    if "poisson_year_counts" in context.inputs:
-        raise ConfigurationError("A cloud-compute run's CC events carry their own synthetic years; "
-                                 "poisson_year_counts overrides only a whole-run recipe of a fixed event count.",
-                                 data_source="poisson_year_counts")
-    numbers = run_event_numbers(a)
-    recipes = context.input("event_recipes")
-    converted = context.work_directory / "converted-responses"
-    files: list[Path] = []
-    merged = _merged_peaks(context) if "peaks" in context.inputs else None
-    if merged is not None:
-        _check_peak_numbers(merged, set(numbers))
-        files.append(context.input("peaks"))
-
-    def recipe_of(number: int) -> Path | None:
-        path = recipes / str(number)
-        return path if path.is_dir() else None
-
-    def responses_of(number: int) -> Path | None:
-        if "event_responses" in context.inputs:
-            found = _files(context.inputs["event_responses"]["default"] / str(number))
-            files.extend(found)
-            return found[0] if found else None
-        tables = merged
-        if tables is None:
-            found = _files(context.input("event_peaks") / str(number))
-            if not found:
-                return None
-            files.extend(found)
-            tables = {_peak_duration(context): _peaks.read_peak_table(found[0], "event_peaks")}
-        if not any(number in table.rows for table in tables.values()):
-            return None
-        with reading_input("event_recipes"):
-            recipe = read_recipe(recipes / str(number))
-        responses = _converted(recipe, tables, np.full(recipe.events().rows, number, dtype=np.int64), a)
-        path = converted / f"{number}.responses.parquet"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with refusals("writing the converted responses"):
-            write_responses(path, responses)
-        return path
-
-    for number in numbers:
-        path = recipe_of(number)
-        if path is None:
-            continue
-        with reading_input("event_recipes"):
-            recipe = read_recipe(path)
-        if "cc_event" not in (recipe.manifest.configuration or {}):
-            raise ConfigurationError(
-                f"CC event {number}'s recipe (design {recipe.manifest.design!r}) carries no position in its run "
-                "(configuration.cc_event): generate the event-sampler CC events with synthetic_years, whose recipes "
-                "carry it.", data_source="event_recipes")
-        break
-    gathered = gather_cc_events(numbers, int(a["first_event_number"]), int(a["events_per_realization"]),
-                                int(a["realization_count"]), recipe_of, responses_of,
-                                job_statuses=_job_statuses(context))
-    run = gathered.table(targets=a.get("targets"))
-    record = {"layout": "cc-per-event", "events": len(numbers),
-              "absent_event_numbers": gathered.absent_event_numbers,
-              "missing_response_event_numbers": gathered.missing_response_event_numbers,
-              "failed_events": [list(pair) for pair in gathered.failed_events]}
-    return run, files, record
 
 
 def _kish(table: Any) -> list[float]:
@@ -359,37 +410,25 @@ def run(context: ActionContext) -> None:
         The ``assemble-frequency`` context: the events, the responses and the ``frequency_curves`` output.
     """
     from stochastics.postprocess.assemble import assemble
-    from stochastics.postprocess.cc_events import CcEventTable, assemble_cc_events
     from stochastics.postprocess.results import curves_table, metadata_for, write_frequency_curves
     from stochastics.postprocess.uncertainty.beta import beta_limits_at_erl
 
     a = context.attributes
     precheck(a)
-    whole = [name for name in _WHOLE_RUN if name in context.inputs]
-    per_event = [name for name in _PER_EVENT if name in context.inputs]
     responses = [name for name in _RESPONSE_SOURCES if name in context.inputs]
-    if len(whole) + len(per_event) != 1:
-        raise ConfigurationError("Give exactly one of the inputs recipe (a whole run) and event_recipes (a "
-                                 "cc-per-event run).", data_source="recipe")
-    allowed = ("responses", "peaks") if whole else ("event_responses", "event_peaks", "peaks")
-    if len(responses) != 1 or responses[0] not in allowed:
-        raise ConfigurationError(f"Give exactly one responses input of {', '.join(allowed)}; got "
+    if len(responses) != 1:
+        raise ConfigurationError(f"Give exactly one responses input of {', '.join(_RESPONSE_SOURCES)}; got "
                                  f"{', '.join(responses) or 'none'}.", data_source=responses[0] if responses else None)
-    if whole:
-        source, files, record = _whole_run(context)
-        table = source
-    else:
-        source, files, record = _per_event(context)
-        table = source.table
-        record.update({key: value for key, value in source.provenance.items() if key != "events_fingerprint"})
+    if "job_statuses" in context.inputs and responses[0] not in _PER_JOB:
+        raise ConfigurationError("job_statuses names failed event jobs; it belongs to event_responses and "
+                                 "event_peaks.", data_source="job_statuses")
+    table, files, record = _run_table(context)
     measure = _measure(a, table.weight_scope)
     grids = _grids(a)
     targets = list(a["targets"]) if "targets" in a else list(table.targets)
 
     def curves(selected: list[str] | None = None) -> Any:
         with refusals("the frequency-curve assembly"):
-            if isinstance(source, CcEventTable):
-                return assemble_cc_events(source, measure, targets=selected, **grids)
             return assemble(table, measure, targets=selected, **grids)
 
     directory = context.output("frequency_curves")

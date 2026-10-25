@@ -1,5 +1,5 @@
 {
-  "manifest_name": "stochastics-sample-events-cc",
+  "manifest_name": "stochastics-sample-events-plan",
   "plugin_definition": "stochastics-plugin-local",
   "command": [
     "stochastics-plugin",
@@ -17,7 +17,7 @@
   ],
   "inputs": {
     "payload_attributes": {
-      "study": "six-storm-fixture",
+      "study": "shg-storms-fixture",
       "scenario": "baseline",
       "output_root": "simulations"
     },
@@ -25,7 +25,7 @@
       {
         "name": "catalog",
         "paths": {
-          "default": "{ATTR::scenario}/data/catalog/synthetic-six-storm.pyhcatlg"
+          "default": "{ATTR::scenario}/data/catalog/shg-storms.pyhcatlg"
         },
         "data_paths": {},
         "store_name": "FFRD"
@@ -45,14 +45,6 @@
         },
         "data_paths": {},
         "store_name": "FFRD"
-      },
-      {
-        "name": "seeds",
-        "paths": {
-          "default": "{ATTR::scenario}/{ATTR::output_root}/seeds-12.json"
-        },
-        "data_paths": {},
-        "store_name": "FFRD"
       }
     ]
   },
@@ -60,7 +52,15 @@
     {
       "name": "recipe",
       "paths": {
-        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/cc-run/events/{ENV::CC_EVENT_NUMBER}"
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/shg-plan/recipe"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "recipe_slices",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/shg-plan/slices"
       },
       "data_paths": {},
       "store_name": "FFRD"
@@ -70,18 +70,18 @@
     {
       "name": "sample-events",
       "type": "sample-events",
-      "description": "Decide this CC event's one recipe row of a 12-event storm-transposition run (2 strata x 6, cc-per-event) from its seeds.json entry.",
+      "description": "Plan the run once: decide the whole recipe of the three SHG storms (uniform design, two strata of three events) at the master seed and cut it into slices of two event jobs, job 0 numbered 1. Later CC events find its marker and skip.",
       "attributes": {
         "transposition_design": "{\"type\": \"UniformTranspositionDesign\", \"strata_count\": 2}",
-        "events_per_stratum": "6",
+        "events_per_stratum": "3",
+        "master_seed": "20261022",
         "time_step_hours": "1",
-        "window_steps": "5",
+        "window_steps": "6",
         "critical_duration_hours": "1",
-        "unit_system": "Metric",
-        "polygon_coordinate_reference_system": "TEST",
-        "seed_source": "seeds-json",
-        "event_number": "{ENV::CC_EVENT_NUMBER}",
-        "first_event_number": "0"
+        "unit_system": "USCustomary",
+        "polygon_coordinate_reference_system": "EPSG:5070",
+        "first_event_number": "1",
+        "events_per_slice": "2"
       },
       "stores": [],
       "inputs": [],

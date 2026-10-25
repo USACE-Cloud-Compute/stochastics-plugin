@@ -1,5 +1,5 @@
 {
-  "name": "stochastics-plugin local loop, cc-per-event",
+  "name": "stochastics-plugin local loop, a planned cloud-compute run",
   "provider": {
     "type": "docker",
     "concurrency": 1,
@@ -10,14 +10,14 @@
   ],
   "event": {
     "compute-manifests": [
-      "sample-events-cc.json",
-      "sample-events-mode2-cc.json"
+      "sample-events-plan.json",
+      "export-event-slices.json"
     ]
   },
   "generator": {
     "type": "array",
-    "start": 0,
-    "end": 11
+    "start": 1,
+    "end": 6
   },
   "secrets-manager": {
     "type": "env",

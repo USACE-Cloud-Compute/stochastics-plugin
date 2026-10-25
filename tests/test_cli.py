@@ -66,8 +66,8 @@ def test_a_configuration_refusal_ends_with_one_terminal_record(tmp_path: Path, s
     assert len(terminal) == 1 and "domain_bootstrap_seed" in terminal[0] and "exit_code=2" in terminal[0]
 
 
-def test_seeds_json_decides_the_events_row(tmp_path: Path, store_root: Path) -> None:
-    assert _run_local(PAYLOADS / "sample-events-seeds.payload.json", store_root, tmp_path / "work") == 0
+def test_the_planner_writes_the_recipe_and_its_slices(tmp_path: Path, store_root: Path) -> None:
+    assert _run_local(PAYLOADS / "sample-events-plan.payload.json", store_root, tmp_path / "work") == 0
 
 
 def test_unset_environment_template_is_a_configuration_error(tmp_path: Path, monkeypatch) -> None:

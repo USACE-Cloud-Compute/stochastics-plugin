@@ -46,21 +46,6 @@ def _whole(**attributes: Any) -> dict[str, Any]:
     return document
 
 
-def mode2_event_document(number: int, *, rule: str = "midpoint", **attributes: Any) -> dict[str, Any]:
-    """A PointEstimate cc-per-event Mode 2 job of a one-realization run (2 bins x 2 events, numbered from 0)."""
-    document = payload_document("rainfall-frequency-seeds")
-    action = document["actions"][0]
-    values = action["attributes"]
-    for name in ("areal_reduction_uncertainty", "run_seed"):
-        values.pop(name)
-    values.update({"uncertainty_mode": "PointEstimate", "realization_count": "1", "event_number": str(number),
-                   "magnitude_stratification": json.dumps({**MAGNITUDE, "rule": rule})})
-    values.update({k: v if isinstance(v, str) else json.dumps(v) for k, v in attributes.items()})
-    action["outputs"][0]["paths"]["default"] = ("{ATTR::scenario}/{ATTR::output_root}/recipes/mode2-run/events/"
-                                                f"{number}")
-    return document
-
-
 def _engine(mode: str = "PointEstimate", **changes: Any) -> Any:
     """The direct generator call on the fixture's records (the summary and units documents)."""
     from stochastics.contracts import ForcingUnitsDocument, PatternSummaryDocument
@@ -140,47 +125,15 @@ def test_the_nureg_table_factor_and_its_warnings(tmp_path: Path) -> None:
     assert _recipe(store, "nureg").manifest.fingerprint == _engine(areal_reduction=factor).manifest.fingerprint
 
 
-def test_a_cc_event_is_the_engines_row(tmp_path: Path) -> None:
-    from stochastics.contracts import PatternsArchive
-    from stochastics.frequency.arf_table import ArealReductionFactor, ArealReductionSource
-    from stochastics.random import CloudComputeEvent, CloudComputeSeeds
-
-    store_root, store = mode2_store(tmp_path)
-    outcome, = _run(payload_document("rainfall-frequency-seeds"), store_root, tmp_path / "work")
-    recipe = _recipe(store, "mode2-run/events/5")
-    prepared = PatternsArchive.read(MODE2_FIXTURE / "patterns.stochastics-patterns").prepared
-    entry = json.loads((MODE2_FIXTURE / "seeds.json").read_text())[5]["seeds"]["stochastics-plugin"]
-    engine = _engine("FullUncertainty", grid=prepared.grid, patterns=prepared.summary, units=prepared.units,
-                     events_per_bin=2, master_seed=None, realizations=1,
-                     areal_reduction=ArealReductionFactor.from_dict({"fixed_factor": 0.9}),
-                     areal_reduction_uncertainty=ArealReductionSource.from_dict(
-                         json.loads((MODE2_FIXTURE / "areal-reduction-uncertainty.json").read_text())),
-                     cc_seeds=CloudComputeSeeds.from_seed_set(entry),
-                     cc_event=CloudComputeEvent(1, 4, 1, 3, 7346509873450981237))
-    assert recipe.manifest.fingerprint == engine.manifest.fingerprint
-    assert outcome.summary["cc_event"]["realization_index"] == 1 and outcome.summary["cc_event"]["stratum"] == 0
-
-
-def test_a_latin_hypercube_with_consumers_needs_the_run_seed(tmp_path: Path) -> None:
-    store_root, _ = mode2_store(tmp_path)
-    document = payload_document("rainfall-frequency-seeds")
-    del document["actions"][0]["attributes"]["run_seed"]
-    with pytest.raises(ConfigurationError, match="run_seed") as caught:
-        _run(document, store_root, tmp_path / "work")
-    assert caught.value.exit_code == 2
-
-
 @pytest.mark.parametrize(("attributes", "match"), [
     ({"events_per_stratum": "3"}, "storm-transposition family"),
-    ({"uncertainty_mode": "Predictive"}, "Predictive"),
     ({"realization_count": "2", "uncertainty_mode": "PointEstimate"}, "one realization"),
     ({"drainage_area": "40"}, "do not apply"),
     ({"magnitude_stratification": {"type": "SeverityBands"}}, "magnitude_stratification"),
-    ({"event_number": "12"}, "outside the run"),
 ])
 def test_precheck_refusals_exit_2(tmp_path: Path, attributes: dict, match: str) -> None:
     store_root, _ = mode2_store(tmp_path)
-    document = payload_document("rainfall-frequency-seeds")
+    document = payload_document("rainfall-frequency")
     action = document["actions"][0]["attributes"]
     action.update({k: v if isinstance(v, str) else json.dumps(v) for k, v in attributes.items()})
     with pytest.raises(ConfigurationError, match=match) as caught:
@@ -229,13 +182,6 @@ def test_an_unrepresentable_value_exits_6_and_a_broken_binding_exits_1(tmp_path:
     assert caught.value.exit_code == 1
 
 
-def test_the_payloads_rule_reaches_the_per_event_rows(tmp_path: Path) -> None:
-    store_root, store = mode2_store(tmp_path)
-    outcome, = _run(mode2_event_document(3, rule="importance_weighted"), store_root, tmp_path / "work")
-    assert outcome.summary["cc_event"]["within_stratum_weights"] == "raw-times-mass-share"
-    assert _recipe(store, "mode2-run/events/3").manifest.counts.events_per_realization == 1
-
-
 @pytest.mark.parametrize(("error", "code"), [(NotImplementedError("scheme not supported"), 2),
                                              (RecursionError("deep"), 1)], ids=["not-implemented", "recursion"])
 def test_runtime_errors_that_are_not_unrepresentable_values_keep_their_class(error: BaseException, code: int,
@@ -252,10 +198,3 @@ def test_runtime_errors_that_are_not_unrepresentable_values_keep_their_class(err
     with pytest.raises(BaseException) as caught:
         _mode2._generate()
     assert int(classify(caught.value).code) == code
-
-
-def test_the_events_per_realization_come_from_the_engine(tmp_path: Path, spy) -> None:
-    calls = spy("stochastics.recipe.rainfall", "magnitude_events_per_realization")
-    store_root, _ = mode2_store(tmp_path)
-    outcome, = _run(payload_document("rainfall-frequency-seeds"), store_root, tmp_path / "work")
-    assert calls and calls[0][0][1] == 2 and outcome.summary["cc_event"]["event_count"] == 4

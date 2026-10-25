@@ -12,7 +12,6 @@ Stochastics call (`src/stochastics_plugin/actions/sample_events.py`, `src/stocha
 | `catalog` | the catalog blob (`stochastics.catalog.blob.load_blob`) |
 | `watershed`, `transposition_domain` | GeoJSON polygons in `polygon_coordinate_reference_system` |
 | `prepared` (optional) | the `prepare` action's cache of the same binding (`load_prepared`) |
-| `seeds` (`seed_source: seeds-json`) | `seeds.json` from seed-generator-plugin |
 
 The model grid is `GridDeclaration(time_step_hours, window_steps, critical_duration_hours,
 antecedent_offset_steps, unit_system)`; all three of the first attributes are required.
@@ -56,21 +55,16 @@ parent's critical duration with one. A plain sampler (no parent, one band, no pr
 with unit likelihood ratios; band proposals and the parent strata are importance sampling with likelihood-ratio
 weights, and the fixed-quota parent scopes are stratified quadrature.
 
-## 3. Seeds
+## 3. Seeds and cloud compute
 
-- `master-seed`: one job writes the whole run. The fixed-quota designs draw the driver's streams; the
-  event-sampler generators draw their own streams (`INDEPENDENT_EVENT_STREAMS`, `ANNUAL_MAXIMA_STREAMS`,
+- `master-seed` (the only seed source): one job writes the whole run. The fixed-quota designs draw the driver's
+  streams; the event-sampler generators draw their own streams (`INDEPENDENT_EVENT_STREAMS`, `ANNUAL_MAXIMA_STREAMS`,
   `PARENT_EVENT_STREAMS`) from `master_seed`, layout `engine-single-pass`.
-- `seeds-json`: one job per CC event, layout `cc-per-event`. A fixed-quota event is one recipe row at the offset
-  `event_number - first_event_number` (see `docs/stubs.md`). An event-sampler event is one storm occurrence (one
-  synthetic year for annual maxima) whose uniforms come from the event seed; its offset lies in
-  `[0, event_count)` and it reads no realization seed. With `synthetic_years` the event also carries its position
-  (`cc_event`), which `assemble-frequency` fans in: an IID run needs `run_seed`, the seed of its Poisson years, and
-  has exactly `stochastics.recipe.sst.poisson_year_counts(sampler, synthetic_years, run_seed=run_seed).sum()` CC
-  events (the offset must lie below that total); an annual run's CC event is synthetic year `offset` of
-  `synthetic_years`. The fixed-quota parent scopes need equal counts per bin
-  and run with `master-seed` only; one CC event of the parent strata is a `ParametricTranspositionDesign` carrying
-  `magnitude` under `fixed-quota`.
+- A cloud-compute run decides once: the same job, with the `recipe_slices` output, cuts the recipe into slices
+  (`stochastics.recipe.slices.write_slices`), and each CC event's `export-event` reads its job's rows from them.
+  Every generator and design is planned the same way: a fixed-quota event job reads one recipe row, an IID job one
+  storm occurrence with its synthetic year, an annual-maxima job one synthetic year, each with the planner's
+  weights. The retired `seeds-json` source is refused by the schema.
 
 ## 4. Refusals (exit 2, before any input is fetched unless noted)
 
@@ -80,7 +74,7 @@ weights, and the fixed-quota parent scopes are stratified quadrature.
 | `transposition_design`, `events_per_stratum`, `knowledge_group_count`, `realizations_per_chunk`, `minimum_basin_depth` or `basin_hit_probability` with an event-sampler generator | `ConfigurationError` |
 | `event_sampler`, `event_count`, `below_threshold` or `parent_strata` with `fixed-quota`, or any of them (or a `transposition_generator` other than the default) in a rainfall-frequency payload | `ConfigurationError` |
 | `below_threshold` with `iid-events`; `parent_strata` outside `parent-events`; `annual-maxima` or `parent-events` without `event_sampler.parent` | `ConfigurationError` |
-| `parent_strata.proposal_probabilities` with a fixed-quota scope; a fixed-quota parent scope with `seeds-json` or `synthetic_years`; not exactly one of `event_count` and `synthetic_years`; `run_seed` with an event-sampler generator other than an IID scope with `synthetic_years`, or its absence there under `seeds-json`; a CC event outside the run | `ConfigurationError` |
+| `parent_strata.proposal_probabilities` with a fixed-quota scope; a fixed-quota parent scope with `synthetic_years`; not exactly one of `event_count` and `synthetic_years` | `ConfigurationError` |
 | a parent, stratification or sampler the engine refuses (for example a fixed-quota `event_count` that is not a multiple of the bin count), at generation | `ConfigurationError` |
 | an `event_manifest` output with an event-sampler generator (the view lists the fixed-quota designs' events), at run start | `ConfigurationError` |
 

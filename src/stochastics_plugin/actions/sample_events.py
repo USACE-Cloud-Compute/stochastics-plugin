@@ -26,16 +26,14 @@ precheck and generator, and one more value of the schema's ``recipe_design_famil
 
 The recipe is written with ``stochastics.recipe.parquet.write_recipe``.
 
-Seeds (``seed_source``):
-
-- ``master-seed``: one job decides the whole run from ``master_seed`` (layouts ``engine-single-pass`` for
-  ``PointEstimate`` and ``Predictive``, ``engine-full-uncertainty`` for ``FullUncertainty``);
-- ``seeds-json``: one job per CC event decides that event's one recipe row (layout ``cc-per-event``, split design
-  §9.3): the event's seeds from ``seeds.json`` (``CloudComputeSeeds.from_seed_set``), its position from the offset
-  ``event_number - first_event_number`` (``stochastics_plugin.cc_runs``), the run's ``run_seed`` attribute, and
-  the generator's ``cc_seeds``/``cc_event``. ``PointEstimate``, or ``FullUncertainty`` with the event's realization
-  of ``realization_count``; ``Predictive`` is whole-run only. The recipe key carries the event number
-  (``recipes/<run>/events/{ENV::CC_EVENT_NUMBER}/``).
+One job decides the whole run from ``master_seed`` (layouts ``engine-single-pass`` for ``PointEstimate`` and
+``Predictive``, ``engine-full-uncertainty`` for ``FullUncertainty``), whatever runs it next. A cloud-compute run
+decides once and fans out: this action is its planner, and the optional ``recipe_slices`` output cuts the recipe into
+per-block slice files (``stochastics.recipe.slices.write_slices``: ``events_per_slice`` rows each, jobs of
+``rows_per_job`` rows, job 0 numbered ``first_event_number``), which its ``export-event`` jobs read one at a time;
+``assemble-frequency`` joins every job's responses with this recipe. No other job draws, so the run is the whole run
+bit for bit. A single-pass plan of more than ``stochastics.recipe.slices.PLANNER_ROW_LIMIT`` rows is written only cut
+into whole-strata chunks (``strata_per_chunk``).
 """
 
 from __future__ import annotations
@@ -46,7 +44,6 @@ from typing import Any
 
 from stochastics_plugin.actions import _chains, _mode1, _mode2, _secondaries, _sst_events
 from stochastics_plugin.actions._engine import bind_geometry, design_sub_basins, storm_dates
-from stochastics_plugin.cc_runs import cc_position, check_run_alignment, read_cc_seeds
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
@@ -74,15 +71,8 @@ def _design(attributes: dict[str, Any]) -> Any:
         return TranspositionSamplingDesign.from_dict(attributes["transposition_design"])
 
 
-def _reads_realization_seed(attributes: dict[str, Any]) -> bool:
-    """Whether a storm-transposition CC event draws from its realization seed: a FullUncertainty run with a
-    knowledge-uncertainty source (the year-block catalog bootstrap). Without one the realizations differ only in
-    their aleatory draws, which come from the event seed."""
-    return attributes["uncertainty_mode"] == "FullUncertainty" and attributes["catalog_uncertainty"] != "none"
-
-
 def precheck(attributes: dict[str, Any]) -> None:
-    """Refuse, before any input is fetched, what the families and seed sources cannot serve (exit 2).
+    """Refuse, before any input is fetched, what the families cannot serve (exit 2).
 
     Parameters
     ----------
@@ -94,17 +84,13 @@ def precheck(attributes: dict[str, Any]) -> None:
     ConfigurationError
         For a request the action refuses (exit 2); a stub is an ``UnsupportedRequestError``.
     """
-    mode, per_event = attributes["uncertainty_mode"], attributes["seed_source"] == "seeds-json"
-    if per_event and mode == "Predictive":
-        raise ConfigurationError("uncertainty_mode 'Predictive' draws one knowledge value per event of one whole-run "
-                                 "recipe; it runs with seed_source 'master-seed' only.")
+    mode = attributes["uncertainty_mode"]
     if mode != "FullUncertainty" and int(attributes["realization_count"]) != 1:
         raise ConfigurationError(f"A {mode} run holds one realization; realization_count is "
                                  f"{attributes['realization_count']}.")
-    if not per_event:
-        stray = [name for name in ("run_seed", "seed_generator_events_per_realization") if name in attributes]
-        if stray:
-            raise ConfigurationError(f"{', '.join(stray)} belong to seed_source 'seeds-json'.")
+    if "strata_per_chunk" in attributes and mode == "FullUncertainty":
+        raise ConfigurationError("strata_per_chunk cuts a single-pass recipe; a FullUncertainty recipe is cut into "
+                                 "whole realizations (realizations_per_chunk).")
     family = attributes["recipe_design_family"]
     owned = _mode2.set_attributes(attributes, tuple(FAMILY_ATTRIBUTES))
     foreign = [name for name in owned if family not in FAMILY_ATTRIBUTES[name]]
@@ -124,9 +110,6 @@ def _precheck_storm_transposition(attributes: dict[str, Any]) -> None:
     _sst_events.precheck(attributes)
     if _sst_events.is_event_sampler(attributes):
         return
-    if attributes["seed_source"] == "seeds-json" and _reads_realization_seed(attributes):
-        # The stratum count, hence E, is known only once the design is prepared; the run's numbering is not.
-        check_run_alignment(int(attributes["event_number"]), int(attributes["first_event_number"]))
     _design(attributes)
 
 
@@ -161,17 +144,7 @@ def _event_sampler(context: ActionContext) -> tuple[Any, Any]:
     binding = bind_geometry(context)
     kernels = _kernels(context, binding)
     sampler = _sst_events.prepared_sampler(a, kernels)
-    if a["seed_source"] == "seeds-json":
-        position = cc_position(int(a["event_number"]), int(a["first_event_number"]),
-                               _sst_events.cc_event_count(a, sampler), 1)
-        seeds, event = read_cc_seeds(context, position, a.get("run_seed"), realization_seed_used=False)
-        options: dict[str, Any] = {"cc_seeds": seeds}
-        if "synthetic_years" in a:
-            # The CC event's place in its run of synthetic years, which the fan-in reads.
-            options["cc_event"] = event
-    else:
-        options = {"master_seed": int(a["master_seed"])}
-    return _sst_events.recipe(a, sampler, _grid(a), options), binding
+    return _sst_events.recipe(a, sampler, _grid(a), int(a["master_seed"])), binding
 
 
 def _fixed_quota(context: ActionContext) -> tuple[Any, Any]:
@@ -183,21 +156,7 @@ def _fixed_quota(context: ActionContext) -> tuple[Any, Any]:
     design = _design(a)
     binding = bind_geometry(context)
     kernels = _kernels(context, binding, design_sub_basins(binding, design))
-    options: dict[str, Any] = {}
-    if a["seed_source"] == "seeds-json":
-        from stochastics.recipe.sst import fixed_quota_events_per_realization
-
-        # The prepared design's strata times the quota, as the generator prepares its own copy.
-        with refusals("the transposition design"):
-            events = fixed_quota_events_per_realization(design, binding.catalog, kernels,
-                                                        int(a["events_per_stratum"]))
-        position = cc_position(int(a["event_number"]), int(a["first_event_number"]), events,
-                               int(a["realization_count"]))
-        seeds, event = read_cc_seeds(context, position, a.get("run_seed"),
-                                     realization_seed_used=_reads_realization_seed(a))
-        options.update({"cc_seeds": seeds, "cc_event": event, "realizations": 1})
-    else:
-        options.update({"master_seed": int(a["master_seed"]), "realizations": int(a["realization_count"])})
+    options: dict[str, Any] = {"master_seed": int(a["master_seed"]), "realizations": int(a["realization_count"])}
     grid = _grid(a)
     with refusals("the transposition design or run configuration"):
         if a["catalog_uncertainty"] == "year-block-bootstrap":
@@ -223,22 +182,58 @@ def _check_inputs(context: ActionContext) -> None:
                                  f"is {family!r}.", data_source=foreign[0])
 
 
+def _check_plan(attributes: dict[str, Any], recipe: Any) -> Any:
+    """Cut a single-pass recipe into whole-strata chunks when asked, and refuse an oversized single chunk."""
+    from stochastics.recipe.slices import check_plan_size
+
+    with refusals("the recipe chunking"):
+        if "strata_per_chunk" in attributes:
+            recipe = recipe.rechunk(strata_per_chunk=int(attributes["strata_per_chunk"]))
+        counts = recipe.manifest.counts
+        check_plan_size(counts.realizations * counts.events_per_realization, recipe.manifest.mode,
+                        chunked=len(recipe.chunks) > 1)
+    return recipe
+
+
+def _write_slices(context: ActionContext, recipe: Any) -> None:
+    """Write the ``recipe_slices`` output and record its job layout in the summary."""
+    from stochastics.recipe.slices import write_slices
+
+    a = context.attributes
+    options: dict[str, Any] = {"first_job_number": int(a["first_event_number"])}
+    if "events_per_slice" in a:
+        options["events_per_slice"] = int(a["events_per_slice"])
+    if "rows_per_job" in a:
+        options["rows_per_job"] = int(a["rows_per_job"])
+    with refusals("the recipe slices"):
+        index = write_slices(recipe, context.output("recipe_slices"), **options)
+    context.summary["recipe_slices"] = {
+        "jobs": index.jobs, "rows_per_job": index.rows_per_job, "events_per_slice": index.events_per_slice,
+        "slices": len(index.slices), "first_job_number": index.first_job_number, "routed": index.routed,
+        "index_fingerprint": index.fingerprint}
+
+
 def run(context: ActionContext) -> None:
-    """Generate the recipe (and the event-manifest views) of the configured run or CC event.
+    """Generate the recipe (and the event-manifest views and the slices) of the configured run.
 
     Parameters
     ----------
     context : ActionContext
-        The ``sample-events`` context: the family's inputs and the ``recipe`` output.
+        The ``sample-events`` context: the family's inputs, the ``recipe`` output and the optional
+        ``event_manifest`` and ``recipe_slices`` outputs.
     """
     from stochastics.recipe.parquet import write_recipe
 
     a = context.attributes
     precheck(a)
     _check_inputs(context)
+    slicing = [name for name in ("events_per_slice", "rows_per_job") if name in a]
+    if slicing and not context.has_output("recipe_slices"):
+        raise ConfigurationError(f"{', '.join(slicing)} lay out the recipe_slices output; declare it.")
     recipe, binding = FAMILIES[a["recipe_design_family"]].generate(context)
     if a["recipe_design_family"] in _FREQUENCY_FAMILIES:
         recipe = _secondaries.apply(context, recipe)
+    recipe = _check_plan(a, recipe)
     with refusals("writing the recipe"):
         manifest = write_recipe(context.output("recipe"), recipe)
     counts = recipe.manifest.counts
@@ -249,11 +244,8 @@ def run(context: ActionContext) -> None:
                             "realizations": counts.realizations,
                             "events_per_realization": counts.events_per_realization,
                             "recipe_fingerprint": manifest.fingerprint})
-    cc = recipe.manifest.configuration.get("cc_event")
-    if cc is not None:
-        context.summary["cc_event"] = {key: cc.get(key) for key in (
-            "event_index", "event_count", "realization_index", "realization_count", "run_seed", "stratum",
-            "strata", "within_stratum_weights", "assembled_normalization")}
+    if context.has_output("recipe_slices"):
+        _write_slices(context, recipe)
     if context.has_output("event_manifest"):
         from stochastics.archive.manifest import write_event_manifest
         from stochastics.recipe.views import to_event_manifest
@@ -292,8 +284,8 @@ class Family:
     precheck : callable
         ``precheck(attributes)``: the family's refusals before any input is fetched (exit 2).
     generate : callable
-        ``generate(context) -> (recipe, binding or None)``: the recipe of the run or of the CC event, with the
-        catalog binding whose identity the summary records.
+        ``generate(context) -> (recipe, binding or None)``: the recipe of the run, with the catalog binding whose
+        identity the summary records.
     """
 
     precheck: Callable[[dict[str, Any]], None]

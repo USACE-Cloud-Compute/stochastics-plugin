@@ -132,44 +132,25 @@ lacks a needed chunk or store is an input error (exit 3); a record year without 
 no store holds a stamp (the 1979 store starts on 1979-02-01), is refused as one before any precipitation chunk is
 fetched.
 
-## Per-event seeding (Stochastics contracts revision 37)
+## Cloud compute: decide once, fan out (Stochastics contracts revision 45)
 
-`seed_source: seeds-json` is served by `sample-events` (both families) and `resample-catalog`: one CC event is one
-recipe row (layout `cc-per-event`). The plugin reads the event's entry of `seeds.json` (`read_seed_set`; `block_seed`
-required), hands it to `stochastics.random.CloudComputeSeeds.from_seed_set`, places the event with the offset
-formula of the Mode 2 contract (`offset = event_number - first_event_number`, `realization_index = offset // E`,
-`event_index = offset mod E`; E = strata x `events_per_stratum`, or bins x `events_per_magnitude_bin`;
-`resample-catalog` takes `events_per_realization`) and calls the generator with `cc_seeds` and
-`CloudComputeEvent(event_index, E, realization_index, realization_count, run_seed)` (`resample-catalog`:
-`cc_knowledge_draws`). `run_seed` is a payload attribute, one value for the whole run. The recipe key carries the
-event number: `recipes/<run>/events/{ENV::CC_EVENT_NUMBER}/`. `export-event` exports that one-row recipe with
-`event_index` the CC event number and `first_event_number` (required) the run's: its `storms.csv` row carries the
-CC event number, `first_event_number + realization_index x event_count + event_index` from the recipe's `cc_event`,
-which is the `EventNumber` hms-runner matches. A whole-run recipe exported per CC event numbers its rows
-`event_index + event_number_offset`, the offset defaulting to `first_event_number` when that is given (else 1), so
-the row of recipe event e is CC event e + `first_event_number`.
+A cloud-compute run has one planner: `sample-events` with the `recipe_slices` output decides the whole run at its
+`master_seed` and writes the whole recipe and its slices (`stochastics.recipe.slices.write_slices`, attributes
+`events_per_slice`, `rows_per_job`, `first_event_number`; `strata_per_chunk` chunks a single-pass recipe, which
+`check_plan_size` requires above 20,000,000 rows). Every CC event is one `export-event` job over `recipe_slices`
+(`recipe`: the planner's recipe directory, fetched without its event rows, input kind `recipe-tables`; `slices`:
+`index.json` and the one slice holding the job, input kind `slices`, fetched lazily through
+`ActionContext.fetch_deferred`), which reads its rows (`read_job`) and writes the per-event formats from them. The
+fan-in is `assemble-frequency` over the planner's recipe and every job's responses
+([docs/design/assemble-frequency-input-contract.md](design/assemble-frequency-input-contract.md)):
+`stochastics_plugin.cc_runs` keeps `cc_event_numbers` and `event_key`, which enumerate the run's job keys from a
+template (no listing), and `FAILED_STATUSES`; a missing or failed job leaves its rows' responses missing under their
+planned weights. `manifests/compute/sample-events-plan.json`, `export-event-slices.json` and
+`local-loop-plan.compute.json` are the worked manifests.
 
-seed-generator-plugin (bedc5f7, `seed-generator-model.go:29`) gives event n the realization seed of
-`floor(n / events_per_realization)`, counted from the CC event number. Wherever the recipe reads the realization
-seed (`FullUncertainty` with `catalog_uncertainty` or Mode 2, `resample-catalog`) a misaligned run is refused (exit 2) for every one of its events, at
-the precheck before any input is fetched: number the CC events from 0 (`first_event_number: 0`) with
-seed-generator's `events_per_realization` equal to E (`seed_generator_events_per_realization` declares it when it
-differs). Elsewhere the alignment is recorded in the summary. The check models seed-generator's `RealizationModel`
-(the `realization-seed-generation` action), the supported model; its `BlockModel` actions number events from 1 and
-size realizations by Poisson block counts, so their `seeds.json` serves only runs that read no realization seed.
-
-Refused (exit 2): `Predictive` with `seeds-json` (whole-run only), `realization_count` other than 1 outside
-`FullUncertainty`, an event outside `[0, R x E)`, `run_seed` without `seeds-json`, a Latin hypercube with consumers
-and no `run_seed` (the engine's `cc-seeds`). A seeds entry without `block_seed` is an input error (exit 3).
-
-The fan-in is this plugin's `assemble-frequency` action over `stochastics.postprocess`
-([docs/design/assemble-frequency-input-contract.md](design/assemble-frequency-input-contract.md)). Its run side is
-`stochastics_plugin.cc_runs`: `cc_event_numbers` and `event_key` enumerate the run's keys from a template (no
-listing), `gather_cc_events` reads each event's recipe and responses, takes the failed events from the job
-statuses, and refuses (exit 3, listing the event numbers) absent events whose weights depend on their own draws
-(anything but `weight-is-final` rows assembled self-normalized, e.g. `importance_weighted` Mode 2 bins); its
-`table()` is `stochastics.postprocess.cc_events.event_table_from_cc_events`. `assemble-frequency` uses it for a
-`cc-per-event` run, and `local-loop/fan_in.py` on the loop's per-event runs.
+The retired per-event seeding (`seed_source: seeds-json`, the `seeds` input, `seeds.json`, `run_seed`, the
+`cc-per-event` recipe layout) is refused: the schemas no longer accept the seed source, and Stochastics refuses a
+recipe of the retired layout wherever one is read.
 
 ## Rainfall frequency, Mode 2
 
@@ -179,22 +160,20 @@ statuses, and refuses (exit 3, listing the event numbers) absent events whose we
 - inputs: `frequency_curve` (dispatched on its `contract`: `stochastics.frequency.curve`,
   `stochastics.frequency.tabular`, `stochastics.recipe.stored-point-mean`, `stochastics.recipe.stored-point-table`,
   each 1.0; another record exit 3), and `storm_patterns` (the `stochastics.patterns` archive) or `pattern_summary`
-  with `forcing_units`; optional `random_slots` and `level_grids` (whole-run `FullUncertainty` only);
+  with `forcing_units`; optional `random_slots` and `level_grids` (`FullUncertainty` only);
 - attributes: `magnitude_stratification`, `events_per_magnitude_bin`, `seasonality_month_weights`,
   `seasonality_uncertainty`, `areal_reduction_source` (`none`, `nureg-cr7271-table` with `drainage_area` and
   `hydrologic_unit_region`, `supplied` with `areal_reduction_factor`), `areal_reduction_uncertainty`, `pattern_scaling_mode`,
   `epistemic_scheme`, `model_configuration_hash`; the grid comes from the pattern documents, and payload grid
   attributes (`time_step_hours`, `window_steps`, `critical_duration_hours`, `anchor_year`, `anchor_day_of_month`,
   `unit_system`) must equal it;
-- exit codes (contract §4): storm-transposition attributes or inputs set, `Predictive` with `seeds-json`, an
-  `event_manifest` output, inconsistent areal-reduction attributes, a stratification `from_dict` refuses, an event
-  outside the run, grid mismatch, every generator refusal: 2; unreadable or unknown records: 3; an unrepresentable
+- exit codes (contract §4): storm-transposition attributes or inputs set, an
+  `event_manifest` output, inconsistent areal-reduction attributes, a stratification `from_dict` refuses, a grid
+  mismatch, every generator refusal: 2; unreadable or unknown records: 3; an unrepresentable
   quantile or scale (the generator's bare `RuntimeError`, a gap of the contract): 6; a recipe that does not bind to its documents
   (`check_recipe`): 1.
 
-`payloads/rainfall-frequency.payload.json` (whole run) and `payloads/rainfall-frequency-seeds.payload.json` (one CC
-event of a three-realization `FullUncertainty` run with the Latin hypercube from `run_seed`) run on
-`tests/fixtures/mode2`. The materialization and HEC-HMS hand-off of a Mode 2 event are gaps of the contract (section 9).
+`payloads/rainfall-frequency.payload.json` (whole run) runs on `tests/fixtures/mode2`. The materialization and HEC-HMS hand-off of a Mode 2 event are gaps of the contract (section 9).
 
 ## STAC metadata
 

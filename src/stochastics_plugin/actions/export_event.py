@@ -70,6 +70,15 @@ The time and grid arithmetic is Stochastics': ``stochastics.identity.datetime_fr
 grid start of the time shift), ``stochastics.archive.mirror.extract.grid_lower_left_cell`` and
 ``footprint_lower_left`` (the SHG cells of a catalog grid), and ``stochastics.exports.rainyday.storm_days``,
 ``day_range`` and ``day_windows`` (the RainyDay days and the archive windows that hold them).
+A planned cloud-compute run (``recipe_slices``: the plan's recipe directory, of which only the manifest and the side
+tables are fetched, and its slices, of which only ``index.json`` and the one slice holding the event job are fetched)
+exports the job of event number ``event_index`` (``stochastics.recipe.slices``: the slice index's ``job_of``,
+``slice_of_job`` and ``read_job``): its rows are a rows view of the whole recipe, bit for bit the whole run's, so
+every format writes what the whole recipe would. A job of several rows (``rows_per_job``, or several chains) writes
+each row's (each chain's) files below ``row-<event_index>/``. The realization formats (``event-manifest``,
+``event-manifest-row``, whose annual exceedance reads the realization's rows, and ``storms-csv``) read every row of a
+realization and take the whole ``recipe`` input.
+
 An engine module or function that this Stochastics build lacks is the
 documented stub of its HYDRO issue (exit code 2), checked for every requested format before anything is fetched.
 The per-event HEC formats of an event the recipe does not route (status other than 0) are not written; the summary
@@ -105,9 +114,8 @@ from stochastics_plugin.actions._stac import STAC_FORMAT, catalog_stac_item, wri
 from stochastics_plugin.errors import ConfigurationError, InputError, UnsupportedRequestError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
-__all__ = ["ENGINE_EXPORTERS", "EVENT_FORMATS", "GAGE_EXPORTERS", "NORMALIZATION_EXPORTERS", "SPEC", "engine_module",
-           "precheck",
-           "run"]
+__all__ = ["ENGINE_EXPORTERS", "EVENT_FORMATS", "GAGE_EXPORTERS", "NORMALIZATION_EXPORTERS", "SPEC", "Planned",
+           "engine_module", "planned", "precheck", "run"]
 
 log = logging.getLogger("stochastics_plugin.export_event")
 
@@ -304,6 +312,8 @@ class _Study:
     _names: list[str] | None = None
     _artifacts: dict[str, Path] = field(default_factory=dict)
     _loaded: dict[str, Any] = field(default_factory=dict)
+    row: int | None = None
+    first_job_number: int | None = None
 
     @property
     def attributes(self) -> dict[str, Any]:
@@ -333,53 +343,23 @@ class _Study:
                                for storm, entry in zip(self.catalog.storms, self.header, strict=True)]
         return self._names
 
-    def cc_event_number(self) -> int | None:
-        """The CC event number of a ``cc-per-event`` recipe's one row, or None for a whole-run recipe.
-
-        The recipe records the event's place in its run (``configuration.cc_event``), so its CC event number is
-        the offset formula read backwards: ``first_event_number + realization_index x event_count + event_index``.
-        hms-runner matches a ``storms.csv`` row by this number, so ``first_event_number`` must be the one
-        sample-events placed the event with and is required here (exit 2 without it).
-        """
-        cc = (self.recipe.manifest.configuration or {}).get("cc_event")
-        if cc is None:
-            return None
-        a = self.attributes
-        if "first_event_number" not in a:
-            raise ConfigurationError("A cc-per-event recipe is numbered by its CC event number: set "
-                                     "first_event_number to the value sample-events placed the run's events with.")
-        if "event_number_offset" in a and int(a["event_number_offset"]) != 1:
-            raise ConfigurationError("event_number_offset does not apply to a cc-per-event recipe: its storms.csv "
-                                     "row carries the CC event number (first_event_number plus the event's offset).")
-        return (int(a["first_event_number"]) + int(cc["realization_index"]) * int(cc["event_count"])
-                + int(cc["event_index"]))
-
     def event_number_offset(self) -> int:
-        """``storms.csv event_number - event_index``: the attribute, or the CC event number of a cc-per-event row.
+        """``storms.csv event_number - event_index``: the attribute, else the run's first event number, else 1.
 
-        For a whole-run recipe the offset defaults to ``first_event_number`` when that is given, so the row of the
-        recipe's event ``e`` is the CC event ``e + first_event_number`` that hms-runner matches, and to 1
-        (hms-mutator's numbering) otherwise.
+        The offset defaults to ``first_event_number`` when that is given (with ``recipe_slices``, the slice index's
+        ``first_job_number``), so the row of the recipe's event ``e`` is the CC event ``e + first_event_number`` that
+        hms-runner matches, and to 1 (hms-mutator's numbering) otherwise.
         """
-        number = self.cc_event_number()
-        if number is None:
-            a = self.attributes
-            if "event_number_offset" in a:
-                return int(a["event_number_offset"])
-            return int(a.get("first_event_number", 1))
-        return number - int(self.recipe.events().columns["event_index"][0])
+        a = self.attributes
+        if "event_number_offset" in a:
+            return int(a["event_number_offset"])
+        if self.first_job_number is not None:
+            return self.first_job_number
+        return int(a.get("first_event_number", 1))
 
     def event(self) -> _Event:
-        """The recipe row of the CC event ``event_index``: ``event_index - first_event_number``, or the one row of
-        a ``cc-per-event`` recipe, whose CC event number must be ``event_index``."""
-        number = self.cc_event_number()
-        if number is None:
-            return _event(self.recipe, _row_index(self.attributes))
-        if int(self.attributes["event_index"]) != number:
-            raise ConfigurationError(f"event_index {self.attributes['event_index']} is not the CC event of this "
-                                     f"cc-per-event recipe ({number}, from first_event_number "
-                                     f"{self.attributes['first_event_number']}).", data_source="recipe")
-        return _event(self.recipe, int(self.recipe.events().columns["event_index"][0]))
+        """The recipe row this export writes: the job's row, or ``event_index - first_event_number``."""
+        return _event(self.recipe, self.row if self.row is not None else _row_index(self.attributes))
 
     def storm_of(self, event: _Event) -> int:
         """Return the catalog storm of an event, or refuse an event without one."""
@@ -952,33 +932,139 @@ def _stac_item(study: _Study, directory: Path, event: _Event, written: list[str]
     return name
 
 
+@dataclass(frozen=True)
+class Planned:
+    """The recipe an export reads and the rows it writes.
+
+    Parameters
+    ----------
+    recipe : Any
+        The whole recipe (``recipe`` input), or the rows view of one event job (``recipe_slices``).
+    rows : list of int or None
+        The rows of the job, one per exported unit (a row, or a chain's first row); None for the whole recipe,
+        whose row is ``event_index - first_event_number``.
+    first_job_number : int or None
+        The slice index's number of job 0 (``recipe_slices``), else None.
+    job : int or None
+        The job (``recipe_slices``), else None.
+    """
+
+    recipe: Any
+    rows: list[int] | None = None
+    first_job_number: int | None = None
+    job: int | None = None
+
+
+def planned(context: ActionContext) -> Planned:
+    """Read the recipe of the export: the whole ``recipe`` input, or the one event job of ``recipe_slices``.
+
+    Parameters
+    ----------
+    context : ActionContext
+        The ``export-event`` context.
+
+    Returns
+    -------
+    Planned
+        The recipe (or the job's rows view) and the rows to export.
+
+    Raises
+    ------
+    ConfigurationError
+        Unless exactly one of the inputs is given, for ``recipe_slices`` without ``event_index``, an event number
+        outside the run, or a ``first_event_number`` that is not the slice index's (exit 2).
+    InputError
+        For a recipe, index or slice that does not read or check (exit 3).
+    """
+    from stochastics.recipe.parquet import read_recipe
+
+    given = [name for name in ("recipe", "recipe_slices") if name in context.inputs]
+    if len(given) != 1:
+        raise ConfigurationError("Give exactly one of the inputs recipe (the whole recipe) and recipe_slices (a "
+                                 "planned run's recipe and slices).", data_source="recipe")
+    if given[0] == "recipe":
+        with reading_input("recipe"):
+            return Planned(read_recipe(context.input("recipe")))
+    from stochastics.recipe.slices import read_job, read_slice_index, slice_file_name
+
+    a = context.attributes
+    if "event_index" not in a:
+        raise ConfigurationError("A planned run exports one event job: set event_index to its CC event number.")
+    with reading_input("recipe_slices"):
+        tables = read_recipe(context.input("recipe_slices", "recipe"), events=False)
+        index = read_slice_index(context.input("recipe_slices", "slices"))
+    if "first_event_number" in a and int(a["first_event_number"]) != index.first_job_number:
+        raise ConfigurationError(f"first_event_number {a['first_event_number']} is not the planned run's "
+                                 f"({index.first_job_number}, the slice index's first_job_number).")
+    with refusals("the event job"):
+        job = index.job_of(int(a["event_index"]))
+        number = index.slice_of_job(job)
+    context.fetch_deferred("recipe_slices", "slices", slice_file_name(number))
+    with reading_input("recipe_slices"):
+        rows = read_job(context.input("recipe_slices", "slices"), job, recipe=tables, index=index)
+    events = rows.events()
+    if rows.manifest.design.startswith("chain-"):
+        from stochastics.apply.chains import chain_groups
+
+        with refusals("the chains of the event job"):
+            units = [int(group.event_indices[0]) for group in chain_groups(rows)]
+    else:
+        units = [int(i) for i in events["event_index"]]
+    return Planned(rows, units, index.first_job_number, job)
+
+
 def run(context: ActionContext) -> None:
     """Write every requested format.
 
     Parameters
     ----------
     context : ActionContext
-        The ``export-event`` context: the ``recipe`` and ``catalog`` inputs, the inputs of each format, and the
-        ``event_products`` output.
+        The ``export-event`` context: the ``recipe`` (or ``recipe_slices``) and ``catalog`` inputs, the inputs of
+        each format, and the ``event_products`` output.
     """
     a = context.attributes
     precheck(a)
+    plan = planned(context)
     if _chain_export.requested(a):
-        _chain_export.run(context)
+        _chain_export.run(context, plan)
         return
     formats = list(a["export_formats"])
-    from stochastics.recipe.parquet import read_recipe
-
-    with reading_input("recipe"):
-        recipe = read_recipe(context.input("recipe"))
+    recipe = plan.recipe
+    if plan.rows is not None:
+        realization = [f for f in formats if f in ("event-manifest", "event-manifest-row", "storms-csv")]
+        if realization:
+            raise ConfigurationError(f"Formats {realization} read every row of a realization; export them from the "
+                                     "whole recipe input, not from one event job's slice.", data_source="recipe_slices")
     catalog, header, data_valid = load_catalog(context.input("catalog"))
     recorded = recipe.manifest.inputs.get("catalog_fingerprint")
     if recorded is not None and recorded != catalog.content_fingerprint:
         raise InputError(f"The catalog (content fingerprint {catalog.content_fingerprint}) is not the catalog the "
                          f"recipe was decided on ({recorded}).", data_source="catalog")
-    study = _Study(context, recipe, catalog, header, data_valid, context.input("catalog"),
-                   _normalization(context, catalog))
-    directory = context.output("event_products")
+    normalization = _normalization(context, catalog)
+    root = context.output("event_products")
+    if plan.rows is None or len(plan.rows) == 1:
+        units = [(None if plan.rows is None else plan.rows[0], root)]
+    else:
+        units = [(row, root / f"row-{row}") for row in plan.rows]
+    summaries = []
+    for row, directory in units:
+        directory.mkdir(parents=True, exist_ok=True)
+        study = _Study(context, recipe, catalog, header, data_valid, context.input("catalog"), normalization,
+                       row=row, first_job_number=plan.first_job_number)
+        summaries.append(_export(study, directory, formats))
+    if len(units) == 1:
+        context.summary.update(summaries[0])
+    else:
+        context.summary.update({"formats": formats, "rows": plan.rows, "events": summaries,
+                                "recipe_fingerprint": recipe.manifest.fingerprint})
+    if plan.job is not None:
+        context.summary["job"] = {"job": plan.job, "rows": plan.rows, "first_job_number": plan.first_job_number}
+
+
+def _export(study: _Study, directory: Path, formats: list[str]) -> dict[str, Any]:
+    """Write every requested format of one recipe row (or of the catalog) into ``directory``; return the summary."""
+    a, recipe = study.attributes, study.recipe
+    summary: dict[str, Any] = {}
     written = _event_manifests(study, directory, formats)
 
     scoped = _event_scoped(a)
@@ -1006,12 +1092,13 @@ def run(context: ActionContext) -> None:
         notice = {"event_index": event.index, "status": event.status, "formats": skipped}
         log.warning("event %d is not routed (status %d): %s not written", event.index, event.status,
                     ", ".join(skipped))
-        context.summary["not_routed"] = notice
+        summary["not_routed"] = notice
         if not written:
             path = directory / f"{a['output_stem']}-event-{event.index}.not-routed.json"
             path.write_text(json.dumps(notice, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
             written.append(path.name)
-    context.summary.update({"formats": formats, "files": written, "recipe_fingerprint": recipe.manifest.fingerprint})
+    summary.update({"formats": formats, "files": written, "recipe_fingerprint": recipe.manifest.fingerprint})
+    return summary
 
 
 SPEC = ActionSpec("export-event", "Write the runner inputs of one event, one realization or the catalog of a recipe.",

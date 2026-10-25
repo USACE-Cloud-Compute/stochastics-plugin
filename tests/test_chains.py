@@ -135,7 +135,6 @@ def test_inflow_horizons_on_a_supplied_grid_are_the_engines(flows, tmp_path: Pat
 
 
 @pytest.mark.parametrize(("attributes", "match"), [
-    ({"seed_source": "seeds-json", "event_number": "0", "master_seed": None}, "master-seed"),
     ({"chain_structure": "horizons"}, "chain-inflow-events"),
     ({"horizon_years": None}, "horizon_years"),
     ({"time_step_hours": "24"}, "needs all of"),

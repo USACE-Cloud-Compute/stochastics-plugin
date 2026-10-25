@@ -12,29 +12,22 @@
       "required": ["realization_count"],
       "properties": {
         "resampling_method": {"type": "string", "enum": ["year-block-bootstrap"], "default": "year-block-bootstrap", "description": "The catalog resampling scheme."},
-        "realization_count": {"type": "integer", "minimum": 1, "description": "The number of catalog realizations to draw (seeds-json: the run's R; the event draws one)."},
+        "realization_count": {"type": "integer", "minimum": 1, "description": "The number of catalog realizations to draw."},
         "basin_hit_probability": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 1, "description": "p in lambda_basin = p * operative arrival rate * rate scale."},
-        "seed_source": {"type": "string", "enum": ["master-seed", "seeds-json"], "default": "master-seed", "description": "master-seed: the master_seed attribute (every realization); seeds-json: the CC event's realization drawn from its realization_seed (cc-per-event; stochastics.recipe.sst.cc_knowledge_draws)."},
+        "seed_source": {"type": "string", "enum": ["master-seed"], "default": "master-seed", "description": "master-seed: every realization from the master_seed attribute (the engine seeding). A cloud-compute run decides once: its planner draws the realizations (sample-events), so the per-event seeds-json source is retired."},
         "master_seed": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The master seed (seed_source master-seed)."},
-        "seeds_plugin_name": {"type": "string", "minLength": 1, "default": "stochastics-plugin", "description": "The plugin name seed-generator-plugin wrote the seeds under."},
-        "event_number": {"type": "integer", "minimum": 0, "description": "The CC event number (seeds-json)."},
-        "first_event_number": {"type": "integer", "minimum": 0, "default": 1, "description": "The run's first CC event number and the event number of the first element of a seeds.json array. seeds-json reads the realization seed, so it must be 0: seed-generator's RealizationModel, the supported model, gives event n the realization seed of floor(n / events_per_realization), and any other first_event_number is refused for every event (exit 2)."},
-        "events_per_realization": {"type": "integer", "minimum": 1, "description": "The CC events of one realization E (seeds-json): realization_index = (event_number - first_event_number) // E."},
-        "seed_generator_events_per_realization": {"type": "integer", "minimum": 1, "description": "seed-generator-plugin's events_per_realization (seeds-json; default E): it gives event n the realization seed of floor(n / this), which must be the event's realization."},
         "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (reported only)."},
         "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
       },
       "allOf": [
-        {"if": {"properties": {"seed_source": {"const": "master-seed"}}}, "then": {"required": ["master_seed"]}},
-        {"if": {"required": ["seed_source"], "properties": {"seed_source": {"const": "seeds-json"}}}, "then": {"required": ["event_number"]}}
+        {"if": {"properties": {"seed_source": {"const": "master-seed"}}}, "then": {"required": ["master_seed"]}}
       ]
     },
     "inputs": {
       "type": "object",
       "required": ["catalog"],
       "properties": {
-        "catalog": {"type": "object", "description": "The catalog blob.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
-        "seeds": {"type": "object", "description": "seeds.json from seed-generator-plugin (seed_source seeds-json).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
+        "catalog": {"type": "object", "description": "The catalog blob.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
       }
     },
     "outputs": {

@@ -24,17 +24,11 @@ events (synthetic years for annual maxima), and ``synthetic_years``, its synthet
 draws (``generate_sst_iid``/``generate_sst_parent_events`` with ``years``; ``poisson_year_counts``), so the recipe
 carries ``year_id`` and ``counts.synthetic_years``, and the annual scopes draw one row per year.
 
-Seeds: with ``master-seed`` Stochastics derives the uniforms from the generator's own streams
-(``INDEPENDENT_EVENT_STREAMS``, ``ANNUAL_MAXIMA_STREAMS``, ``PARENT_EVENT_STREAMS``; layout ``engine-single-pass``);
-with ``seeds-json`` one CC event is one storm occurrence (one synthetic year), its uniforms from the event seed
-(layout ``cc-per-event``), its position the offset ``event_number - first_event_number`` in ``[0, event_count)``.
-With ``synthetic_years`` a CC event also carries its position (``cc_event``), which the fan-in
-(``assemble-frequency``) reads: under an IID scope the run's Poisson years derive from ``run_seed`` (required), the
-run has exactly ``poisson_year_counts(sampler, synthetic_years, run_seed=run_seed).sum()`` CC events (an
-``event_count`` cannot be given beside it), and the event's row lies in the year that holds it; under an annual
-scope the CC event is synthetic year ``offset`` of ``synthetic_years``.
-The fixed-quota parent scopes need equal counts per bin, so they run with ``master-seed`` only; one CC event of the
-parent strata is a ``ParametricTranspositionDesign`` carrying the stratification under ``fixed-quota``.
+Seeds: Stochastics derives the uniforms from the generator's own streams at ``master_seed``
+(``INDEPENDENT_EVENT_STREAMS``, ``ANNUAL_MAXIMA_STREAMS``, ``PARENT_EVENT_STREAMS``; layout ``engine-single-pass``).
+A cloud-compute run plans the whole recipe once and slices it (``sample-events`` ``recipe_slices``): an IID run over
+synthetic years has one job per event, ``poisson_year_counts(sampler, synthetic_years, master_seed=...).sum()`` of
+them, which the slice index records.
 
 The event-sampler generators write ``PointEstimate`` recipes only: their ``FullUncertainty`` and ``Predictive``
 forms and their catalog and rate knowledge uncertainty are not in the engine (``UnsupportedRequestError``).
@@ -50,7 +44,7 @@ from stochastics_plugin.errors import ConfigurationError, UnsupportedRequestErro
 from stochastics_plugin.runtime import refusals
 
 __all__ = ["EVENT_SAMPLER_GENERATORS", "EVENT_SAMPLER_ONLY", "FIXED_QUOTA", "FIXED_QUOTA_ONLY", "GENERATORS",
-           "cc_event_count", "is_event_sampler", "is_poisson_scope", "precheck", "prepared_sampler", "recipe"]
+           "is_event_sampler", "is_poisson_scope", "precheck", "prepared_sampler", "recipe"]
 
 FIXED_QUOTA = "fixed-quota"
 """The ``transposition_generator`` of the fixed-quota designs (``generate_sst_fixed_quota``)."""
@@ -158,8 +152,7 @@ def precheck(attributes: dict[str, Any]) -> None:
         For an event-sampler generator in ``FullUncertainty`` or ``Predictive`` or with ``catalog_uncertainty``.
     ConfigurationError
         For attributes of another generator, a parent the generator needs and lacks, an attribute that does not
-        apply, a fixed-quota parent scope with ``seeds-json``, a record ``from_dict`` refuses, or a CC event
-        outside the run.
+        apply, or a record ``from_dict`` refuses.
     """
     generator = attributes["transposition_generator"]
     if generator == FIXED_QUOTA:
@@ -204,27 +197,6 @@ def precheck(attributes: dict[str, Any]) -> None:
             PARENT_FIXED_QUOTA_SCOPES:
         raise ConfigurationError(f"parent_strata.weight_scope {attributes['parent_strata']['weight_scope']!r} draws "
                                  "equal counts per bin: give event_count, a multiple of the bin count.")
-    if attributes["seed_source"] == "seeds-json":
-        from stochastics_plugin.cc_runs import cc_position
-
-        if is_poisson_scope(attributes) and years:
-            if "run_seed" not in attributes:
-                raise ConfigurationError("The Poisson years of a cloud-compute run of IID events derive from run_seed, "
-                                         "one seed shared by every CC event of the run; give run_seed.")
-        elif "run_seed" in attributes:
-            raise ConfigurationError("run_seed draws the Poisson years of a cloud-compute run of IID events "
-                                     "(synthetic_years); transposition_generator "
-                                     f"{generator!r} with {sized[0]} has none.")
-        if generator == "parent-events" and attributes["parent_strata"]["weight_scope"] in PARENT_FIXED_QUOTA_SCOPES:
-            raise ConfigurationError(
-                f"parent_strata.weight_scope {attributes['parent_strata']['weight_scope']!r} needs equal counts per "
-                "bin, so it runs with seed_source 'master-seed' only; one CC event of the parent strata is a "
-                "ParametricTranspositionDesign carrying the magnitude stratification under transposition_generator "
-                f"{FIXED_QUOTA!r}.")
-        if not (years and is_poisson_scope(attributes)):
-            # The Poisson total of an IID run is known once the sampler is prepared (cc_event_count).
-            cc_position(int(attributes["event_number"]), int(attributes["first_event_number"]),
-                        int(attributes["event_count" if not years else "synthetic_years"]), 1)
 
 
 def _sampler(attributes: dict[str, Any], kernels: Any) -> Any:
@@ -274,39 +246,7 @@ def prepared_sampler(attributes: dict[str, Any], kernels: Any) -> Any:
                                      pattern_depth_exponent=float(strata.get("pattern_depth_exponent", 0.0)))
 
 
-def cc_event_count(attributes: dict[str, Any], sampler: Any) -> int:
-    """Return the CC events of an event-sampler run: its event count, or the Poisson total of its synthetic years.
-
-    Parameters
-    ----------
-    attributes : dict
-        The validated attributes.
-    sampler : Any
-        The prepared sampler (``prepared_sampler``).
-
-    Returns
-    -------
-    int
-        ``event_count``; ``synthetic_years`` for an annual scope; for an IID scope with ``synthetic_years``
-        ``poisson_year_counts(sampler, synthetic_years, run_seed=run_seed).sum()``.
-
-    Raises
-    ------
-    ConfigurationError
-        When the engine refuses the year counts (exit 2).
-    """
-    if "event_count" in attributes:
-        return int(attributes["event_count"])
-    years = int(attributes["synthetic_years"])
-    if not is_poisson_scope(attributes):
-        return years
-    from stochastics.recipe.sst import poisson_year_counts
-
-    with refusals("the Poisson year counts"):
-        return int(poisson_year_counts(sampler, years, run_seed=int(attributes["run_seed"])).sum())
-
-
-def recipe(attributes: dict[str, Any], sampler: Any, grid: Any, seeds: dict[str, Any]) -> Any:
+def recipe(attributes: dict[str, Any], sampler: Any, grid: Any, master_seed: int) -> Any:
     """Generate the recipe of an event-sampler generator.
 
     Parameters
@@ -318,14 +258,13 @@ def recipe(attributes: dict[str, Any], sampler: Any, grid: Any, seeds: dict[str,
         The prepared sampler (``prepared_sampler``).
     grid : stochastics.recipe.GridDeclaration
         The model grid.
-    seeds : dict
-        ``{"master_seed": int}`` for the whole run, or ``{"cc_seeds": CloudComputeSeeds}`` (with ``"cc_event"``
-        under ``synthetic_years``) for one CC event.
+    master_seed : int
+        The run's master seed.
 
     Returns
     -------
     stochastics.recipe.model.Recipe
-        The ``PointEstimate`` recipe of the run or of the CC event.
+        The ``PointEstimate`` recipe of the run.
 
     Raises
     ------
@@ -336,10 +275,10 @@ def recipe(attributes: dict[str, Any], sampler: Any, grid: Any, seeds: dict[str,
 
     generator = attributes["transposition_generator"]
     poisson = is_poisson_scope(attributes)
-    count: dict[str, int] = {}
+    seeds = {"master_seed": int(master_seed)}
     if "synthetic_years" in attributes and poisson:
         count = {"years": int(attributes["synthetic_years"])}
-    elif "cc_seeds" not in seeds:
+    else:
         size = int(attributes["event_count" if "event_count" in attributes else "synthetic_years"])
         count = {"events" if poisson or generator == "parent-events" else "years": size}
     with refusals(f"the {generator} generation"):

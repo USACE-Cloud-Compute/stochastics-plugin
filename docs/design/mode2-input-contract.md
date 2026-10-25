@@ -7,7 +7,7 @@ behind it, each with its reason.
 
 References:
 
-- Stochastics, for the Mode 2 generator, its inputs and the cloud-compute (CC) per-event API.
+- Stochastics, for the Mode 2 generator, its inputs and the recipe slices of a cloud-compute (CC) run.
 - The Hydrologics stochastics split design, sections 5, 6, 9.3 and 9.4.
 
 ## 1. What the generator needs
@@ -24,7 +24,7 @@ It does no routing and no science of its own. Every value comes from an existing
 the stratified sampler, the Numerics quantile, the areal-reduction interpolation, the
 month and pattern pools, and `compute_scale_factor`.
 
-These are its keyword inputs (`cc_seeds` and `cc_event` select the per-event layout):
+These are its keyword inputs:
 
 | Keyword | Type | Required |
 |---|---|---|
@@ -35,7 +35,7 @@ These are its keyword inputs (`cc_seeds` and `cc_event` select the per-event lay
 | `units` | `ForcingUnitTable` (sub-basin rows) | always |
 | `events_per_bin` | int | always |
 | `seasonality` | twelve month weights | always |
-| `master_seed` | signed int32 | engine layouts |
+| `master_seed` | integer in [0, 2^31) | always |
 | `areal_reduction` | `ArealReductionFactor` | point-depth curves; must be absent for basin-average curves |
 | `slots` | `RandomSlotTable` or `RandomSlotsDocument` | optional |
 | `scaling_mode` | `entire_pattern` or `peak_duration_window` | default `entire_pattern` |
@@ -47,7 +47,6 @@ These are its keyword inputs (`cc_seeds` and `cc_event` select the per-event lay
 | `per_event_seam` | bool | optional; usually taken from the slots document |
 | `level_grids` | sequence of `{"target", "levels"}` | optional, `FullUncertainty` |
 | `model_configuration_hash` | SHA-256 | optional |
-| `cc_seeds`, `cc_event` | `CloudComputeSeeds`, `CloudComputeEvent` | `cc-per-event` layout |
 
 Some inputs are not needed for Mode 2: the catalog, the watershed and transposition-domain polygons,
 the prepared kernels and the transposition design. These are the SST inputs, and Mode 2 reads none of
@@ -148,17 +147,16 @@ them.
 
 ### 2.7 Level grids (data source `level_grids`, optional JSON file)
 
-This is used only by whole-run `FullUncertainty` recipes whose holder auto-ranges its grids: a list of
-`{"target", "levels"}`. Per-event runs do not pass it (section 5.3).
+This is used only by `FullUncertainty` recipes whose holder auto-ranges its grids: a list of
+`{"target", "levels"}`.
 
-### 2.8 Seeds (existing data source `seeds`)
+### 2.8 Seeds
 
-This is the seed-generator-plugin's `seeds.json`, read by this plugin's `read_seed_set`, then turned
-into the engine's seeds by `stochastics.random.CloudComputeSeeds.from_seed_set`.
-`block_seed` is required there.
+The run's one seed is the `master_seed` attribute. A cloud-compute run decides once at that seed (section 5), so
+no job reads `seeds.json`; seed-generator-plugin may still write it for the other plugins of the compute.
 
 Secondary sources (`secondaries`, seasonal block or kNN over the `secondary_record` table) join a rainfall-frequency
-recipe after the generator, in a whole run or a CC event: [secondaries contract](secondaries-input-contract.md).
+recipe after the generator: [secondaries contract](secondaries-input-contract.md).
 
 ## 3. Payload attributes
 
@@ -169,9 +167,9 @@ recipe after the generator, in a whole run or a CC event: [secondaries contract]
 - `realization_count`
 - `seed_source`
 - `master_seed`
-- `seeds_plugin_name`
-- `event_number`
-- `first_event_number`
+- `first_event_number` (the slice index's first job number)
+- `events_per_slice`, `rows_per_job` (with the `recipe_slices` output)
+- `strata_per_chunk`
 - `unit_system`
 - `worker_count`
 - `memory_per_worker_megabytes`
@@ -202,7 +200,6 @@ things.
 | `pattern_scaling_mode` | `entire_pattern`, `peak_duration_window` | no (default `entire_pattern`) | `scaling_mode` |
 | `epistemic_scheme` | `LatinHypercube`, `MonteCarlo` | no (default `LatinHypercube`) | `epistemic_scheme` |
 | `model_configuration_hash` | 64 lower-case hex | no | `model_configuration_hash` |
-| `run_seed` | signed 64-bit integer | with `seeds-json` and a Latin hypercube that has consumers | `cc_event.run_seed` |
 | `anchor_year`, `anchor_day_of_month` | integers | no; checked against the documents' grid when given | (grid) |
 
 The grid attributes `time_step_hours`, `window_steps` and `critical_duration_hours` become optional
@@ -216,13 +213,10 @@ fetched. The engine refusals keep their stable codes (`RecipeValidationError.cod
 | When | Check | Raised by | Exit |
 |---|---|---|---|
 | precheck | Schema: types, enums, required attributes for the family; SST-only attributes refused | payload validation | 2 |
-| precheck | `uncertainty_mode: Predictive` with `seed_source: seeds-json` | plugin (mirrors the engine's `cc-seeds` refusal) | 2 |
 | precheck | `realization_count` ≠ 1 outside `FullUncertainty` | plugin (mirrors the engine) | 2 |
 | precheck | `areal_reduction_source` and its companion attributes are consistent | plugin | 2 |
 | configuration | `event_manifest` output declared (no section 10 view of a Mode 2 recipe: `MANIFEST_VIEW_DESIGNS` is SST only); refused when the action starts, after its inputs are fetched and before any is read | plugin | 2 |
 | precheck | `magnitude_stratification` parses (`from_dict`) | `MagnitudeStratification.from_dict` under `refusals` | 2 |
-| precheck | With `seeds-json`: offset = `event_number − first_event_number` lies in `[0, realization_count × number_of_bins × events_per_magnitude_bin)` | plugin | 2 |
-| input | `seeds.json` unreadable, the event is outside the array, no entry for the plugin, a seed is not 64-bit, `block_seed` is absent | `read_seed_set`, `CloudComputeSeeds.from_seed_set` under `reading_input` | 3 |
 | input | Curve file is not JSON, or its contract or version is unknown; its digest, provenance or content hash does not reproduce | the readers in section 2.1 under `reading_input` | 3 |
 | input | Pattern or units document fails its reader (`contract`, `manifest`, `member-missing`, `member-digest`, `fingerprint`, `grid`, `unit-table`, `pattern-table`, `pattern-hash`, `pattern-peak`, `pattern-kind`, `source`) | `PatternsArchive.read`, `PatternSummaryDocument.read`, `ForcingUnitsDocument.read` under `reading_input` | 3 |
 | input | Summary and units name different grids or unit tables (`binding`) | `PatternSummaryDocument.check_units` under `reading_input` | 3 |
@@ -231,19 +225,17 @@ fetched. The engine refusals keep their stable codes (`RecipeValidationError.cod
 | configuration | The slots' `model_configuration_hash` differs from the attribute | plugin, before generation | 2 |
 | generation | Curve quantity, units or duration differ from the grid; curve invalid; uncertain curve not estimated; uncertain curve in `PointEstimate`; stored point table in a knowledge mode; areal factor missing for a point curve or present for a basin-average curve | `generate_rainfall_frequency` under `refusals` | 2 |
 | generation | Patterns: non-storm rows, wrong depth unit, peak window outside the grid; a positive-weight month with no eligible pattern | `generate_rainfall_frequency` under `refusals` | 2 |
-| generation | `cc-seeds`: `event_count` ≠ bins × events per bin, a Latin hypercube with consumers and no `run_seed`, a mode the layout refuses | `generate_rainfall_frequency` (`RecipeValidationError`) | 2 |
 | generation | `cadence-seam` (`Predictive` realization-cadence slots without `per_event_seam`) | the same | 2 |
 | generation | `KnowledgeError` (for example `pool-dual-use`) | `draw_knowledge` | 2 |
 | generation | A quantile or scale factor that cannot be represented (the generator raises a bare `RuntimeError`) | the generator; the plugin wraps the call (section 9) | 6 |
 | post-condition | The written recipe binds to its inputs | `PatternSummaryDocument.check_recipe`, `ForcingUnitsDocument.check_recipe`, `RandomSlotsDocument.check_recipe` | 1 (a defect) |
 | store | Read or write failures, throttling, termination | existing classification | 3 or 4 |
 
-Both seed sources are served: `master-seed` runs the whole-run mode (section 5.1) and `seeds-json` the
-per-event mode (section 5.2).
+The retired `seed_source: seeds-json` is refused by the schema (exit 2).
 
-## 5. Per-event and whole-run modes
+## 5. The run: decide once, fan out
 
-### 5.1 Whole-run mode (`seed_source: master-seed`)
+### 5.1 The planner (`sample-events`)
 
 One `sample-events` job decides the whole run. The plugin calls `generate_rainfall_frequency(...,
 master_seed=..., mode=..., realizations=R)` and gets an engine-layout recipe:
@@ -254,57 +246,30 @@ master_seed=..., mode=..., realizations=R)` and gets an engine-layout recipe:
 The recipe holds R × bins × M rows (M = `events_per_magnitude_bin`). It equals the Hydrologics
 `RainfallFrequencySimulation`'s decisions at that master seed.
 
-The job belongs in a setup compute that runs once, like `build-catalog` and `prepare` (question 9). Each CC
-event's `export-event` declares the recipe as an input and materializes row
-`event_index = event_number − first_event_number`.
+The job belongs in a setup compute that runs once, like `build-catalog` and `prepare` (question 9). Every mode is
+served, `Predictive` included.
 
-This is the only mode that serves `Predictive`.
+### 5.2 The event jobs (`export-event`) and the fan-in
 
-### 5.2 Per-event mode (`seed_source: seeds-json`, the `cc-per-event` layout, split design section 9.3)
+With the `recipe_slices` output the planner also cuts the recipe into slices for a cloud-compute run (Stochastics
+contracts Section 30.10, `stochastics.recipe.slices.write_slices`): `slice-<s>.parquet` files of
+`events_per_slice` rows (1,000 by default) and the slice index `index.json`, which numbers the jobs from
+`first_event_number` (one row each, or `rows_per_job` rows). The slices are bit for bit the recipe's rows.
 
-Every CC event runs its own `sample-events` job. That job writes the one-row recipe of its storm
-occurrence. Let:
-
-- E = `number_of_bins × events_per_magnitude_bin` (events per realization);
-- offset = `event_number − first_event_number`;
-- `realization_index` = offset // E;
-- `event_index` = offset mod E (the row within its realization).
-
-The plugin calls the following:
-
-```python
-seeds = CloudComputeSeeds.from_seed_set(entry)              # event_seed, realization_seed, block (recorded only)
-event = CloudComputeEvent(event_index, E, realization_index, R, run_seed)
-recipe = generate_rainfall_frequency(curve=..., magnitude=..., grid=..., patterns=..., units=...,
-                                     events_per_bin=M, seasonality=..., mode=mode,  # PointEstimate | FullUncertainty
-                                     realizations=1, cc_seeds=seeds, cc_event=event, ...)
-```
-
-How the work splits across events and realizations:
-
-- **Aleatory values.** The bin is `event_index // M`. The `Magnitude`, `Seasonality`, `Patterns` and
-  event-cadence slot values are the first draw of `cc_stream_seed(event_seed, name)`. Every event is
-  independent, so no job reads another job's output.
-- **Knowledge values.** These are `cc_knowledge_draws(config, seeds, event)`. Every stream except the
-  Latin hypercube derives from `realization_seed`, so all events of one realization agree. That holds
-  only if seed-generator gives them the same `realization_seed` (question 8).
-- **The Latin hypercube.** It is a joint design over the run's R realizations. Each job draws it from
-  `run_seed` (`cc_stream_seed(run_seed, "Epistemic")`) and reads row `realization_index`. So
-  `run_seed` must be identical in every event's payload. The fan-in refuses events whose
-  `configuration.cc_event.run_seed` differ.
-- **Weights.** For `midpoint`, `uniform_in_probability` and `uniform_in_variate`, the row's weight is
-  final: bin weight / M, `within_stratum_weights = weight-is-final`. For `importance_weighted`, the
-  row records `raw_weight` = dp/dv, and the fan-in normalizes over the bin
-  (`raw-times-mass-share`). The recipe declares `normalization = unnormalized`, `counts = (1, 1, 1, 1)`,
-  and `configuration.cc_event`.
+Each CC event's job reads the plan's side tables and the one slice holding its job, never the whole recipe, and
+materializes its rows with the same calls a whole-recipe job makes: the job of event number n holds rows
+`[(n − first_event_number) × rows_per_job, ...)`, which the index names. No job draws, and no plugin code computes
+a realization, a stratum or a weight: they are the recipe's columns. The fan-in (section 7) joins the jobs'
+responses with the planner's recipe, so a planned run is the whole run bit for bit, and it replays in Hydrologics
+as the whole run does.
 
 ## 6. What each job writes
 
 | Job | Output (data source: key below `<output root>/`) | Content |
 |---|---|---|
 | `sample-events`, whole run | `recipe`: `recipes/<run>/` | `recipe.json` with its Parquet members (`stochastics.recipe` 1.0), through `stochastics.recipe.parquet.write_recipe`. The embedded `patterns.parquet`, `units.parquet` and `slots.parquet` are the inputs' tables. |
-| `sample-events`, per event | `recipe`: `recipes/<run>/events/{ENV::CC_EVENT_NUMBER}/` | The one-row `cc-per-event` recipe. The event number in the key keeps parallel events from writing the same key (STD-OPS-005). |
-| both | the job summary (checkpoint marker and log) | `recipe_design`, `uncertainty_mode`, `recipe_fingerprint`, the input fingerprints (`frequency_curve_content_hash`, `frequency_ensemble_sha256` when present, `grid_fingerprint`, `unit_table_fingerprint`, `pattern_table_sha256`, `slot_table_sha256`), the areal-reduction warnings. Per event also: `seeds`, the `cc_event` document, `stratum`, `within_stratum_weights`. |
+| `sample-events`, optional | `recipe_slices`: `recipes/<run>/slices/` | `index.json` (`stochastics.recipe.slice-index` 1.0) and `slice-<s>.parquet`, through `stochastics.recipe.slices.write_slices`. |
+| `sample-events` | the job summary (checkpoint marker and log) | `recipe_design`, `uncertainty_mode`, `recipe_fingerprint`, the input fingerprints (`frequency_curve_content_hash`, `frequency_ensemble_sha256` when present, `grid_fingerprint`, `unit_table_fingerprint`, `pattern_table_sha256`, `slot_table_sha256`), the areal-reduction warnings, and with slices their job layout (`recipe_slices`). |
 | `sample-events` | no `event_manifest` | refused (section 4) |
 
 The next job, outside this contract, materializes a Mode 2 event with:
@@ -329,31 +294,12 @@ The fan-in is this plugin's `assemble-frequency` action over `stochastics.postpr
 
 This is the ordinary path. Failed events are the responses' status 2 (the missing channel).
 
-**Per event.** The post-processor runs as one job after the event compute. It receives:
-
-- attributes `realization_count`, `events_per_realization` (E), `first_event_number`, and the key
-  templates `recipes/<run>/events/{event_number}/` and the responses' template;
-- for every event number n in `first_event_number … first_event_number + R × E − 1`:
-  - it reads the recipe at its key (no prefix listing, the plugin's existing rule);
-  - it reads the responses when present.
-
-It then calls `stochastics.postprocess.cc_events.event_table_from_cc_events(pairs,
-failed_events=...)` and `assemble_cc_events(run, StratifiedAnnual(...))`, or `assemble` on
-`run.table`.
-
-- An event with a recipe and no responses is passed with responses `None`. That makes it a missing
-  event.
-- An event with no recipe is absent. The fan-in rebuilds an absent event only under
-  `weight-is-final`. Under `importance_weighted` it refuses, and the absent events must be
-  regenerated (question 10).
-
-The fan-in also enforces three things:
-
-- every event is one run: equal configuration, inputs, grid and `run_seed`;
-- no event repeats or lies outside the run;
-- the rows of one bin agree on its mass, and the rows of one realization agree on its knowledge row.
-
-The curves' `provenance["cloud_compute"]` records the missing and absent events.
+**Per event job.** The post-processor runs as one job after the event compute. It reads the planner's recipe and
+every job's responses from a key template naming `{event_number}`, for every job number `first_event_number …
+first_event_number + realization_count × events_per_realization − 1` (no prefix listing; the product is the slice
+index's `jobs`, which the optional `slice_index` input checks). A job whose responses are absent, or whose job
+status is a failed status, leaves its rows' responses missing: they keep their planned weights and are read under
+the measure's `missing_event_policy`, for every within-bin rule.
 
 ## 8. Every Stochastics function the plugin calls
 
@@ -365,12 +311,11 @@ The curves' `provenance["cloud_compute"]` records the missing and absent events.
 | Seasonality | `SeasonalitySource(...)` (constructor) |
 | Patterns and units | `PatternsArchive.read` (`.prepared`), `ForcingUnitsDocument.read`, `PatternSummaryDocument.read`, `PatternSummaryDocument.check_units` |
 | Slots | `RandomSlotsDocument.read` |
-| Seeds | `CloudComputeSeeds.from_seed_set`, `CloudComputeEvent` |
-| Generation | `generate_rainfall_frequency` (with `cc_seeds`, `cc_event` per CC event) |
+| Generation | `generate_rainfall_frequency` |
 | Post-conditions | `PatternSummaryDocument.check_recipe`, `ForcingUnitsDocument.check_recipe`, `RandomSlotsDocument.check_recipe` |
-| Writing | `stochastics.recipe.parquet.write_recipe` |
-| Export (downstream) | `read_recipe`, `stochastics.apply.write_rainfall_event`, `stochastics.exports.dss.write_gage_series` |
-| Fan-in (post-processor) | `responses.parquet.read_responses`, `responses.join`, `postprocess.assemble`; `postprocess.cc_events.event_table_from_cc_events`, `assemble_cc_events` |
+| Writing | `stochastics.recipe.parquet.write_recipe`, `stochastics.recipe.slices.write_slices` |
+| Export (downstream) | `read_recipe`, `stochastics.recipe.slices.read_job`, `stochastics.apply.write_rainfall_event`, `stochastics.exports.dss.write_gage_series` |
+| Fan-in (post-processor) | `responses.parquet.read_responses`, `responses.join`, `postprocess.assemble` |
 
 ## 9. Gaps
 
@@ -383,7 +328,6 @@ The curves' `provenance["cloud_compute"]` records the missing and absent events.
 | Curve producer: nothing in the plugin produces the frequency-curve record (`stochastics.frequency.atlas14`'s curve needs the Atlas 14 service). | The study author supplies `frequency-curve.json`. |
 | HEC-HMS hand-off of a Mode 2 event: `write_rainfall_event` and `dss.write_gage_series` exist, but no Stochastics function writes a `.met` for gage or specified-hyetograph precipitation, and `storms.csv` / `hms-runner` are SST only (`storm_path`, `x`, `y`). | Mode 2 recipes can be produced but not routed by `hms-runner`. |
 | Chunking: `generate_rainfall_frequency` takes no `realizations_per_chunk` (the SST generator does). | A large whole-run `FullUncertainty` recipe is one chunk. |
-| Realization-seed check: the fan-in does not check that the events of one realization carry the same `cc_seeds.realization_seed`. It catches a misaligned realization only when the knowledge rows differ. | The plugin refuses a misaligned numbering at sampling time wherever the recipe reads the realization seed (`check_seed_generator_alignment`, question 8); a fan-in check is still proposed. |
 | Unrepresentable values: the generator raises a bare `RuntimeError` when a quantile or scale is not representable. | It would exit 1 (internal). The plugin wraps the generator call to exit 6. A named Stochastics exception would remove the wrapper. |
 | Responses: `assemble-frequency` reads hms-runner's peak tables as `stochastics.responses` 1.0 (`stochastics_plugin.actions._peaks`), but hms-runner routes storm-transposition events only. | A Mode 2 event's responses come from a model that routes it, as `stochastics.responses` 1.0. |
 
@@ -408,49 +352,41 @@ The curves' `provenance["cloud_compute"]` records the missing and absent events.
    (the engine's `ArealReduction.Estimate`). Its warnings go into the summary and do not fail the job.
 
 5. **Full patterns archive or summary plus units?**
-   Answer: accept both. Per-event `sample-events` jobs use the summary and units documents
+   Answer: accept both. `sample-events` can run from the summary and units documents
    (smaller). `export-event` needs the archive.
 
 6. **Where does the grid come from?**
    Answer: from the pattern documents (`grid` with its `grid_fingerprint`). Payload grid
    attributes are optional and must match. This prevents two declarations of one grid.
 
-7. **Where does `run_seed` come from?**
-   Answer: a payload attribute set once in the compute manifest. It is required only when the
-   Latin hypercube has consumers (an areal-reduction source, a tabular curve, or model percentile
-   slots). The fan-in already refuses mixed values. Do not reuse the seed generator's
-   `initial_realization_seed`, which belongs to its payload, not to `seeds.json`.
+7. **Where does the run's seed come from?**
+   Answer: the one `master_seed` attribute, in [0, 2^31) so the recipe replays in Hydrologics. The planner decides
+   every stream from it, the Latin hypercube over the run's realizations included, so no other seed exists.
 
-8. **How does a CC event number map to `(realization_index, event_index)`, and how does that stay
-   aligned with seed-generator?**
-   Answer: offset = `event_number − first_event_number`, `realization_index` = offset // E,
-   `event_index` = offset mod E. Require seed-generator's `events_per_realization` = E, with event
-   identifiers on the same origin. Its `RealizationModel` uses floor(identifier / E): with 1-based
-   identifiers, event E would receive realization 1's seed. The plugin refuses that numbering wherever
-   the recipe reads the realization seed; a realization-seed check in the fan-in is proposed (section 9).
+8. **How does a CC event number map to the rows it exports?**
+   Answer: through the slice index: the job is `event_number − first_event_number` (the index's
+   `first_job_number`) and its rows are the index's `job_rows`. No plugin code computes a realization or a stratum;
+   they are the rows' columns.
 
-9. **Where does the whole-run `sample-events` job run?**
-   Answer: in a setup compute that runs once (like `prepare`). Per-event computes declare its
-   recipe as an input. A manifest that writes the whole-run recipe under one key per run works only
-   for a one-event compute.
+9. **Where does the planner run?**
+   Answer: in a setup compute that runs once (like `prepare`). The event jobs declare its recipe and slices as
+   inputs.
 
-10. **What happens to absent events under `importance_weighted`, which the fan-in cannot rebuild?**
-    Answer: the post-processor fails with exit 3 and lists the absent event numbers. The
-    operator re-runs those deterministic `sample-events` jobs. Routing failures stay missing events
-    and need no re-run.
+10. **What happens to absent or failed events?**
+    Answer: their rows' responses are missing; the rows keep their planned weights and enter the missing-event
+    channel under every rule, `importance_weighted` included, because the weights are the planner's. Nothing is
+    re-run.
 
-11. **Should `Predictive` run under `seeds-json`?**
-    Answer: no. The engine refuses it (`cc-seeds`), and the plugin refuses it at precheck.
-    `Predictive` is whole-run only.
+11. **Does `Predictive` run in cloud compute?**
+    Answer: yes: the planner decides it like every mode and its jobs read their rows.
 
-12. **Should the post-processor enumerate per-event keys or list the prefix?**
-    Answer: enumerate from `realization_count`, E and `first_event_number` with a key template,
-    keeping the rule that no action lists a store prefix.
+12. **Should the post-processor enumerate per-job keys or list the prefix?**
+    Answer: enumerate from `realization_count × events_per_realization` (the slice index's `jobs`) and
+    `first_event_number` with a key template, keeping the rule that no action lists a store prefix.
 
 13. **Should a Mode 2 run offer the `event_manifest` output?**
     Answer: no. The section 10 event manifest is a storm-transposition view (storm, placement,
     multiplier), so the recipe itself is the event record.
 
-14. **Should `level_grids` be passed per event?**
-    Answer: no. A per-event recipe's `assembly` is outside the fan-in's run identity, so the
-    post-processor of a per-event run supplies its own level grids.
+14. **Where do `level_grids` go?**
+    Answer: to the planner, which records them in the recipe's `assembly` block; the event jobs never need them.

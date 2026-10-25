@@ -1,8 +1,6 @@
 """Create the local loop's buckets and upload the six-storm and shg-storms fixtures at the keys the manifests read.
 
-It uploads the mode2 fixture (the rainfall-frequency records) under the ``mode2-fixture`` study, and its
-twelve-event ``seeds.json`` to both studies for the per-event (``cc-per-event``) loop
-(``manifests/compute/local-loop-cc.compute.json``).
+It uploads the mode2 fixture (the rainfall-frequency records) under the ``mode2-fixture`` study.
 
 The slam fixture (a watershed and an eight-season chunk cache) goes under the ``slam-fixture`` study for the
 SLAM build-domain job.
@@ -28,8 +26,6 @@ MODE2_FIXTURE = Path("/fixture-mode2")
 SLAM_FIXTURE = Path("/fixture-slam")
 SLAM_DATA = "model-library/slam-fixture/baseline/data"
 MODE2_DATA = "model-library/mode2-fixture/baseline/data/mode2"
-MODE2_OUTPUT = "model-library/mode2-fixture/baseline/simulations"
-SIX_STORM_OUTPUT = "model-library/six-storm-fixture/baseline/simulations"
 DATA = "model-library/six-storm-fixture/baseline/data"
 SHG_DATA = "model-library/shg-storms-fixture/baseline/data"
 SHG_OUTPUT = "model-library/shg-storms-fixture/baseline/simulations"
@@ -111,9 +107,7 @@ def main() -> None:
         print(f"uploaded s3://{bucket}/{prefix}/ ({len(index['files'])} files and {DIRECTORY_INDEX})")
     for name in ("frequency-curve.json", "patterns.stochastics-patterns"):
         s3.upload_file(str(MODE2_FIXTURE / name), bucket, f"{MODE2_DATA}/{name}")
-    s3.upload_file(str(MODE2_FIXTURE / "seeds.json"), bucket, f"{MODE2_OUTPUT}/seeds.json")
-    s3.upload_file(str(MODE2_FIXTURE / "seeds.json"), bucket, f"{SIX_STORM_OUTPUT}/seeds-12.json")
-    print(f"uploaded the mode2 fixture and the twelve-event seeds.json to s3://{bucket}")
+    print(f"uploaded the mode2 fixture to s3://{bucket}")
     s3.upload_file(str(SLAM_FIXTURE / "watershed.geojson"), bucket, f"{SLAM_DATA}/geometry/watershed.geojson")
     index = directory_index(SLAM_FIXTURE / "aorc-cache")
     for entry in index["files"]:

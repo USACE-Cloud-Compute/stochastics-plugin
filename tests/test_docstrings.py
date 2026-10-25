@@ -61,7 +61,6 @@ MODULES = (
     "stochastics_plugin.logging_setup",
     "stochastics_plugin.registry",
     "stochastics_plugin.runtime",
-    "stochastics_plugin.seeds",
     "stochastics_plugin.self_check",
     "stochastics_plugin.storage",
     "stochastics_plugin.validation",

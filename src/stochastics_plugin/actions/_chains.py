@@ -98,15 +98,12 @@ def precheck(attributes: dict[str, Any]) -> None:
     Raises
     ------
     ConfigurationError
-        For ``seed_source`` ``seeds-json``, an attribute of another family, an inflow-only attribute on
+        For an attribute of another family, an inflow-only attribute on
         ``chain-continuous``, a partial grid, a missing chain method or horizon, or a malformed season window.
     """
     from stochastics_plugin.actions import _mode1, _mode2, _secondaries
 
     family = attributes["recipe_design_family"]
-    if attributes["seed_source"] != "master-seed":
-        raise ConfigurationError("The chain drivers draw a whole run in the engine layouts; they have no "
-                                 "cloud-compute layout, so they run with seed_source 'master-seed' only.")
     foreign = _mode2.SST_ONLY + _mode2.MODE2_ONLY + _mode1.MODE1_ATTRIBUTES + _secondaries.SECONDARY_ATTRIBUTES
     given = _mode2.set_attributes(attributes, tuple(n for n in foreign if n not in ("anchor_year",
                                                                                     "anchor_day_of_month")))

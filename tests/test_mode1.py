@@ -215,53 +215,36 @@ def _hourly_tributary(path: Path) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def _mode2_secondary(per_event: bool, number: int = 0) -> tuple[dict[str, Any], dict[str, Any]]:
+def _mode2_secondary() -> tuple[dict[str, Any], dict[str, Any]]:
     """A Mode 2 payload with one seasonal block secondary, and its declaration."""
-    from tests.test_mode2 import _whole, mode2_event_document
+    from tests.test_mode2 import _whole
 
     declaration = {"option": "seasonal-block", "token": TRIBUTARY_TOKEN, "block_steps": 3,
                    "record": {"step_hours": 1, "units": {"flow": "cfs"}, "time_basis": "utc",
                               "record_id": "tributary-hourly"}}
-    document = mode2_event_document(number) if per_event else _whole()
+    document = _whole()
     document["actions"][0]["attributes"]["secondaries"] = json.dumps([declaration])
     _with_input(document, "secondary_record", "{ATTR::scenario}/data/mode2/tributary-hourly.csv")
     return document, declaration
 
 
-@pytest.mark.parametrize("per_event", [False, True])
-def test_a_rainfall_frequency_recipe_takes_seasonal_secondaries(tmp_path: Path, per_event: bool) -> None:
-    from stochastics.random import CloudComputeEvent, CloudComputeSeeds
+def test_a_rainfall_frequency_recipe_takes_seasonal_secondaries(tmp_path: Path) -> None:
     from stochastics.recipe.secondaries import SeasonalSecondary, add_secondaries
     from stochastics.records import read_csv_record
 
-    from tests.test_mode2 import MAGNITUDE as MODE2_MAGNITUDE
     from tests.test_mode2 import _engine as mode2_engine
 
     store_root = tmp_path / "stores"
     store = seed_mode2_store(store_root)
     _hourly_tributary(store / MODE2_DATA / "tributary-hourly.csv")
-    document, _ = _mode2_secondary(per_event, 1)
+    document, _ = _mode2_secondary()
     _run(document, store_root, tmp_path / "work")
     record = read_csv_record(store / MODE2_DATA / "tributary-hourly.csv", step_hours=1.0, units={"flow": "cfs"},
                              time_basis="utc", record_id="tributary-hourly")
     declaration = SeasonalSecondary(token=TRIBUTARY_TOKEN, method="block", record=record.chain_record(),
                                     block_steps=3)
-    if per_event:
-        from stochastics.contracts import PatternsArchive
-        from stochastics.sampling.stratify import MagnitudeStratification
-
-        from tests.conftest import MODE2_FIXTURE
-
-        prepared = PatternsArchive.read(MODE2_FIXTURE / "patterns.stochastics-patterns").prepared
-        entry = json.loads((store / MODE2_OUTPUT / "seeds.json").read_text())[1]["seeds"]["stochastics-plugin"]
-        primary = mode2_engine(grid=prepared.grid, patterns=prepared.summary, units=prepared.units, events_per_bin=2,
-                               cc_seeds=CloudComputeSeeds.from_seed_set(entry), cc_event=CloudComputeEvent(1, 4),
-                               realizations=1, master_seed=None,
-                               magnitude=MagnitudeStratification.from_dict(MODE2_MAGNITUDE))
-        ours = _recipe(store, "mode2-run/events/1", MODE2_OUTPUT)
-    else:
-        primary = mode2_engine()
-        ours = _recipe(store, "mode2-point-estimate", MODE2_OUTPUT)
+    primary = mode2_engine()
+    ours = _recipe(store, "mode2-point-estimate", MODE2_OUTPUT)
     assert ours.fingerprint == add_secondaries(primary, [declaration]).fingerprint
     assert any(name.startswith("chain__secondary:") for name in ours.events().names)
 
@@ -269,7 +252,6 @@ def test_a_rainfall_frequency_recipe_takes_seasonal_secondaries(tmp_path: Path, 
 # -- refusals ----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize(("attributes", "match"), [
-    ({"seed_source": "seeds-json", "event_number": "0", "master_seed": None}, "master-seed"),
     ({"events_per_stratum": "3"}, "another family"),
     ({"areal_reduction_source": "none"}, "another family"),
     ({"chain_years": "3"}, "chain-continuous"),
@@ -358,10 +340,6 @@ def test_copula_secondaries_and_rainfall_frequency_refusals(tmp_path: Path) -> N
     _with_input(document, "hydrograph_patterns", "{ATTR::scenario}/data/mode2/frequency-curve.json")
     with pytest.raises(ConfigurationError, match="volume-frequency"):
         _run(document, store_root, tmp_path / "work-3")
-    document, _ = _mode2_secondary(True)
-    document["actions"][0]["attributes"]["secondary_mode"] = "engine-parity"
-    with pytest.raises(ConfigurationError, match="engine-parity"):
-        _run(document, store_root, tmp_path / "work-4")
 
 
 @pytest.mark.parametrize("duration", [24, 72])

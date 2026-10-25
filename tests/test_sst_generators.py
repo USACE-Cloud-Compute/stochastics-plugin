@@ -59,16 +59,13 @@ def _run(document: dict[str, Any], store_root: Path, work: Path):
     return cli.run_payload(cli.load_payload_file(path), cli.local_store_factory(store_root), work_root=work)
 
 
-def _payload(attributes: dict[str, Any], *, per_event: bool = False, name: str = "run") -> dict[str, Any]:
+def _payload(attributes: dict[str, Any], *, name: str = "run") -> dict[str, Any]:
     """The six-storm sample-events payload with its design attributes replaced and the recipe at ``name``."""
-    document = payload_document("sample-events-seeds")
+    document = payload_document("sample-events-plan")
     action = document["actions"][0]
     base = {key: action["attributes"][key] for key in ("time_step_hours", "window_steps", "critical_duration_hours",
                                                        "unit_system", "polygon_coordinate_reference_system")}
-    if per_event:
-        base.update({"seed_source": "seeds-json", "first_event_number": "0"})
-    else:
-        base["master_seed"] = "4242"
+    base["master_seed"] = "4242"
     action["attributes"] = {**base, **{key: value if isinstance(value, str) else json.dumps(value)
                                        for key, value in attributes.items()}}
     action["outputs"] = [{"name": "recipe", "paths": {"default": f"{{ATTR::scenario}}/{{ATTR::output_root}}/recipes/"
@@ -243,37 +240,6 @@ def test_parent_events_keep_their_weight_scope(store, tmp_path: Path, scope: str
     assert (ours.manifest.design, ours.manifest.weight_scope) == ("sst-parametric", scope)
 
 
-@pytest.mark.parametrize(("generator", "extra"), [
-    ("iid-events", {"event_sampler": SAMPLER}),
-    ("annual-maxima", {"event_sampler": PARAMETRIC_SAMPLER, "below_threshold": "zero-event"}),
-    ("parent-events", {"event_sampler": PARAMETRIC_SAMPLER,
-                       "parent_strata": {"magnitude": MAGNITUDE, "weight_scope": "iid-event"}}),
-])
-def test_each_cc_event_is_one_storm_occurrence_from_its_event_seed(store, tmp_path: Path, generator: str,
-                                                                   extra: dict[str, Any]) -> None:
-    from stochastics.random import CloudComputeSeeds
-    from stochastics.recipe import sst
-
-    store_root, seeded = store
-    number = 1
-    attributes = {"transposition_generator": generator, "event_count": "2", "event_number": str(number), **extra}
-    outcome, = _run(_payload(attributes, per_event=True), store_root, tmp_path / "work")
-    entry = json.loads((seeded / OUTPUT / "seeds.json").read_text())[number]["seeds"]["stochastics-plugin"]
-    seeds = CloudComputeSeeds.from_seed_set(entry)
-    if generator == "iid-events":
-        engine = sst.generate_sst_iid(_event_sampler(SAMPLER), grid=_grid(), cc_seeds=seeds)
-    elif generator == "annual-maxima":
-        engine = sst.generate_sst_annual_maxima(_event_sampler(PARAMETRIC_SAMPLER), below_threshold="zero-event",
-                                                grid=_grid(), cc_seeds=seeds)
-    else:
-        engine = sst.generate_sst_parent_events(_parent_sampler(), weight_scope="iid-event", grid=_grid(),
-                                                cc_seeds=seeds)
-    ours = _recipe(seeded)
-    _same(ours, engine)
-    assert ours.manifest.seeds.stream_layout == "cc-per-event"
-    assert outcome.summary["cc_position"]["offset"] == number
-
-
 # -- refusals ----------------------------------------------------------------------------------------------------
 
 _IID = {"transposition_generator": "iid-events", "event_sampler": SAMPLER, "event_count": "4"}
@@ -296,11 +262,6 @@ _IID = {"transposition_generator": "iid-events", "event_sampler": SAMPLER, "even
     ({"transposition_generator": "parent-events", "event_sampler": PARAMETRIC_SAMPLER, "event_count": "6",
       "parent_strata": {"magnitude": MAGNITUDE, "weight_scope": "fixed-quota-event",
                         "proposal_probabilities": [0.5, 0.3, 0.2]}}, False, ConfigurationError, "takes none"),
-    ({"transposition_generator": "parent-events", "event_sampler": PARAMETRIC_SAMPLER, "event_count": "6",
-      "parent_strata": {"magnitude": MAGNITUDE, "weight_scope": "fixed-quota-event"}, "event_number": "0"}, True,
-     ConfigurationError, "master-seed"),
-    ({**_IID, "event_number": "4"}, True, ConfigurationError, "outside the run"),
-    ({**_IID, "event_number": "0", "run_seed": "7"}, True, ConfigurationError, "run_seed"),
     ({"transposition_design": DESIGNS["uniform-1"], "events_per_stratum": "4", "event_count": "4"}, False,
      ConfigurationError, "event_count"),
     ({"transposition_generator": "parent-events", "event_sampler": PARAMETRIC_SAMPLER, "event_count": "5",
@@ -311,7 +272,7 @@ def test_generator_refusals_exit_2(store, tmp_path: Path, attributes: dict, per_
                                    match: str) -> None:
     store_root, seeded = store
     with pytest.raises(error, match=match) as raised:
-        _run(_payload(attributes, per_event=per_event), store_root, tmp_path / "work")
+        _run(_payload(attributes), store_root, tmp_path / "work")
     assert raised.value.exit_code == 2
     assert not (seeded / OUTPUT / "recipes" / "run").exists()
 

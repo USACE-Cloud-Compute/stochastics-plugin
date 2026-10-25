@@ -74,8 +74,7 @@ def test_defaults_are_applied_after_validation() -> None:
     validated = validate_document("resample-catalog", _document({"realization_count": 3, "master_seed": 1}))
     assert validated["attributes"] == {"realization_count": 3, "master_seed": 1, "resampling_method":
                                        "year-block-bootstrap", "basin_hit_probability": 1,
-                                       "seed_source": "master-seed", "seeds_plugin_name": "stochastics-plugin",
-                                       "first_event_number": 1, "memory_per_worker_megabytes": 3072}
+                                       "seed_source": "master-seed", "memory_per_worker_megabytes": 3072}
 
 
 def test_errors_carry_json_pointers_and_list_every_violation() -> None:
@@ -96,7 +95,7 @@ def test_an_unparsable_string_is_reported_as_a_type_error() -> None:
 
 
 def test_conditional_requirements() -> None:
-    with pytest.raises(ConfigurationError, match="'event_number' is a required property"):
+    with pytest.raises(ConfigurationError, match="'seeds-json' is not one of"):
         validate_document("resample-catalog", _document({"realization_count": 1, "seed_source": "seeds-json"}))
     with pytest.raises(ConfigurationError, match="'storm_count' is a required property"):
         validate_document("build-catalog", action_document(
