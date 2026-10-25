@@ -362,3 +362,43 @@ def test_copula_secondaries_and_rainfall_frequency_refusals(tmp_path: Path) -> N
     document["actions"][0]["attributes"]["secondary_mode"] = "engine-parity"
     with pytest.raises(ConfigurationError, match="engine-parity"):
         _run(document, store_root, tmp_path / "work-4")
+
+
+@pytest.mark.parametrize("duration", [24, 72])
+def test_copula_secondary_patterns_are_prepared_on_the_secondarys_own_duration(flows, tmp_path: Path,
+                                                                               duration: int) -> None:
+    from dataclasses import replace
+
+    from rmc_numerics.copulas import GumbelCopula
+    from rmc_numerics.distributions import create_distribution
+    from stochastics.hydrograph_preparation import prepare_hydrograph_patterns, primary_source_units
+    from stochastics.recipe.secondaries import CopulaLinkedSecondary, add_secondaries
+
+    from stochastics_plugin.actions._records import hydrograph_entries
+
+    # Arrange: one copula-linked secondary whose critical duration differs from the primary's 48 hours.
+    store_root, store = flows
+    declaration = {"option": "copula-linked", "token": COPULA_TOKEN, "copula": {"family": "Gumbel", "theta": 1.5},
+                   "marginal": {"type": "Gumbel", "parameters": [400.0, 80.0]},
+                   "critical_duration_hours": duration, "basis": "average_flow"}
+    document = _without_inputs(_document("own-duration", secondaries=[declaration]), "secondary_record")
+
+    # Act
+    _run(document, store_root, tmp_path / "work")
+
+    # Assert: the engine's preparation over the secondary's own duration, and a peak window that differs from the
+    # primary duration's (so the duration matters).
+    read = hydrograph_entries(json.loads((FLOWS_FIXTURE / "secondary-patterns.json").read_text(encoding="utf-8"))
+                              [COPULA_TOKEN])
+    grid = replace(_grid(), critical_duration_hours=float(duration))
+    own = prepare_hydrograph_patterns(read["entries"], time_step_hours=grid.time_step_hours,
+                                      window_steps=grid.window_steps, critical_duration_hours=float(duration),
+                                      default_base=read["base"]).to_prepared(grid, primary_source_units(COPULA_TOKEN))
+    secondary = CopulaLinkedSecondary(token=COPULA_TOKEN, copula=GumbelCopula(1.5),
+                                      marginal=create_distribution("Gumbel", [400.0, 80.0]), patterns=own.summary,
+                                      critical_duration_hours=float(duration), basis="average_flow")
+    ours = _recipe(store, "own-duration")
+    assert ours.fingerprint == add_secondaries(_engine(), [secondary]).fingerprint
+    assert ours.secondary_patterns[COPULA_TOKEN].content_sha256 == own.summary.content_sha256
+    primary = _prepared("secondary-patterns.json", COPULA_TOKEN).summary
+    assert not np.array_equal(own.summary["peak_value"], primary["peak_value"])

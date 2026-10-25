@@ -7,7 +7,8 @@ through ``stochastics.recipe.secondaries.add_secondaries`` (``docs/design/second
   ``{family, theta, degrees_of_freedom}`` (``rmc_numerics.copulas``), the secondary's marginal
   ``{type, parameters}`` (``rmc_numerics.distributions.create_distribution``), its critical duration and basis, and
   its own hydrograph patterns: the entry of its token in the ``secondary_patterns`` document (a JSON object of token
-  to a ``stochastics-plugin.hydrograph-patterns`` 1.0 document), prepared on the recipe's grid;
+  to a ``stochastics-plugin.hydrograph-patterns`` 1.0 document), prepared on the recipe's grid at the
+  secondary's own critical duration, as the engine prepares it;
 - ``seasonal-block`` and ``seasonal-knn``: ``SeasonalSecondary`` over the ``secondary_record`` table (``record``:
   the table spec of ``stochastics_plugin.actions._records`` and the chain record's ``features``,
   ``feature_weights`` and ``chain_series``), with ``block_steps``, ``neighbour_count``, ``month_tolerance`` and
@@ -22,6 +23,7 @@ Every computation is a Stochastics call; this module reads the declarations and 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 from stochastics_plugin.actions import _records
@@ -125,8 +127,13 @@ def _marginal(spec: dict[str, Any]) -> Any:
     return create_distribution(str(spec["type"]), [float(p) for p in spec["parameters"]])
 
 
-def _secondary_patterns(context: ActionContext, token: str, grid: Any) -> Any:
-    """The pattern summaries of one copula-linked secondary: its entry of the ``secondary_patterns`` document."""
+def _secondary_patterns(context: ActionContext, token: str, grid: Any, critical_duration_hours: float) -> Any:
+    """The pattern summaries of one copula-linked secondary: its entry of the ``secondary_patterns`` document.
+
+    The entry is prepared on the primary's grid at the secondary's own critical duration, as the engine prepares a
+    copula-linked secondary's patterns: ``peak_value`` is the peak-window mean flow over that duration, the
+    quantity the secondary's target is divided by.
+    """
     path = context.optional_input("secondary_patterns")
     if path is None:
         raise ConfigurationError("A copula-linked secondary scales its own hydrographs: give secondary_patterns.",
@@ -135,7 +142,9 @@ def _secondary_patterns(context: ActionContext, token: str, grid: Any) -> Any:
         document = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(document, dict) or token not in document:
             raise ValueError(f"the document holds no hydrograph patterns for token {token!r}.")
-    return _records.prepare_document(document[token], "secondary_patterns", grid, token).summary
+    with refusals(f"secondary {token}: critical_duration_hours"):
+        own = replace(grid, critical_duration_hours=float(critical_duration_hours))
+    return _records.prepare_document(document[token], "secondary_patterns", own, token).summary
 
 
 def _record(context: ActionContext, spec: dict[str, Any]) -> Any:
@@ -161,7 +170,7 @@ def _declarations(context: ActionContext, grid: Any) -> list[Any]:
             else:
                 copula = marginal = None
         if option == "copula-linked":
-            patterns = _secondary_patterns(context, token, grid)
+            patterns = _secondary_patterns(context, token, grid, float(declaration["critical_duration_hours"]))
             with refusals(f"secondaries[{number}]"):
                 built.append(CopulaLinkedSecondary(
                     token=token, copula=copula, marginal=marginal, patterns=patterns,

@@ -29,7 +29,8 @@ the family's generator wrote the primary decisions; the plugin builds the declar
 - `basis`: `average_flow` (default) or `volume`.
 - Its hydrographs are the entry of its token in the `secondary_patterns` input: a JSON object of token to a
   `stochastics-plugin.hydrograph-patterns` 1.0 document ([Mode 1 contract](mode1-input-contract.md) section 2),
-  prepared on the recipe's grid.
+  prepared on the recipe's grid at the secondary's own `critical_duration_hours` (the peak window and
+  `peak_value` are over that duration, as the engine prepares a copula-linked secondary's patterns).
 
 ### 1.2 Seasonal (`option: seasonal-block` or `seasonal-knn`)
 
