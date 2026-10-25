@@ -5,7 +5,7 @@
 #   rmcnumerics  a python/rmc-numerics checkout whose src/rmc_numerics/_bin/Numerics.dll is staged
 #   stochastics  the Stochastics source of one recorded commit, staged by scripts/stage_stochastics.py
 #
-#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 2fec44f
+#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit e781293
 #   docker build --build-context rmcnumerics=<numerics>/python/rmc-numerics \
 #                --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 #   docker run --rm stochastics-plugin --self-check                      # the smoke test
