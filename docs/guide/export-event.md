@@ -1,5 +1,11 @@
 # Runner inputs: `export-event`
 
+Flow exports use `stochastics.exports.dss.write_gage_series(variable="flow")`, which delegates to the
+established dedicated flow writer. Volume hydrographs retain `INST-VAL` step-start stamps; inflow chains
+retain their explicit type or the `PER-AVER` step-mean default. Flow units remain cubic feet per second or
+cubic metres per second without conversion. An engine without shared-API flow support is refused. Precipitation and
+temperature keep their existing writer behavior.
+
 `export-event` turns a recipe into the files a runner reads: for one event, one realization or the whole catalog.
 Every file is written by a Stochastics writer (`stochastics.exports`, `stochastics.archive`); the plugin routes the
 recipe, the catalog and the declared inputs into them. The writers and their required inputs are listed in

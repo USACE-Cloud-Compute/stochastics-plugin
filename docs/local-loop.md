@@ -180,7 +180,7 @@ The receipt above predates the current source pin and is not current qualificati
 ## Planner qualification and limits
 
 The current planner and recipe-slice export were exercised on Docker Desktop on Windows with cccli `b7cca2a`,
-cloudcompute `523cd82`, moto `5.0.28`, and Stochastics source `0f7ae676a17bc7c36761b7659f538ee15aa2ec00`.
+cloudcompute `523cd82`, moto `5.0.28`, and Stochastics source `9f3ec9349cffdf91d1d63767894d8223ced55d90`.
 The unchanged six-event `local-loop-plan.compute.json` fails in cccli with `fatal error: concurrent map writes`.
 Provider `concurrency: 1` does not serialize its submission path: cccli's `RunParallel(10)` mutates shared
 manifest maps in `WritePayload`. This is an upstream blocker; it is not a passing concurrent planner loop or

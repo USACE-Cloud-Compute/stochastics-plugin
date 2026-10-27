@@ -10,7 +10,7 @@ permissions:
 
 env:
   STOCHASTICS_REPOSITORY: USACE-RMC/Stochastics
-  STOCHASTICS_COMMIT: 0f7ae676a17bc7c36761b7659f538ee15aa2ec00
+  STOCHASTICS_COMMIT: 9f3ec9349cffdf91d1d63767894d8223ced55d90
   NUMERICS_REPOSITORY: USACE-RMC/Numerics
   # The commit python/rmc-numerics (rmc-numerics 2.3.0.dev3, the shared loader and the wrappers) installs from.
   NUMERICS_REF: 49232711a2ae0521834b9485b4d1754856c8e5de

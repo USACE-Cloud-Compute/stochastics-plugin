@@ -21,7 +21,7 @@ gage export): [docs/design/chain-input-contract.md](docs/design/chain-input-cont
 ## Runtime
 
 - Python 3.12 on `python:3.12-slim` (Linux), with the **.NET 10 runtime** (RMC.Numerics through `rmc-numerics`).
-- `hydrostochastics` 0.2.0 from Stochastics commit `0f7ae676a17bc7c36761b7659f538ee15aa2ec00` (staged by `scripts/stage_stochastics.py`, recorded
+- `hydrostochastics` 0.2.0 from Stochastics commit `9f3ec9349cffdf91d1d63767894d8223ced55d90` (staged by `scripts/stage_stochastics.py`, recorded
   in the image as `/opt/stochastics-plugin/STOCHASTICS_COMMIT`) until 0.3.0 is released, with the `archive`,
   `catalogs`, `domain`, `geo` and `netcdf` extras (`hecdss` for DSS, `netCDF4` for the RainyDay archive); `rmc-numerics`
   2.3.0.dev3 (the interim Numerics build); `cc-py-sdk` at commit `05aa719`; transitive pins in

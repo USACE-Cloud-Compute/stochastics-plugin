@@ -146,7 +146,8 @@ NORMALIZATION_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
 """The normalization functions a normalized catalog's DSS export calls (checked when a record is declared)."""
 
 GAGE_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
-    "flow-series": ("stochastics.exports.dss", ("write_flow_series", "flow_series_window", "flow_pathname"),
+    "flow-series": ("stochastics.exports.dss", ("write_gage_series", "write_flow_series", "GAGE_VARIABLES",
+                                              "flow_series_window", "flow_pathname"),
                     "HYDRO-5551"),
     "hms-gage": ("stochastics.exports.hms_gage", ("GageRecord", "write_gage_file"), "HYDRO-5551"),
     "secondary-apply": ("stochastics.apply.secondaries", ("secondary_sources", "write_copula_secondary_event",
@@ -194,6 +195,10 @@ def engine_module(export_format: str) -> ModuleType:
         raise UnsupportedRequestError(f"export-event format {export_format!r}: {module_name} has no "
                                       f"{', '.join(absent)}.", issue=issue,
                                       missing=", ".join(f"{module_name}.{name}" for name in absent))
+    if export_format == "flow-series" and "flow" not in module.GAGE_VARIABLES:
+        raise UnsupportedRequestError("export-event flow-series requires flow support in write_gage_series; "
+                                      "this Stochastics build does not provide it.", issue=issue,
+                                      missing="stochastics.exports.dss.write_gage_series(variable=flow)")
     return module
 
 

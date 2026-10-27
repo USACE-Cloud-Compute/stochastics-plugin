@@ -6,13 +6,13 @@
   regular series per entry of ``chain_gage_series`` (``{series: {variable, location, column?, data_type?}}``) at the
   chain's step. Precipitation and temperature go through ``stochastics.exports.dss.write_gage_series`` (intervals of
   1 to 12 hours, the unit labels ``mm``/``in`` and ``K``/``DEG C``); flow, the series of an inflow record, through
-  ``write_flow_series`` (intervals of one minute to one day, flows in cfs or cubic metres per second), as
+  ``write_gage_series(variable="flow")`` (intervals of one minute to one day, cfs or cubic metres per second), as
   ``PER-AVER`` step means by default (the record readers return step means) or ``INST-VAL`` (``data_type``). A
   horizon row exports its whole horizon (the chain a model simulates continuously); an event window exports the
   window.
 - ``volume-hydrograph`` (a volume-frequency event): the scaled inflow hydrograph of the recipe's primary source,
   materialized by ``stochastics.apply.hydrograph.write_volume_event`` from the ``hydrograph_patterns`` document the
-  recipe was decided on (prepared on the recipe's own grid), written by ``write_flow_series`` as an ``INST-VAL``
+  recipe was decided on (prepared on the recipe's own grid), written by ``write_gage_series`` as an ``INST-VAL``
   flow series stamped at each step start from the row's ``event_start`` (a prepared step value is the flow at the
   step's start, and HEC-HMS's own flow gages are ``INST-VAL``). Every secondary source the recipe decides is written
   beside it, each at its ``secondary_gages`` location, by ``stochastics.apply.secondaries``: a copula-linked
@@ -228,8 +228,8 @@ def _period_window(start: datetime, steps: int, step_hours: float) -> tuple[date
 
 def _write_flows(path: Path, gathered: Any, entries: dict[str, Any], attributes: dict[str, Any],
                  append: bool) -> list[dict[str, Any]]:
-    """Write the gathered flow series (``write_flow_series``), grouped by data type; return the written series."""
-    from stochastics.exports.dss import flow_series_window, write_flow_series
+    """Write gathered flows through the shared gage API, grouped by data type; return the written series."""
+    from stochastics.exports.dss import flow_series_window, write_gage_series
     from stochastics.identity import datetime_from_ticks
 
     start = datetime_from_ticks(int(gathered.start_ticks))
@@ -242,8 +242,9 @@ def _write_flows(path: Path, gathered: Any, entries: dict[str, Any], attributes:
         values, unit = _chain_values(gathered, chosen, "flow")
         locations = [entry["location"] for entry in chosen.values()]
         with refusals("the flow series"):
-            pathnames = write_flow_series(
-                path, window_start=start, values=values, locations=locations, value_unit=unit, data_type=data_type,
+            pathnames = write_gage_series(
+                path, variable="flow", window_start=start, values=values, locations=locations,
+                value_unit=unit, data_type=data_type,
                 basin=attributes["gage_basin_name"], version=attributes["gage_version"],
                 interval_hours=float(gathered.step_hours), append=append or bool(written))
             window = flow_series_window(start, values.shape[1], interval_hours=float(gathered.step_hours),
@@ -404,7 +405,7 @@ def _run_volume(context: ActionContext, recipe: Any, row: int, root: Path, summa
     import numpy as np
     from stochastics.apply.hydrograph import write_volume_event
     from stochastics.apply.secondaries import secondary_sources
-    from stochastics.exports.dss import flow_series_window, write_flow_series
+    from stochastics.exports.dss import flow_series_window, write_gage_series
     from stochastics.hydrograph_preparation import flow_unit
 
     from stochastics_plugin.actions._records import prepared_hydrographs
@@ -443,7 +444,7 @@ def _run_volume(context: ActionContext, recipe: Any, row: int, root: Path, summa
     unit = flow_unit(grid.unit_system)
     path = target / f"{a['output_stem']}-event-{row}.dss"
     with refusals("the flow series"):
-        pathnames = write_flow_series(path, window_start=event.event_start,
+        pathnames = write_gage_series(path, variable="flow", window_start=event.event_start,
                                       values=np.stack([values for *_, values in sources]), locations=locations,
                                       value_unit=unit, data_type="INST-VAL", basin=a["gage_basin_name"],
                                       version=a["gage_version"], interval_hours=grid.time_step_hours)

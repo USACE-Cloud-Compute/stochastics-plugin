@@ -447,6 +447,35 @@ def test_a_build_without_the_flow_writer_is_the_stub(flows, tmp_path: Path, monk
     assert raised.value.exit_code == 2
 
 
+@pytest.mark.parametrize("family", ["volume", "inflow"])
+def test_flow_exports_use_the_shared_gage_entry_point(flows, tmp_path: Path, monkeypatch, family: str) -> None:
+    from stochastics.exports import dss
+
+    calls = []
+    original = dss.write_gage_series
+
+    def observed(*args, **kwargs):
+        calls.append((kwargs["variable"], kwargs["data_type"]))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(dss, "write_gage_series", observed)
+    if family == "volume":
+        row, _ = _routed_row(_recipe(flows["store"], "volume"))
+        document = _volume(event_index=row)
+    else:
+        document = _chain(event_index=2)
+    _run(document, flows["store_root"], tmp_path / "work")
+    assert calls == [("flow", "INST-VAL" if family == "volume" else "PER-AVER")]
+
+
+def test_an_upstream_without_shared_flow_support_is_refused(flows, tmp_path: Path, monkeypatch) -> None:
+    from stochastics.exports import dss
+
+    monkeypatch.setattr(dss, "GAGE_VARIABLES", ("precipitation", "temperature"))
+    with pytest.raises(UnsupportedRequestError, match="flow"):
+        _run(_volume(), flows["store_root"], tmp_path / "work")
+
+
 def test_the_sample_payload_decides_and_exports_an_event(tmp_path: Path) -> None:
     """``payloads/volume-hydrograph.payload.json``: sample-events, then the flow series of a routed event."""
     store_root = tmp_path / "stores"
