@@ -1,0 +1,174 @@
+diff --git a/cloudcompute.go b/cloudcompute.go
+index 4cadf3b..abc1852 100644
+--- a/cloudcompute.go
++++ b/cloudcompute.go
+@@ -3,8 +3,9 @@ package cloudcompute
+ import (
+ 	"errors"
+ 	"fmt"
+-	"log"
++	"reflect"
+ 	"strings"
++	"sync"
+ 
+ 	. "github.com/usace-cloud-compute/cc-go-sdk"
+ 	"github.com/usace-cloud-compute/cloudcompute/utils"
+@@ -62,6 +63,16 @@ func (cc *CloudCompute) Run() error {
+ // currently an event number of -1 represents an invalid event received from the event generator.
+ // These events are skipped
+ func (cc *CloudCompute) RunParallel(concurrency int) error {
++	if concurrency < 1 {
++		return fmt.Errorf("submission concurrency must be positive: %d", concurrency)
++	}
++	var failureMu sync.Mutex
++	var failures []error
++	recordFailure := func(err error) {
++		failureMu.Lock()
++		defer failureMu.Unlock()
++		failures = append(failures, err)
++	}
+ 	//cc.submissionIdMap = make(map[uuid.UUID]string)
+ 
+ 	cr := NewConcurrentRunner(concurrency)
+@@ -74,17 +85,26 @@ func (cc *CloudCompute) RunParallel(concurrency int) error {
+ 		//processing will continue when a valid event is generated.  An example would be
+ 		//generating events from csv that includes invalid values (emply starting or ending values)
+ 		if eventErr != nil {
+-			log.Printf("error generating next event: %s\n", eventErr)
++			recordFailure(fmt.Errorf("generate event: %w", eventErr))
++			if !hasNext {
++				break
++			}
+ 			continue
+ 		}
+ 
++		// Generators can return shallow copies of one template. Copy before the
++		// generator advances or any worker sorts, processes, or tags the event.
++		event.Manifests = cloneSubmissionValue(reflect.ValueOf(event.Manifests)).Interface().([]ComputeManifest)
++		event.AdditionalEventEnvVars = cloneSubmissionValue(reflect.ValueOf(event.AdditionalEventEnvVars)).Interface().(KeyValuePairs)
++
+ 		cr.Run(func(event Event) {
+ 
+ 			//start by sorting the manifests if necessary
+ 			if !event.sorted {
+ 				err := event.SortManifests()
+ 				if err != nil {
+-					log.Printf("unable to sort the manifests for event %s: %s", event.EventIdentifier, err)
++					recordFailure(fmt.Errorf("sort event %s: %w", event.EventIdentifier, err))
++					return
+ 				}
+ 			}
+ 
+@@ -101,7 +121,7 @@ func (cc *CloudCompute) RunParallel(concurrency int) error {
+ 				eventIdentifier := event.EventIdentifier
+ 				event, err = cc.EventProcessor.Process(event)
+ 				if err != nil {
+-					log.Printf("error postprocessing the event. identifier %s, error %s\n", eventIdentifier, err)
++					recordFailure(fmt.Errorf("process event %s: %w", eventIdentifier, err))
+ 					return
+ 				}
+ 			}
+@@ -115,7 +135,7 @@ func (cc *CloudCompute) RunParallel(concurrency int) error {
+ 				if len(manifest.Inputs.PayloadAttributes) > 0 || len(manifest.Inputs.DataSources) > 0 || len(manifest.Actions) > 0 { //@TODO...ADD OUTPUT DATA SOURCES
+ 					err := manifest.WritePayload(cc.ProviderStoreProfile) //guarantees the payload is written to the manifest
+ 					if err != nil {
+-						log.Printf("error writing payload for event %s: %s:\n", event.EventIdentifier, err)
++						recordFailure(fmt.Errorf("write payload for event %s: %w", event.EventIdentifier, err))
+ 						return
+ 					}
+ 				}
+@@ -144,6 +164,9 @@ func (cc *CloudCompute) RunParallel(concurrency int) error {
+ 				jobID := uuid.New()
+ 
+ 				//add tags:
++				if manifest.Tags == nil {
++					manifest.Tags = make(map[string]string)
++				}
+ 				manifest.Tags[computeTag] = cc.ID.String()
+ 				manifest.Tags[eventTag] = event.ID.String()
+ 				manifest.Tags[manifestTag] = manifest.ManifestID.String()
+@@ -180,14 +203,14 @@ func (cc *CloudCompute) RunParallel(concurrency int) error {
+ 				SubmissionIdMap: make(map[uuid.UUID]string),
+ 			})
+ 			if err != nil {
+-				log.Printf("error submitting job for event %s: %s:\n", event.EventIdentifier, err)
++				recordFailure(fmt.Errorf("submit event %s: %w", event.EventIdentifier, err))
+ 				return //@TODO what happens if a set submit ok then one fails?  How do we cancel? See notes below
+ 			}
+ 			if cc.JobStore != nil {
+ 				for _, job := range manifestJobs {
+ 					err := cc.JobStore.SaveJob(cc.ID, job.PayloadID, event.EventIdentifier, job)
+ 					if err != nil {
+-						log.Printf("error saving job for event %s: %s:\n", event.EventIdentifier, err)
++						recordFailure(fmt.Errorf("save job for event %s: %w", event.EventIdentifier, err))
+ 						return //@TODO should we terminate everything if we cannot save to the compute store?
+ 					}
+ 				}
+@@ -202,7 +225,66 @@ func (cc *CloudCompute) RunParallel(concurrency int) error {
+ 
+ 	} //end of event loop
+ 	cr.Wait()
+-	return nil
++	return errors.Join(failures...)
++}
++
++// cloneSubmissionValue copies the mutable JSON-compatible payload graph without
++// a JSON roundtrip (which would change concrete numeric types). Struct private
++// scalar bookkeeping, including payloadID, is retained by value. Payloads must
++// be acyclic, as required by the existing JSON serialization contract.
++func cloneSubmissionValue(v reflect.Value) reflect.Value {
++	switch v.Kind() {
++	case reflect.Interface:
++		if v.IsNil() {
++			return reflect.Zero(v.Type())
++		}
++		r := reflect.New(v.Type()).Elem()
++		r.Set(cloneSubmissionValue(v.Elem()))
++		return r
++	case reflect.Pointer:
++		if v.IsNil() {
++			return reflect.Zero(v.Type())
++		}
++		r := reflect.New(v.Type().Elem())
++		r.Elem().Set(cloneSubmissionValue(v.Elem()))
++		return r
++	case reflect.Map:
++		if v.IsNil() {
++			return reflect.Zero(v.Type())
++		}
++		r := reflect.MakeMapWithSize(v.Type(), v.Len())
++		iter := v.MapRange()
++		for iter.Next() {
++			r.SetMapIndex(iter.Key(), cloneSubmissionValue(iter.Value()))
++		}
++		return r
++	case reflect.Slice:
++		if v.IsNil() {
++			return reflect.Zero(v.Type())
++		}
++		r := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
++		for i := 0; i < v.Len(); i++ {
++			r.Index(i).Set(cloneSubmissionValue(v.Index(i)))
++		}
++		return r
++	case reflect.Struct:
++		r := reflect.New(v.Type()).Elem()
++		r.Set(v)
++		for i := 0; i < v.NumField(); i++ {
++			if v.Type().Field(i).IsExported() {
++				r.Field(i).Set(cloneSubmissionValue(v.Field(i)))
++			}
++		}
++		return r
++	case reflect.Array:
++		r := reflect.New(v.Type()).Elem()
++		for i := 0; i < v.Len(); i++ {
++			r.Index(i).Set(cloneSubmissionValue(v.Index(i)))
++		}
++		return r
++	default:
++		return v
++	}
+ }
+ 
+ // Requests the status of a given compute at the COMPUTE, EVENT, or JOB level
