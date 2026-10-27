@@ -10,7 +10,7 @@ permissions:
 
 env:
   STOCHASTICS_REPOSITORY: USACE-RMC/Stochastics
-  STOCHASTICS_COMMIT: 9f3ec9349cffdf91d1d63767894d8223ced55d90
+  STOCHASTICS_COMMIT: b336f6fbe19591571b0b2e52b6e7c7f5e520e66e
   NUMERICS_REPOSITORY: USACE-RMC/Numerics
   # The commit python/rmc-numerics (rmc-numerics 2.3.0.dev3, the shared loader and the wrappers) installs from.
   NUMERICS_REF: 49232711a2ae0521834b9485b4d1754856c8e5de
@@ -24,6 +24,18 @@ env:
   PY_COLORS: "0"
 
 jobs:
+  public-text:
+    # Public documentation checks do not require the private scientific dependency.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pytest==9.1.1 ruff==0.17.1
+      - run: python -m pytest tests/test_public_labels.py -q
+      - run: python -m ruff check src tests scripts
+
   stochastics-access:
     # USACE-RMC/Stochastics is private and in another organization, so its checkout authenticates with the
     # STOCHASTICS_READ_TOKEN secret (a fine-grained token with contents: read on that repository). The secrets context is

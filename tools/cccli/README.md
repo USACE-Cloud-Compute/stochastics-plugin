@@ -49,7 +49,7 @@ Upstream licenses are retained as `LICENSE-cloudcompute` and
 `LICENSE-cloudcompute-cli`. Public issue reports must use standalone reproductions
 and omit private coordination records, credentials and user data.
 
-## Session 6 qualification receipt
+## Bounded patch qualification
 
 The pinned patch build completed with Go 1.25.0, race regressions at submission
 concurrency 1, 2 and 10, native Windows tests and native Ubuntu tests. The test
@@ -63,12 +63,11 @@ and independently on Ubuntu 24.04 WSL2's own Docker Engine, then skipped all 12
 jobs on repeat with unchanged per-host object hash inventories. This loop uses
 cccli's submission concurrency 10 and provider execution concurrency 1. It
 qualifies concurrent submission and serial provider completion; higher provider
-execution concurrency and the broader recovery matrix remain Session 10 work.
+execution concurrency and the broader recovery matrix remain unqualified.
 A real plugin process exiting 23 caused the patched local CLI to exit 1.
 
-The source plugin/engine images remain the Session 5 snapshot. Runtime optional
+The source plugin/engine images remain at the recorded fixture snapshot. Runtime optional
 floors, missing native interfaces, upstream adoption, broader deployment and
 scientific acceptance are separate open obligations. Source issue drafts under
 `upstream-reports/` contain synthetic reproductions and proposed patches only.
-The durable raw receipts and binary hashes are recorded in Hydro-Program's
-`audit/session-notes/2026-10-27-stochastics-session6/final/` evidence package.
+Reproduce the bounded checks with the scripts and pinned source identities above.

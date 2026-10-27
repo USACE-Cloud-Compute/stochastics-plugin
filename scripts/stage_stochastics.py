@@ -8,7 +8,7 @@ exported (``PACKAGE_PATHS``: the project file, its readme and licence, and ``src
 documentation and goldens stay out of the image. The Docker build reads the directory as the
 named build context ``stochastics``:
 
-    python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 0f7ae67
+    python scripts/stage_stochastics.py --repository <Stochastics checkout>
     docker build --build-context rmcnumerics=<Numerics checkout>/python/rmc-numerics \
                  --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 
@@ -25,7 +25,7 @@ import sys
 import tarfile
 from pathlib import Path
 
-DEFAULT_COMMIT = "9f3ec9349cffdf91d1d63767894d8223ced55d90"
+DEFAULT_COMMIT = "b336f6fbe19591571b0b2e52b6e7c7f5e520e66e"
 """The Stochastics commit the plugin is built and tested against: it provides temperature grids, forced storm dates,
 isopercentile normalization with the normal grid's own extent for moved storms, STAC with the engine's valid
 transposition region, the signed AORC mirror, the SLAM transposition domains of stochastics.domain with LF domain

@@ -25,6 +25,7 @@ chosen domain; the plugin also records the identity in the summary and in the op
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -89,6 +90,24 @@ def _read(path: Path) -> dict[str, Any] | None:
         raise InputError(f"The transposition domain file has format {DOMAIN_FORMAT[0]} version "
                          f"{document.get('format_version')!r}; the plugin reads version {DOMAIN_FORMAT[1]}.",
                          data_source="transposition_domain")
+    metadata = document.get("metadata")
+    features = document.get("features")
+    if metadata is not None and (not isinstance(metadata, dict)
+                                 or metadata.get("composite") not in (None, "mean", "median")):
+        raise InputError("The SLAM metadata must be an object with composite mean or median.",
+                         data_source="transposition_domain")
+    if document.get("type") != "FeatureCollection" or not isinstance(features, list) or any(
+            not isinstance(feature, dict) or feature.get("type") != "Feature"
+            or not isinstance(feature.get("properties"), dict) for feature in features):
+        raise InputError("The SLAM domain file must be a FeatureCollection with feature property objects.",
+                         data_source="transposition_domain")
+    # Validate the original CRS before selecting a feature: the selected RFC 7946
+    # document has no legacy CRS member and must never relabel projected coordinates.
+    from stochastics.domain import read_watershed
+
+    if features:
+        with reading_input("transposition_domain"):
+            read_watershed(document)
     return document
 
 
@@ -99,6 +118,8 @@ def _value(properties: dict[str, Any], key: str) -> float:
         if isinstance(value, bool):
             raise TypeError("a boolean")
         number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("nonfinite")
     except (TypeError, ValueError):
         raise InputError(f"A {properties.get('mode')} domain of the transposition domain file has {key} {value!r}, "
                          "not a number.", data_source="transposition_domain") from None

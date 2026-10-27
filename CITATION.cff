@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "Cite this software with its version and the exact source commit used."
+type: software
+title: "stochastics-plugin: Cloud-compute actions for Stochastics"
+version: "0.1.0.dev1"
+license: 0BSD
+repository-code: "https://github.com/USACE-Cloud-Compute/stochastics-plugin"
+url: "https://github.com/USACE-Cloud-Compute/stochastics-plugin"
+abstract: >-
+  A thin cloud-compute adapter for Stochastics domain construction, storm catalogs,
+  preparation, event recipes, model-runner exports, catalog resampling and frequency
+  assembly. Scientific calculations are supplied by Stochastics.
+authors:
+  - name: "USACE Risk Management Center"

@@ -73,13 +73,15 @@ LABELS: dict[str, re.Pattern[str]] = {
 LOG_DATE = re.compile(r"\b20(?:2[5-9]|[3-9]\d)-[01]\d-[0-3]\d\b")
 """A development-log date, refused inside comments and Markdown."""
 
-SUFFIXES = (".py", ".md", ".yml", ".yaml", ".toml", ".json", ".txt", ".env")
+SUFFIXES = (".py", ".md", ".yml", ".yaml", ".toml", ".json", ".txt", ".env", ".cff")
 """Tracked file types the gate scans, besides ``NAMES``."""
 
 NAMES = ("Dockerfile", ".dockerignore", ".gitignore", ".gitattributes")
 """Tracked files without a scanned suffix that the gate scans by name."""
 
 ALLOWED: dict[tuple[str, str], str] = {
+    ("tools/cccli/upstream-reports/cloudcompute.md", "s:\\"):
+        "The unchanged upstream diff contains the Go format string %s followed by a colon and newline escape.",
     ("docs/stubs.md", "HYDRO-2311"): "The stub table names the issue that delivers the missing function (stub rule).",
     ("docs/stubs.md", "HYDRO-2360"): "The stub table names the issue that delivers the missing function (stub rule).",
     ("docs/stubs.md", "HYDRO-2361"): "The stub table names the issue that delivers the missing function (stub rule).",
