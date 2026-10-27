@@ -5,7 +5,7 @@
 #   rmcnumerics  a python/rmc-numerics checkout whose src/rmc_numerics/_bin/Numerics.dll is staged
 #   stochastics  the Stochastics source of one recorded commit, staged by scripts/stage_stochastics.py
 #
-#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 9d53809
+#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 0f7ae676a17bc7c36761b7659f538ee15aa2ec00
 #   docker build --build-context rmcnumerics=<numerics>/python/rmc-numerics \
 #                --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 #   docker run --rm stochastics-plugin --self-check                      # the smoke test
@@ -75,13 +75,23 @@ WORKDIR /home/stochastics
 # --- test: the plugin test suite in the image ----------------------------------------------------------------
 FROM base AS test
 COPY --from=builder /tmp/constraints.txt /tmp/constraints.txt
-RUN --mount=type=cache,target=/root/.cache/pip pip install -c /tmp/constraints.txt pytest==9.1.1
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install -c /tmp/constraints.txt pytest==9.1.1 ruff==0.17.1 numpydoc==1.11.0
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 COPY --chown=stochastics:stochastics pyproject.toml /home/stochastics/plugin/pyproject.toml
 COPY --chown=stochastics:stochastics tests /home/stochastics/plugin/tests
 COPY --chown=stochastics:stochastics payloads /home/stochastics/plugin/payloads
 COPY --chown=stochastics:stochastics manifests /home/stochastics/plugin/manifests
+COPY --chown=stochastics:stochastics docs /home/stochastics/plugin/docs
+COPY --chown=stochastics:stochastics scripts /home/stochastics/plugin/scripts
+COPY --chown=stochastics:stochastics src /home/stochastics/plugin/src
+COPY --chown=stochastics:stochastics local-loop /home/stochastics/plugin/local-loop
+COPY --chown=stochastics:stochastics constraints /home/stochastics/plugin/constraints
+COPY --chown=stochastics:stochastics .github /home/stochastics/plugin/.github
+COPY --chown=stochastics:stochastics README.md LICENSE Dockerfile .gitignore /home/stochastics/plugin/
 USER stochastics
 WORKDIR /home/stochastics/plugin
+RUN git init -q && git add -A
 ENV PY_COLORS=0
 CMD ["python", "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"]
 

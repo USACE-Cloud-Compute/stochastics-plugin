@@ -34,7 +34,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# numpydoc runs the docstring gate (tests/test_docstrings.py); the test image installs pytest only and skips it.
+# numpydoc runs the docstring gate (tests/test_docstrings.py), including in the test image.
 test = ["pytest==9.1.1", "ruff==0.17.1", "numpydoc==1.11.0"]
 
 [project.scripts]

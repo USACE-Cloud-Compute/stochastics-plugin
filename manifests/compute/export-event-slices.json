@@ -75,7 +75,7 @@
       {
         "name": "aorc_cache",
         "paths": {
-          "default": "{ATTR::scenario}/data/aorc-cache"
+          "default": "{ATTR::scenario}/{ATTR::output_root}/catalog/aorc-cache"
         },
         "data_paths": {},
         "store_name": "FFRD"

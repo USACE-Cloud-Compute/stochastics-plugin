@@ -1,7 +1,7 @@
 {
   "name": "stochastics-plugin-local",
   "image_and_tag": "stochastics-plugin:local",
-  "description": "Stochastics cloud-compute plugin against the local MinIO of local-loop/docker-compose.yaml",
+  "description": "Stochastics cloud-compute plugin against the local object store of local-loop/docker-compose.yaml",
   "command": [
     "stochastics-plugin",
     "run"

@@ -6,15 +6,15 @@ An action run is identified by its **run key**, the SHA-256 of the canonical JSO
   run executes, not what it computes (``NON_IDENTITY_ATTRIBUTES``: the worker count and memory budget, and where
   and whether the AORC bytes are downloaded),
 - the identity of every input (the SHA-256 of each fetched object; for a directory input, of its index),
-- the store key of every output,
+- the store name and key of every output,
 - the plugin, Stochastics (distribution and source commit), rmc-numerics and Numerics identities.
 
 Outputs are committed in three steps (cc-standards STD-PLG-014): every object is uploaded to a temporary key
 ``<final key>.partial-<run key prefix>``; each temporary object is then promoted to its final key (an atomic
 rename on a local store, a server-side copy and delete on S3, where a single object write is atomic); finally the
 **marker** ``<primary output key>.checkpoint.json`` is written. The marker lists every committed object with its
-SHA-256 and size. An action that finds a marker with its own run key, every listed object present, skips; any
-other state (no marker, a marker of another run key, a missing object) runs the action again and overwrites,
+SHA-256 and size. An action skips only after checking the marker, every declared output and every recorded
+object's size and SHA-256. Missing, duplicate, malformed or corrupt records cause recomputation,
 deleting the stale marker before promoting anything, so a reader never pairs a marker with another run's objects.
 
 A directory output is published as its files below the output key plus the index ``<key>/.files.json``
@@ -26,13 +26,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from stochastics_plugin.errors import InputError
-from stochastics_plugin.storage import ObjectStore, join_key, posix_relative
+from stochastics_plugin.errors import ConfigurationError, InputError
+from stochastics_plugin.storage import ObjectStore, check_key, join_key, posix_relative
 
 __all__ = [
     "CHECKPOINT_CONTRACT",
@@ -267,12 +269,34 @@ def directory_entries(store: ObjectStore, prefix: str, data_source: str) -> tupl
                          "a completed stochastics-plugin action.", data_source=data_source)
     try:
         index = json.loads(data.decode("utf-8"))
-        files = index["files"]
-        if index.get("contract") != DIRECTORY_INDEX_CONTRACT:
-            raise ValueError("unknown contract")
-    except (ValueError, KeyError, TypeError) as error:
+        files = _directory_files(index)
+    except (ValueError, KeyError, TypeError, ConfigurationError) as error:
         raise InputError(f"Directory index of {prefix!r} is malformed: {error}", data_source=data_source) from error
     return list(files), data
+
+
+def _valid_record(entry: Any) -> bool:
+    """Check the size and digest shared by directory and completion records."""
+    return (isinstance(entry, dict) and type(entry.get("bytes")) is int and entry["bytes"] >= 0
+            and isinstance(entry.get("sha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]) is not None)
+
+
+def _directory_files(index: Any) -> list[dict[str, Any]]:
+    """Validate an index before fetching any member, including duplicate names."""
+    if (not isinstance(index, dict) or index.get("contract") != DIRECTORY_INDEX_CONTRACT
+            or index.get("version") != DIRECTORY_INDEX_VERSION or not isinstance(index.get("files"), list)):
+        raise ValueError("unknown contract/version or invalid files list")
+    seen = set()
+    for entry in index["files"]:
+        if not _valid_record(entry):
+            raise ValueError("invalid file size or SHA-256")
+        path = entry.get("path")
+        if (not isinstance(path, str) or check_key(path) != path or ":" in path
+                or path == DIRECTORY_INDEX or path in seen):
+            raise ValueError("invalid or duplicate file path")
+        seen.add(path)
+    return index["files"]
 
 
 def fetch_directory_file(store: ObjectStore, prefix: str, entry: dict[str, Any], local: Path,
@@ -305,7 +329,7 @@ def fetch_directory_file(store: ObjectStore, prefix: str, entry: dict[str, Any],
     relative = str(entry["path"])
     target = local.joinpath(*join_key(relative).split("/"))
     store.download(join_key(prefix, relative), target)
-    if sha256_file(target) != entry["sha256"]:
+    if target.stat().st_size != entry["bytes"] or sha256_file(target) != entry["sha256"]:
         raise InputError(f"File {relative!r} of directory {prefix!r} differs from its index.",
                          data_source=data_source)
     return target
@@ -361,15 +385,54 @@ def is_complete(marker_store: ObjectStore, marker: str, key: str, stores: Mappin
     Returns
     -------
     bool
-        True when the marker carries ``key`` and every object it lists exists.
+        True when the marker carries ``key`` and every declared output has its recorded size and SHA-256.
+        Verification downloads one object at a time to temporary disk and hashes it in bounded blocks.
+        Invalid records return False; transient storage failures propagate to the retry policy.
     """
     document = _read_marker(marker_store, marker)
-    if document is None or document.get("run_key") != key:
+    if document is None or document.get("run_key") != key or document.get("version") != CHECKPOINT_VERSION:
         return False
-    for entry in document.get("outputs", []):
-        store = stores.get(entry.get("store"))
-        if store is None or not store.exists(entry["key"]):
+    try:
+        identity = document["identity"]
+        if run_key(identity) != key:
             return False
+        entries = document["outputs"]
+        if not isinstance(entries, list) or not entries:
+            return False
+        by_key = {}
+        for entry in entries:
+            if not _valid_record(entry) or not isinstance(entry.get("store"), str):
+                return False
+            object_key = entry.get("key")
+            if not isinstance(object_key, str) or check_key(object_key) != object_key:
+                return False
+            pair = (entry["store"], object_key)
+            if pair in by_key or entry["store"] not in stores:
+                return False
+            by_key[pair] = entry
+        # An omitted output cannot turn a partial marker into a complete one.
+        for output, expected in identity["outputs"].items():
+            expected_store = identity["output_stores"][output]
+            if ((expected_store, expected) not in by_key
+                    and (expected_store, join_key(expected, DIRECTORY_INDEX)) not in by_key):
+                return False
+        with tempfile.TemporaryDirectory(prefix="stochastics-checkpoint-") as temporary:
+            local = Path(temporary) / "object"
+            for (store_name, object_key), entry in by_key.items():
+                store = stores[store_name]
+                if not store.exists(object_key):
+                    return False
+                store.download(object_key, local)
+                if local.stat().st_size != entry["bytes"] or sha256_file(local) != entry["sha256"]:
+                    return False
+                if object_key.endswith("/" + DIRECTORY_INDEX):
+                    prefix = object_key.rsplit("/", 1)[0]
+                    for member in _directory_files(json.loads(local.read_bytes())):
+                        recorded = by_key.get((store_name, join_key(prefix, member["path"])))
+                        if recorded is None or any(recorded[field] != member[field] for field in ("bytes", "sha256")):
+                            return False
+    except (ValueError, KeyError, TypeError, AttributeError, ConfigurationError, InputError):
+        return False
     return True
 
 

@@ -97,11 +97,17 @@ an empty one that makes cccli panic (`assignment to entry in nil map`). The loca
 - Exit codes drive retries: 4 (transient: store or network) and 5 (resources) are retryable; 1, 2, 3, 6 and 7
   are not. The manifests set `retry_attempts`; the local plugin manifest sets 0 so failures stay visible.
 - A retry is idempotent: each action's run key is a SHA-256 of its attributes (without the worker count, the
-  memory budget and the AORC download settings, which do not change the outputs), input digests, output keys and the
-  plugin and engine identities. A marker with the same run key and every listed object present skips the action;
+  memory budget and the AORC download settings, which do not change the outputs), input digests, output store names
+  and keys, and the
+  plugin and engine identities. A marker with the same run key, all declared outputs and verified object sizes
+  and SHA-256 hashes skips the action. Missing, corrupt, duplicate or malformed output records trigger recomputation.
+  Verification downloads each output to temporary disk and hashes it in blocks; a retry therefore reads output
+  bytes and needs temporary space for the largest object. Storage failures retain their retry classification;
   outputs are uploaded to `<key>.partial-<run key prefix>` and promoted before the marker is written, and a stale
   marker is deleted before any promotion. A retry inside the same container after a failed publish reuses the
-  staged outputs instead of recomputing.
+  staged outputs instead of recomputing only when their recorded file sizes and hashes still match.
+  A damaged staging directory is recomputed. Duplicate output destinations are configuration errors before
+  computation or publication.
 - Cleanup: `docker compose -f local-loop/docker-compose.yaml -p stochastics-local-loop down -v` removes the store
   (moto keeps everything in memory; MinIO's data is `local-loop/minio-data/`, git-ignored). A failed action leaves
   its work directory under `/tmp/stochastics-plugin` inside its container, which `cccli`'s Docker provider removes
@@ -133,7 +139,7 @@ docker compose -f local-loop/docker-compose.yaml -p stochastics-local-loop run -
   --entrypoint python seed /local-loop/list_store.py
 ```
 
-## What a run shows
+## Historical event-loop receipt
 
 The loop has been run with Docker Desktop on Windows, cccli built from cloudcompute-cli `b7cca2a`, the store
 `motoserver/moto:5.0.28`, and an image whose self-check reported the interim `Numerics.dll` (SHA-256
@@ -169,10 +175,30 @@ exit 0.
   `tests/test_domain_selection.py` runs it, and builds the chosen domain's scan geometry with the engine on the slam
   fixture's cache.
 
-**The planned loop** (`local-loop-plan.compute.json`): six CC events (1 to 6) over the shg-storms planner and its
-slices. Its jobs run under `run-local` in the test suite (`tests/test_fan_out.py`: the planner's recipe and slices
-equal a direct `write_slices`, and every event job's HEC files equal the whole recipe's export of that row); the
-compute file has not yet been run with cccli. `local-loop/fan_in.py` then lists the jobs the fan-in reads.
+The receipt above predates the current source pin and is not current qualification or scientific acceptance.
 
-**Reruns.** Running either compute again (new payload identifiers) skips every job: each logs "outputs of run … are
-complete", and cccli exits 0.
+## Planner qualification and limits
+
+The current planner and recipe-slice export were exercised on Docker Desktop on Windows with cccli `b7cca2a`,
+cloudcompute `523cd82`, moto `5.0.28`, and Stochastics source `0f7ae676a17bc7c36761b7659f538ee15aa2ec00`.
+The unchanged six-event `local-loop-plan.compute.json` fails in cccli with `fatal error: concurrent map writes`.
+Provider `concurrency: 1` does not serialize its submission path: cccli's `RunParallel(10)` mutates shared
+manifest maps in `WritePayload`. This is an upstream blocker; it is not a passing concurrent planner loop or
+Linux-host qualification.
+
+For bounded diagnosis, six copies of that compute file with `generator.start == generator.end` (1 through 6)
+were submitted sequentially, each in a fresh cccli container. Their planner and export manifests are unchanged.
+This exposed a plugin manifest defect: `export-event-slices.json` looked for its cache under `data/aorc-cache`,
+but the seeder and `build-catalog` publish it under `{output_root}/catalog/aorc-cache`. The manifest now uses
+that producer path, with a regression executing the shipped manifests. The corrected serial jobs produce
+the planner recipe, slice index and six HEC exports. `local-loop/fan_in.py` reports the recipe fingerprint and
+job-to-row mapping; it does not run an external hydrologic model or establish frequency correctness.
+
+Do not use cccli's exit code alone as a success receipt: this pinned CLI can return zero after a plugin job
+logs a terminal failure. Check job logs and the complete checkpoint output sizes and hashes. Retain first-run,
+retry, corruption-repair, platform and installation receipts with each qualification run.
+
+The direct-engine comparisons in `tests/test_fan_out.py` and the seven action suites establish adapter
+equivalence. They do not accept preparation, SLAM, the weather/volume models, paid AWS scale, publication or
+an external runner. Native Windows tests and Linux-container tests are separate evidence; a container on
+Docker Desktop does not substitute for the required Linux-host cccli workflow.

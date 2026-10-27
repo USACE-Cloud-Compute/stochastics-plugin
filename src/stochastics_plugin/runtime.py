@@ -16,8 +16,8 @@ invoked it:
    slice); one of kind ``slices`` is a slices directory of which only ``index.json`` is fetched, each slice file
    being fetched on demand (``ActionContext.fetch_deferred``) and checked against the directory index, whose
    SHA-256 is the input's identity either way.
-3. The run key is computed (``stochastics_plugin.checkpoint``). A marker of the same run key with every listed
-   object present means the outputs are complete: the action is skipped. Local outputs already staged complete
+3. The run key is computed (``stochastics_plugin.checkpoint``). A marker of the same run key with every declared
+   output and verified object size and SHA-256 means the action is skipped. Local outputs already staged complete
    for the same run key (an earlier attempt that failed while publishing) are published without recomputing.
 4. The action computes into its staging directory, inside ``refusals`` and ``reading_input`` blocks that turn
    engine refusals into configuration errors and unreadable inputs into input errors.
@@ -29,6 +29,7 @@ The work directory of a successful run is removed; a failed run keeps it for dia
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import os
 import shutil
@@ -55,6 +56,15 @@ __all__ = ["EVENT_NUMBER", "PARTIAL_DIRECTORY_KINDS", "PER_EVENT_KINDS", "Action
 log = logging.getLogger("stochastics_plugin.runtime")
 
 _STAGED_COMPLETE = ".staged-complete"
+
+
+def _staged_complete(root: Path, key: str) -> bool:
+    """Trust resumable staging only while its recorded file identities still match."""
+    try:
+        record = json.loads((root / _STAGED_COMPLETE).read_bytes())
+        return record == {"run_key": key, "index": checkpoint.directory_index(root / "staged")}
+    except (OSError, ValueError, TypeError):
+        return False
 
 PER_EVENT_KINDS = ("file-per-event", "directory-per-event")
 """Input kinds fetched once per event number of the run from a key template naming ``{event_number}``."""
@@ -579,6 +589,9 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
                 commit_order.append((name, path_key, key, source.store))
     if not commit_order:
         raise ConfigurationError(f"The {spec.name} action declares no output.")
+    destinations = [(store.name, out_key) for _, _, out_key, store in commit_order]
+    if len(set(destinations)) != len(destinations):
+        raise ConfigurationError(f"The {spec.name} action declares duplicate output destinations.")
 
     root = Path(work_root) if work_root is not None else default_work_root()
     attempt = root / f"{spec.name}-{os.getpid()}-{time.time_ns()}"
@@ -631,6 +644,7 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
 
     identity = {"action": spec.name, "attributes": checkpoint.identity_attributes(attributes), "inputs": input_identity,
                 "outputs": {f"{n}/{k}": key for n, keys in output_keys.items() for k, key in keys.items()},
+                "output_stores": {f"{n}/{k}": store.name for n, k, _, store in commit_order},
                 "engine": engine_identity()}
     key = checkpoint.run_key(identity)
     LOG_CONTEXT["run"] = key[:12]
@@ -652,7 +666,7 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
     context = ActionContext(spec.name, attributes, env, attempt, local_inputs, local_outputs, output_keys, workers,
                             deferred=deferred)
     status = "computed"
-    if (staged_root / _STAGED_COMPLETE).is_file():
+    if _staged_complete(staged_root, key):
         status = "republished"
         log.info("outputs of run %s are staged complete in %s: publishing without recomputing", key, staged)
     else:
@@ -671,7 +685,8 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
             if empty:
                 raise PluginError(f"The {spec.name} action wrote nothing to output {name}/{path_key}.",
                                   data_source=name)
-        (staged_root / _STAGED_COMPLETE).write_text(key + "\n", encoding="ascii")
+        (staged_root / _STAGED_COMPLETE).write_bytes(checkpoint.canonical_json(
+            {"run_key": key, "index": checkpoint.directory_index(staged)}))
 
     objects: list[checkpoint.CommitObject] = []
     for name, path_key, out_key, store in commit_order:

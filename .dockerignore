@@ -1,6 +1,7 @@
 .git
 .venv
 build
+out
 **/__pycache__
 **/*.pyc
 .pytest_cache
