@@ -80,6 +80,14 @@ NAMES = ("Dockerfile", ".dockerignore", ".gitignore", ".gitattributes")
 """Tracked files without a scanned suffix that the gate scans by name."""
 
 ALLOWED: dict[tuple[str, str], str] = {
+    (".gitignore", "codex"):
+        "Ignore rules must name the local tooling paths they exclude from version control.",
+    (".gitignore", "claude"):
+        "Ignore rules must name the local tooling paths they exclude from version control.",
+    (".gitignore", "superpowers"):
+        "Ignore rules must name the local tooling paths they exclude from version control.",
+    (".gitignore", "copilot"):
+        "Ignore rules must name the local tooling paths they exclude from version control.",
     ("tools/cccli/upstream-reports/cloudcompute.md", "s:\\"):
         "The unchanged upstream diff contains the Go format string %s followed by a colon and newline escape.",
     ("docs/stubs.md", "HYDRO-2311"): "The stub table names the issue that delivers the missing function (stub rule).",

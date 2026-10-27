@@ -1,14 +1,13 @@
 # Code of Conduct
 
-This project follows the [Contributor Covenant Code of Conduct, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/),
-including its standards, scope and enforcement guidelines. Participation should be
-respectful, constructive and free from harassment.
+This project follows the [Contributor Covenant Code of Conduct v2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).
 
-Report conduct concerns privately to the project maintainer at
-[cole.h.smith@usace.army.mil](mailto:cole.h.smith@usace.army.mil).
-Include enough context to investigate; do not post personal or sensitive incident
-details in a public issue. Reports should be handled with respect for the privacy
-and security of the people involved.
+Please read the full text at the link above. In summary, we are committed to providing a welcoming and inclusive environment for everyone. Be respectful, constructive, and professional in all interactions.
 
-The linked Contributor Covenant is the full policy. This page supplies the
-project reporting contact; it does not replace the policy with a summary.
+## Reporting
+
+If you experience or witness unacceptable behavior, please contact the project maintainers at cole.h.smith@usace.army.mil.
+
+## Attribution
+
+This Code of Conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org), version 2.1.

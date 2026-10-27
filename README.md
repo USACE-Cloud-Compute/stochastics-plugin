@@ -36,7 +36,7 @@ On Windows, create the environment with `py -3.12 -m venv .venv` and use
 `.venv\Scripts\python.exe` and `.venv\Scripts\stochastics-plugin.exe`.
 The staging script records the exact Stochastics commit in
 `build/stochastics-src/STOCHASTICS_COMMIT`; its default is
-`7805b2b90a83f350a5472b24d946907748a72e9c`. See the [runtime reference](docs/runtime-reference.md)
+`8cced1aacedf583439419ec3b4e97c55f4dc530c`. See the [runtime reference](docs/runtime-reference.md)
 for Docker build contexts, dependency constraints and environment variables.
 
 ## Quick start
@@ -65,3 +65,7 @@ scientific qualification dataset.
 - [Capability limits](docs/stubs.md) and [local cccli loop](docs/local-loop.md).
 - [Contributing](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md),
   [citation metadata](CITATION.cff) and [0BSD license](LICENSE).
+
+## AI Disclosure
+
+Frontier generative AI models and coding agents are used to assist with software development, documentation, testing, and verification workflows. Project maintainers remain responsible for reviewing contributions, validating scientific methods and results, and deciding what is accepted or released.
