@@ -1,5 +1,9 @@
 # stochastics-plugin
 
+[![CI](https://github.com/USACE-Cloud-Compute/stochastics-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/USACE-Cloud-Compute/stochastics-plugin/actions/workflows/ci.yml)
+[![License: 0BSD](https://img.shields.io/badge/License-0BSD-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.12-blue.svg)](#install)
+
 Cloud-compute actions for stochastic hydrologic forcing. The plugin connects the
 Stochastics Python package to declared input/output stores, reproducible event
 recipes, checkpoints and model-runner products. Scientific calculations live in
