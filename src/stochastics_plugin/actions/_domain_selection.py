@@ -180,7 +180,8 @@ def select_domain(path: Path, selection: str | None, work_directory: Path) -> tu
         A selection with a plain GeoJSON, or a missing, malformed or unknown selection with a SLAM file (the message
         lists the available domains).
     InputError
-        A SLAM file of another version.
+        A SLAM file with another version, malformed metadata, feature collection,
+        selection values, geometry or CRS, or more than one matching domain.
     """
     document = _read(path)
     if document is None:
