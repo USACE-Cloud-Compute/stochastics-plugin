@@ -82,7 +82,7 @@ The development environment needs the .NET 10 runtime, a Stochastics checkout an
 `python/rmc-numerics` has `Numerics.dll` staged:
 
 ```
-python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit b336f6fbe19591571b0b2e52b6e7c7f5e520e66e
+python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 0842abdd1ccbabfc9c60cdabd54fa1b4edd8f34a
 py -3.12 -m venv .venv
 .venv/Scripts/python -m pip install -e <Numerics checkout>/python/rmc-numerics
 .venv/Scripts/python -m pip install "./build/stochastics-src[archive,catalogs,domain,geo,netcdf]"
