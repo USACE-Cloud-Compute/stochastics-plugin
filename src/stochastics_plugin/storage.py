@@ -15,10 +15,13 @@ from __future__ import annotations
 
 import os
 import shutil
+import time
 from collections.abc import Iterable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
+from uuid import uuid4
 
 from stochastics_plugin.errors import ConfigurationError, InputError
 
@@ -34,6 +37,23 @@ __all__ = [
     "posix_relative",
     "sdk_store_factory",
 ]
+
+
+def _replace_local(source: Path, target: Path) -> None:
+    """Replace atomically, allowing bounded Windows reader sharing conflicts.
+
+    A concurrent checkpoint validator can briefly have the destination open.
+    Windows refuses replacement in that interval; permanent permission errors
+    still escape after at most 150 ms. POSIX errors are never retried here.
+    """
+    for attempt in range(5):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError as error:
+            if getattr(error, "winerror", None) not in (5, 32, 33) or attempt == 4:
+                raise
+            time.sleep(0.01 * 2**attempt)
 
 
 def check_key(key: str) -> str:
@@ -301,9 +321,13 @@ class LocalDirectoryStore:
         """
         target = self._path(key)
         target.parent.mkdir(parents=True, exist_ok=True)
-        partial = target.with_name(target.name + ".upload")
-        shutil.copyfile(local, partial)
-        os.replace(partial, target)
+        partial = target.with_name(target.name + ".upload-" + uuid4().hex)
+        try:
+            shutil.copyfile(local, partial)
+            _replace_local(partial, target)
+        finally:
+            with suppress(OSError):
+                partial.unlink(missing_ok=True)
 
     def write_bytes(self, key: str, data: bytes) -> None:
         """Write bytes to an object.
@@ -317,9 +341,13 @@ class LocalDirectoryStore:
         """
         target = self._path(key)
         target.parent.mkdir(parents=True, exist_ok=True)
-        partial = target.with_name(target.name + ".upload")
-        partial.write_bytes(data)
-        os.replace(partial, target)
+        partial = target.with_name(target.name + ".upload-" + uuid4().hex)
+        try:
+            partial.write_bytes(data)
+            _replace_local(partial, target)
+        finally:
+            with suppress(OSError):
+                partial.unlink(missing_ok=True)
 
     def promote(self, source: str, target: str) -> None:
         """Move an object to its final key, replacing the target (atomic where the store allows).
@@ -333,7 +361,7 @@ class LocalDirectoryStore:
         """
         destination = self._path(target)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(self._path(source), destination)
+        _replace_local(self._path(source), destination)
 
     def delete(self, key: str) -> None:
         """Remove an object if it exists.
@@ -344,8 +372,7 @@ class LocalDirectoryStore:
             The store key of the object.
         """
         path = self._path(key)
-        if path.is_file():
-            path.unlink()
+        path.unlink(missing_ok=True)
 
 
 def _is_absent(error: BaseException) -> bool:

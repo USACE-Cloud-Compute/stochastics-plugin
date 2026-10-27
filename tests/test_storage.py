@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from botocore.exceptions import ClientError
 
+from stochastics_plugin import storage
 from stochastics_plugin.errors import ConfigurationError, InputError
 from stochastics_plugin.storage import (
     DataSourceResolver,
@@ -45,6 +46,68 @@ def test_local_store_round_trip_and_promote(tmp_path: Path) -> None:
     store.delete(key)
     with pytest.raises(InputError):
         store.download(key, tmp_path / "copy.txt")
+
+
+@pytest.mark.parametrize("winerror", [5, 32, 33])
+def test_local_replace_retries_windows_reader_conflict(tmp_path: Path, monkeypatch, winerror: int) -> None:
+    store = LocalDirectoryStore("test", tmp_path)
+    (tmp_path / "source").write_bytes(b"result")
+    replace = storage.os.replace
+    calls = []
+
+    def transient(source, target):
+        calls.append((source, target))
+        if len(calls) == 1:
+            error = PermissionError("concurrent reader")
+            error.winerror = winerror
+            raise error
+        replace(source, target)
+
+    monkeypatch.setattr(storage.os, "replace", transient)
+    store.promote("source", "target")
+    assert len(calls) == 2
+    assert store.read_bytes("target") == b"result"
+
+
+@pytest.mark.parametrize("winerror, expected_calls", [(5, 5), (None, 1)])
+def test_local_replace_permission_failure_is_bounded(tmp_path: Path, monkeypatch, winerror, expected_calls) -> None:
+    store = LocalDirectoryStore("test", tmp_path)
+    (tmp_path / "source").write_bytes(b"result")
+    calls = []
+    error = PermissionError("permanent failure")
+    if winerror is not None:
+        error.winerror = winerror
+
+    def denied(source, target):
+        calls.append((source, target))
+        raise error
+
+    monkeypatch.setattr(storage.os, "replace", denied)
+    monkeypatch.setattr(storage.time, "sleep", lambda seconds: None)
+    with pytest.raises(PermissionError, match="permanent failure"):
+        store.promote("source", "target")
+    assert len(calls) == expected_calls
+    assert (tmp_path / "source").read_bytes() == b"result"
+
+
+@pytest.mark.parametrize("operation", ["upload", "write_bytes"])
+def test_local_failed_publication_cleans_its_staging_file(tmp_path: Path, monkeypatch, operation) -> None:
+    store = LocalDirectoryStore("test", tmp_path / "store")
+    source = tmp_path / "source"
+    source.write_bytes(b"data")
+    store.write_bytes("target", b"old")
+
+    def denied(source, target):
+        raise PermissionError("permanent failure")
+
+    monkeypatch.setattr(storage.os, "replace", denied)
+    with pytest.raises(PermissionError, match="permanent failure"):
+        if operation == "upload":
+            store.upload(source, "target")
+        else:
+            store.write_bytes("target", b"new")
+    assert sorted(p.name for p in (tmp_path / "store").iterdir()) == ["target"]
+    assert store.read_bytes("target") == b"old"
 
 
 class _Body(io.BytesIO):

@@ -75,6 +75,16 @@ normalization record identify which side applies it. See
 
 ## Storage and remaining qualification
 
+The [pinned HMS runner build](../tools/hms-runner/README.md) records the compatible
+runtime, SDK source and build-only TileDB override. Session 10 froze the existing
+Blakely `0.1_1982_HIGH` run, its `Basin_HIGH`, `MET1982`, `a_0.1` control and all
+input hashes. Fresh direct and runner execution use the same runtime and inputs;
+the selected cached output is excluded. Exact routed-series equality establishes
+execution equivalence only. The original 576-hour window reports missing rainfall
+which HMS sets to zero under the existing model option. A separate 192-hour
+derived control and unchanged finite gage export demonstrate a bounded handoff
+without accepting those full-window substitutions or a sampled recipe.
+
 The SDK substitutes `{ATTR::...}` and environment placeholders before the plugin
 resolves data sources. Object keys use forward slashes under each store root;
 filesystem paths are not portable object keys. Directory outputs carry

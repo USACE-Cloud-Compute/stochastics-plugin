@@ -179,6 +179,41 @@ The receipt above predates the current source pin and is not current qualificati
 
 ## Planner qualification and limits
 
+### Session 10 qualification
+
+The current concurrent planner was exercised with the locally patched
+[cccli build](../tools/cccli/README.md), provider concurrency 2, on Windows Docker
+Desktop and an independent Ubuntu 24.04 Docker daemon. Duplicate publishers of
+the same run now use distinct temporary object keys. Local filesystem writes
+also use unique staging names; Windows destination-reader sharing conflicts
+receive a bounded retry (at most 150 ms), then propagate the original error.
+These temporary identifiers do not enter run identities or scientific streams.
+
+Each publisher also reads back its exact marker and every final object hash,
+then rereads the marker. A competing publication returns retryable exit code4
+instead of success with stale hashes. Native DSS container metadata may differ
+between otherwise equivalent executions. This is a fail-closed completion check,
+not a multi-object transaction or lease: a crash or competing writer can leave a
+temporarily invalid marker, which normal checkpoint validation refuses and a
+retry repairs. After detecting a conflict, the writer does not delete the current marker.
+Local upload staging is cleaned on failure without masking the original error.
+
+Clean runs, restart/retry, missing objects, same-size corruption, duplicate
+completion records and directory republishing must retain separate receipts.
+Check terminal container exit codes and overlapping start/end times, all seven
+marker identities, and every listed size/hash. A submitted job count is not
+proof of concurrent execution. Keep initial failures and the exact image/source
+identity alongside passing runs.
+
+The [pinned HMS consumer build](../tools/hms-runner/README.md) supports a separate
+direct-versus-runner rehearsal. This bounded fixture and consumer evidence does
+not close the original simultaneous-plugin-execution scope: accepted domain,
+archive, all-design preparation, uncertainty, ownership and runtime prerequisites
+remain binding. Local patches have not been adopted upstream. No AWS deployment
+or publication is implied.
+
+### Earlier diagnostic snapshot
+
 The current planner and recipe-slice export were exercised on Docker Desktop on Windows with cccli `b7cca2a`,
 cloudcompute `523cd82`, moto `5.0.28`, and Stochastics source `9f3ec9349cffdf91d1d63767894d8223ced55d90`.
 The unchanged six-event `local-loop-plan.compute.json` fails in cccli with `fatal error: concurrent map writes`.

@@ -1,7 +1,9 @@
 """A retry must repair corrupt outputs and refuse ambiguous directory inputs."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier, Event, Lock
 from types import SimpleNamespace
 
 import pytest
@@ -11,6 +13,104 @@ from stochastics_plugin.errors import ConfigurationError, InputError, TransientD
 from stochastics_plugin.runtime import ActionSpec, run_action
 from stochastics_plugin.storage import DataSourceResolver, LocalDirectoryStore, local_store_factory
 from tests.test_checkpoint import KEY_ROOT, MARKER, _setup
+
+
+def test_same_run_concurrent_publishers_do_not_share_temporary_objects(tmp_path: Path, monkeypatch) -> None:
+    """Duplicate planners may publish identical outputs at the same time."""
+    store = LocalDirectoryStore("test", tmp_path / "store")
+    source = tmp_path / "result.bin"
+    source.write_bytes(b"the same deterministic result")
+    uploaded = Barrier(2)
+    temporary_keys = []
+    upload_lock = Lock()
+    original = LocalDirectoryStore.upload
+
+    def upload_together(self, local, key):
+        temporary_keys.append(key)
+        with upload_lock:
+            original(self, local, key)
+        uploaded.wait(timeout=10)
+
+    monkeypatch.setattr(LocalDirectoryStore, "upload", upload_together)
+    item = checkpoint.CommitObject(store, "output/data.bin", source, "result")
+    identity = {"same": "planner"}
+    key = checkpoint.run_key(identity)
+
+    def publish():
+        return checkpoint.commit([item], store, "output.checkpoint.json", key, identity, "sample-events")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(publish) for _ in range(2)]
+        documents = []
+        for future in futures:
+            try:
+                documents.append(future.result())
+            except TransientDependencyError:
+                pass  # A competing publisher can temporarily remove the marker.
+    assert documents and all(document == documents[0] for document in documents)
+    assert len(set(temporary_keys)) == 2, "concurrent publishers shared a temporary object"
+    assert store.read_bytes("output/data.bin") == source.read_bytes()
+    assert json.loads(store.read_bytes("output.checkpoint.json")) == documents[0]
+    assert not list((tmp_path / "store").rglob("*.partial-*"))
+
+
+def test_different_bytes_cannot_both_report_success_with_a_stale_marker(tmp_path: Path, monkeypatch) -> None:
+    """Force A-promote, B-promote/marker/verify, A-marker; then repair by retry."""
+    store = LocalDirectoryStore("test", tmp_path / "store")
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.write_bytes(b"native container A")
+    b.write_bytes(b"native container B")
+    a_promoted, b_finished = Event(), Event()
+    original = LocalDirectoryStore.promote
+
+    def interleave(self, source, target):
+        is_a = self.read_bytes(source) == a.read_bytes()
+        if not is_a:
+            assert a_promoted.wait(timeout=10)
+        original(self, source, target)
+        if is_a:
+            a_promoted.set()
+            assert b_finished.wait(timeout=10)
+
+    monkeypatch.setattr(LocalDirectoryStore, "promote", interleave)
+    identity = {"outputs": {"result": "output/data.bin"}, "output_stores": {"result": "test"}}
+    key = checkpoint.run_key(identity)
+    marker = "output.checkpoint.json"
+
+    def publish(path):
+        try:
+            return checkpoint.commit([checkpoint.CommitObject(store, "output/data.bin", path, "result")],
+                                     store, marker, key, identity, "export-event")
+        finally:
+            if path == b:
+                b_finished.set()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.submit(publish, a), pool.submit(publish, b)
+        second.result()
+        with pytest.raises(TransientDependencyError, match="Published output changed") as failure:
+            first.result()
+        assert failure.value.exit_code == 4
+    assert not checkpoint.is_complete(store, marker, key, {"test": store})
+    publish(a)
+    assert checkpoint.is_complete(store, marker, key, {"test": store})
+
+
+@pytest.mark.parametrize("method", ["read_bytes", "download"])
+@pytest.mark.parametrize("error", [InputError, FileNotFoundError])
+def test_disappearing_publication_is_retryable(tmp_path: Path, monkeypatch, method, error) -> None:
+    store = LocalDirectoryStore("test", tmp_path / "store")
+    source = tmp_path / "result"
+    source.write_bytes(b"result")
+
+    def missing(*args):
+        raise error("concurrent deletion")
+
+    monkeypatch.setattr(LocalDirectoryStore, method, missing)
+    with pytest.raises(TransientDependencyError) as failure:
+        checkpoint.commit([checkpoint.CommitObject(store, "output", source, "result")],
+                          store, "marker", "run", {}, "sample-events")
+    assert failure.value.exit_code == 4
 
 
 def test_retry_repairs_same_size_corrupt_output_after_restart(tmp_path: Path) -> None:

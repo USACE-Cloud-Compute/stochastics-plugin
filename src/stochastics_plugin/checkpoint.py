@@ -10,8 +10,8 @@ An action run is identified by its **run key**, the SHA-256 of the canonical JSO
 - the plugin, Stochastics (distribution and source commit), rmc-numerics and Numerics identities.
 
 Outputs are committed in three steps (cc-standards STD-PLG-014): every object is uploaded to a temporary key
-``<final key>.partial-<run key prefix>``; each temporary object is then promoted to its final key (an atomic
-rename on a local store, a server-side copy and delete on S3, where a single object write is atomic); finally the
+``<final key>.partial-<run key prefix>-<publication UUID>``; each object is promoted to its final key
+(an atomic rename locally, a server-side copy and delete on S3, where a single object write is atomic); finally the
 **marker** ``<primary output key>.checkpoint.json`` is written. The marker lists every committed object with its
 SHA-256 and size. An action skips only after checking the marker, every declared output and every recorded
 object's size and SHA-256. Missing, duplicate, malformed or corrupt records cause recomputation,
@@ -32,8 +32,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
-from stochastics_plugin.errors import ConfigurationError, InputError
+from stochastics_plugin.errors import ConfigurationError, InputError, TransientDependencyError
 from stochastics_plugin.storage import ObjectStore, check_key, join_key, posix_relative
 
 __all__ = [
@@ -436,9 +437,16 @@ def is_complete(marker_store: ObjectStore, marker: str, key: str, stores: Mappin
     return True
 
 
+def _publication_marker_matches(store: ObjectStore, marker: str, encoded: bytes) -> bool:
+    try:
+        return store.read_bytes(marker) == encoded
+    except (InputError, FileNotFoundError):
+        return False
+
+
 def commit(objects: Iterable[CommitObject], marker_store: ObjectStore, marker: str, key: str,
            identity: Mapping[str, Any], action: str) -> dict[str, Any]:
-    """Publish objects through temporary keys, promote them, and write the marker last.
+    """Publish through temporary keys, then verify the marker and final object bytes.
 
     Parameters
     ----------
@@ -459,18 +467,53 @@ def commit(objects: Iterable[CommitObject], marker_store: ObjectStore, marker: s
     -------
     dict
         The marker document written.
+
+    Raises
+    ------
+    TransientDependencyError
+        If another publisher changes the marker or final bytes during publication.
+        The caller must retry; this is not a multi-object transaction or a lease.
     """
     objects = list(objects)
-    suffix = f".partial-{key[:16]}"
+    # Duplicate planners share a scientific identity, but must own different staging objects.
+    # This publication nonce never enters the run key, marker, or scientific random streams.
+    suffix = f".partial-{key[:16]}-{uuid4().hex}"
     entries = []
-    for item in objects:
-        item.store.upload(item.local, item.key + suffix)
-        entries.append({"data_source": item.data_source, "store": item.store.name, "key": item.key,
-                        "bytes": item.local.stat().st_size, "sha256": sha256_file(item.local)})
-    marker_store.delete(marker)
-    for item in objects:
-        item.store.promote(item.key + suffix, item.key)
+    try:
+        for item in objects:
+            item.store.upload(item.local, item.key + suffix)
+            entries.append({"data_source": item.data_source, "store": item.store.name, "key": item.key,
+                            "bytes": item.local.stat().st_size, "sha256": sha256_file(item.local)})
+        marker_store.delete(marker)
+        for item in objects:
+            item.store.promote(item.key + suffix, item.key)
+    except Exception:
+        # Clean only this publisher's remote staging. Local verified staging remains resumable.
+        # A store outage may also prevent cleanup; never mask the original retry classification.
+        for item in objects:
+            try:
+                item.store.delete(item.key + suffix)
+            except Exception:
+                pass
+        raise
     document = {"contract": CHECKPOINT_CONTRACT, "version": CHECKPOINT_VERSION, "action": action, "run_key": key,
                 "identity": dict(identity), "outputs": sorted(entries, key=lambda e: (e["store"], e["key"]))}
-    marker_store.write_bytes(marker, canonical_json(document))
+    encoded = canonical_json(document)
+    marker_store.write_bytes(marker, encoded)
+    # Native containers may differ in metadata even for the same scientific run.
+    # A competing publisher must not make this call report success for stale hashes.
+    # Never delete a conflicting marker: it may belong to a valid later publication.
+    if not _publication_marker_matches(marker_store, marker, encoded):
+        raise TransientDependencyError("Completion marker changed during publication; retry the run.")
+    with tempfile.TemporaryDirectory(prefix="stochastics-publication-") as temporary:
+        local = Path(temporary) / "object"
+        for item, entry in zip(objects, entries, strict=True):
+            try:
+                item.store.download(item.key, local)
+            except (InputError, FileNotFoundError) as error:
+                raise TransientDependencyError("Published output disappeared; retry the run.") from error
+            if local.stat().st_size != entry["bytes"] or sha256_file(local) != entry["sha256"]:
+                raise TransientDependencyError("Published output changed during publication; retry the run.")
+    if not _publication_marker_matches(marker_store, marker, encoded):
+        raise TransientDependencyError("Completion marker changed during verification; retry the run.")
     return document
