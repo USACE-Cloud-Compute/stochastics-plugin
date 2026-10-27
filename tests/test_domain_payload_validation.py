@@ -46,6 +46,8 @@ def test_nonfinite_domain_values_are_input_errors(tmp_path, value):
 
 
 @pytest.mark.parametrize("geometry", [None, {"type": "Point", "coordinates": [-97, 32]},
+    {"type": "Polygon", "coordinates": 42}, {"type": "Polygon", "coordinates": [42]},
+    {"type": "Polygon", "coordinates": [[[None, 32], [-96, 32], [-96, 33], [None, 32]]]},
     {"type": "Polygon", "coordinates": [[[1000, 32], [1001, 32], [1001, 33], [1000, 32]]]}])
 def test_selected_domain_must_be_a_geographic_polygon(tmp_path, geometry):
     payload = document()

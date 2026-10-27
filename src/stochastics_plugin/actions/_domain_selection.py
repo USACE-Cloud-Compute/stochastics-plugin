@@ -107,7 +107,13 @@ def _read(path: Path) -> dict[str, Any] | None:
 
     if features:
         with reading_input("transposition_domain"):
-            read_watershed(document)
+            try:
+                read_watershed(document)
+            except TypeError as error:
+                # Shapely reports malformed nested coordinate values as TypeError.
+                # Limit this conversion to parsing the supplied GeoJSON document.
+                raise InputError(f"The SLAM domain geometry has invalid coordinate structure: {error}",
+                                 data_source="transposition_domain") from error
     return document
 
 
