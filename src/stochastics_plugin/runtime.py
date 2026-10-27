@@ -685,8 +685,6 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
             if empty:
                 raise PluginError(f"The {spec.name} action wrote nothing to output {name}/{path_key}.",
                                   data_source=name)
-        (staged_root / _STAGED_COMPLETE).write_bytes(checkpoint.canonical_json(
-            {"run_key": key, "index": checkpoint.directory_index(staged)}))
 
     objects: list[checkpoint.CommitObject] = []
     for name, path_key, out_key, store in commit_order:
@@ -702,6 +700,9 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
                                                    index_path, name))
         else:
             objects.append(checkpoint.CommitObject(store, out_key, local, name))
+    # Directory indices are part of the staged bytes too. Stamp only after every index is finalized.
+    (staged_root / _STAGED_COMPLETE).write_bytes(checkpoint.canonical_json(
+        {"run_key": key, "index": checkpoint.directory_index(staged)}))
     document_written = checkpoint.commit(objects, primary_store, marker, key, identity, spec.name)
     elapsed = time.monotonic() - started
     log.info("%s %s: %d objects committed, marker %s, %.1f s", spec.name, status, len(objects), marker, elapsed)

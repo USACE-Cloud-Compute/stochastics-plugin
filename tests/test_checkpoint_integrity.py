@@ -8,7 +8,8 @@ import pytest
 
 from stochastics_plugin import checkpoint
 from stochastics_plugin.errors import ConfigurationError, InputError, TransientDependencyError
-from stochastics_plugin.storage import LocalDirectoryStore
+from stochastics_plugin.runtime import ActionSpec, run_action
+from stochastics_plugin.storage import DataSourceResolver, LocalDirectoryStore, local_store_factory
 from tests.test_checkpoint import KEY_ROOT, MARKER, _setup
 
 
@@ -120,3 +121,46 @@ def test_marker_cannot_substitute_a_different_store(tmp_path: Path) -> None:
     store.write_bytes(MARKER, checkpoint.canonical_json(marker))
     assert run(work="restart").status == "computed"
     assert counter.calls == 2
+
+
+@pytest.mark.parametrize("damage", [None, "data", "index"])
+def test_directory_publish_resumes_only_when_staging_is_intact(tmp_path: Path, monkeypatch, damage: str | None) -> None:
+    store, payload, action, _, _ = _setup(tmp_path)
+    payload.inputs = payload.inputs[:1]
+    payload.outputs = [SimpleNamespace(name="catalog_realizations", store_name="FFRD",
+                                       paths={"default": "out/realizations"})]
+    action.name = action.type = "resample-catalog"
+    action.attributes = {"realization_count": 1, "master_seed": 2026}
+    calls = []
+
+    def compute(context):
+        calls.append(True)
+        target = context.output("catalog_realizations") / "nested" / "data.bin"
+        target.parent.mkdir()
+        target.write_bytes(b"complete directory output")
+
+    def run():
+        resolver = DataSourceResolver(payload, action, local_store_factory(tmp_path / "stores"))
+        return run_action(ActionSpec("resample-catalog", "directory publication", compute), payload, action,
+                          resolver, work_root=tmp_path / "work", environment={}, cgroup_root=tmp_path / "no-cgroup")
+
+    original = LocalDirectoryStore.promote
+
+    def interrupted(self, source, target):
+        raise TransientDependencyError("publish interrupted")
+
+    monkeypatch.setattr(LocalDirectoryStore, "promote", interrupted)
+    with pytest.raises(TransientDependencyError):
+        run()
+    staged, = (tmp_path / "work").glob("*/staged/catalog_realizations/default")
+    assert (staged / checkpoint.DIRECTORY_INDEX).is_file()
+    if damage is not None:
+        target = staged / ("nested/data.bin" if damage == "data" else checkpoint.DIRECTORY_INDEX)
+        target.write_bytes(b"damaged")
+    monkeypatch.setattr(LocalDirectoryStore, "promote", original)
+    outcome = run()
+    assert outcome.status == ("republished" if damage is None else "computed")
+    assert len(calls) == (1 if damage is None else 2)
+    checkpoint.fetch_directory(store, f"{KEY_ROOT}/out/realizations", tmp_path / "readback", "catalog_realizations")
+    assert (tmp_path / "readback/nested/data.bin").read_bytes() == b"complete directory output"
+    assert run().status == "skipped"
