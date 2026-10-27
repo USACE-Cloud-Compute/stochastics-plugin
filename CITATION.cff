@@ -11,4 +11,13 @@ abstract: >-
   preparation, event recipes, model-runner exports, catalog resampling and frequency
   assembly. Scientific calculations are supplied by Stochastics.
 authors:
-  - name: "USACE Risk Management Center"
+  - family-names: "Smith"
+    given-names: "C. Haden"
+    email: "cole.h.smith@usace.army.mil"
+    affiliation: "U.S. Army Corps of Engineers, Risk Management Center, Lakewood, Colorado, USA"
+    orcid: "https://orcid.org/0000-0002-4651-9890"
+contact:
+  - family-names: "Smith"
+    given-names: "C. Haden"
+    email: "cole.h.smith@usace.army.mil"
+    orcid: "https://orcid.org/0000-0002-4651-9890"
