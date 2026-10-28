@@ -211,6 +211,13 @@ def _write_slices(context: ActionContext, recipe: Any) -> None:
         "jobs": index.jobs, "rows_per_job": index.rows_per_job, "events_per_slice": index.events_per_slice,
         "slices": len(index.slices), "first_job_number": index.first_job_number, "routed": index.routed,
         "index_fingerprint": index.fingerprint}
+    if context.has_output("seeds_json"):
+        from stochastics.sampling.jobs import JobAssignments
+
+        with refusals("the fixed-plan job assignments"):
+            jobs = JobAssignments.from_recipe(recipe, index)
+            jobs.write(context.output("seeds_json"))
+        context.summary["job_assignments_identity"] = jobs.identity
 
 
 def run(context: ActionContext) -> None:
@@ -227,6 +234,8 @@ def run(context: ActionContext) -> None:
     a = context.attributes
     precheck(a)
     _check_inputs(context)
+    if context.has_output("seeds_json") and not context.has_output("recipe_slices"):
+        raise ConfigurationError("seeds_json requires recipe_slices and a fixed sampling plan.")
     slicing = [name for name in ("events_per_slice", "rows_per_job") if name in a]
     if slicing and not context.has_output("recipe_slices"):
         raise ConfigurationError(f"{', '.join(slicing)} lay out the recipe_slices output; declare it.")

@@ -992,6 +992,8 @@ def planned(context: ActionContext) -> Planned:
         raise ConfigurationError("Give exactly one of the inputs recipe (the whole recipe) and recipe_slices (a "
                                  "planned run's recipe and slices).", data_source="recipe")
     if given[0] == "recipe":
+        if "seeds_json" in context.inputs:
+            raise ConfigurationError("seeds_json selects jobs of recipe_slices; it cannot accompany recipe.")
         with reading_input("recipe"):
             return Planned(read_recipe(context.input("recipe")))
     from stochastics.recipe.slices import read_job, read_slice_index, slice_file_name
@@ -1008,9 +1010,23 @@ def planned(context: ActionContext) -> Planned:
     with refusals("the event job"):
         job = index.job_of(int(a["event_index"]))
         number = index.slice_of_job(job)
+    assignments = None
+    if "seeds_json" in context.inputs:
+        from stochastics.sampling.jobs import JobAssignments
+
+        with reading_input("seeds_json"):
+            assignments = JobAssignments.read(context.input("seeds_json"))
+            assigned = assignments.assignment(int(a["event_index"]), recipe=tables, index=index)
+        context.summary["job_assignment"] = {
+            "identity": assignments.identity, "sample_id": assigned["sample_id"],
+            "event_number": assigned["event_number"], "event_index": assigned["event_index"]}
     context.fetch_deferred("recipe_slices", "slices", slice_file_name(number))
     with reading_input("recipe_slices"):
-        rows = read_job(context.input("recipe_slices", "slices"), job, recipe=tables, index=index)
+        if assignments is None:
+            rows = read_job(context.input("recipe_slices", "slices"), job, recipe=tables, index=index)
+        else:
+            rows = assignments.read_job(context.input("recipe_slices", "slices"), int(a["event_index"]),
+                                        recipe=tables, index=index)
     events = rows.events()
     if rows.manifest.design.startswith("chain-"):
         from stochastics.apply.chains import chain_groups

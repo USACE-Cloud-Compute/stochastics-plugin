@@ -263,6 +263,28 @@ a realization, a stratum or a weight: they are the recipe's columns. The fan-in 
 responses with the planner's recipe, so a planned run is the whole run bit for bit, and it replays in Hydrologics
 as the whole run does.
 
+### 5.3 Versioned seeds.json assignments
+
+For the opt-in fixed sampling plan, declare planner outputs `recipe`,
+`recipe_slices` and `seeds_json` (a file named `seeds.json`). Use one row per
+job and positive `first_event_number`. The Stochastics `JobAssignments` adapter
+copies stored plan values and binds the assignment file to the recipe and slice
+index; the plugin does not derive a stream. The file contract is
+`stochastics.sampling.job-assignments` 1.0 (Stochastics contracts section 42.1).
+
+An event job declares `recipe_slices` and `seeds_json` inputs and sets
+`event_index` to its CC event number. Starting at 1, 2 or any other positive
+number is valid; the external number does not determine the realization.
+Reordered jobs and retries retain the same sample, uniforms, seeds and weights.
+The job summary records assignment and sample identities. A missing declared
+file, a foreign recipe/plan/index, an out-of-range event number, or the legacy
+Go `event_seed`/`realization_seed` format fails rather than silently falling back.
+
+The planner still uses `seed_source: master-seed`; this versioned companion is
+not the retired per-event generator. Existing unplanned and multirow slice
+interfaces remain supported without the companion. This is an engineering
+transport contract, not new scientific or cloud-deployment acceptance.
+
 ## 6. What each job writes
 
 | Job | Output (data source: key below `<output root>/`) | Content |

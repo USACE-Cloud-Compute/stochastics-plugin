@@ -632,7 +632,7 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
                     source.store.download(key, target)
                     digest = checkpoint.sha256_file(target)
             except InputError:
-                if name in required_inputs:
+                if name in required_inputs or name == "seeds_json":
                     raise
                 # An optional input that is declared but absent is reported and skipped (STD-PLG-006).
                 log.warning("optional input %s/%s is absent (%s); continuing without it", name, path_key, key)

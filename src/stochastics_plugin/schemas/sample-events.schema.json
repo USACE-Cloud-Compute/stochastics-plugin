@@ -184,6 +184,7 @@
       "required": ["recipe"],
       "properties": {
         "sampling_plan": {"type": "object", "description": "rainfall-frequency: optional immutable sampling-plan JSON companion, also embedded in the recipe.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "seeds_json": {"type": "object", "description": "Versioned Stochastics job assignments (seeds.json), requiring a fixed sampling plan, recipe_slices, one row per job and first_event_number >= 1. Persisted values, never legacy Go seed derivation.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "recipe": {"type": "object", "description": "The recipe directory (recipe.json and its Parquet members).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
         "event_manifest": {"type": "object", "description": "The event-manifest view of every realization: realization-<r>.events.parquet and .csv.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
         "recipe_slices": {"type": "object", "description": "The recipe cut into per-block slices for the event jobs of a cloud-compute run (Stochastics stochastics.recipe.slices.write_slices): index.json (stochastics.recipe.slice-index 1.0) and slice-<s>.parquet files.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}}
