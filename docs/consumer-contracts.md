@@ -17,6 +17,17 @@ production deployment. Preserve the distinction when replacing upstream actions.
 
 ## Domain, catalog and preparation
 
+The Mode 2 `hms-gage-dss` profile supplies decided precipitation to an existing
+Specified Average meteorologic model. It requires an exact unit-to-gage mapping,
+the original pattern archive and explicit model/control inputs. The output gage
+file references its DSS under the caller's declared project-relative directory;
+the met file is preserved and the control window follows the delivered series.
+The runner consumes a named existing project/run through `compute_simulation`.
+It receives no new stochastic authority. Forced delivery dates retain the source
+date and sample identity in `delivery.json`; the exported rainfall is unchanged
+by that timestamp mapping. This does not establish external ownership agreement,
+hydrological applicability or acceptance of missing source values.
+
 SLAM writes `stochastics.domain.transposition-domain` version 1.0 as GeoJSON.
 Coordinates are WGS84 longitude/latitude; projected legacy CRS declarations must
 be rejected before feature selection, not discarded. Selection explicitly names

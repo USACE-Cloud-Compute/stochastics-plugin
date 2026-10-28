@@ -11,11 +11,13 @@
       "additionalProperties": false,
       "required": ["export_formats"],
       "properties": {
+        "rainfall_gages": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}, "description": "hms-gage-dss: exact recipe unit_id to meteorologic precipitation gage name mapping."},
+        "hms_forced_start": {"type": "string", "description": "hms-gage-dss: explicit naive whole-hour delivery start; original recipe time remains in delivery.json."},
         "export_formats": {
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
-          "items": {"type": "string", "enum": ["event-manifest", "event-manifest-row", "storms-csv", "hms-grid", "hms-met", "dss-precipitation", "netcdf", "hms-bias-grid", "stac-item", "chain-gages", "volume-hydrograph"]},
+          "items": {"type": "string", "enum": ["event-manifest", "event-manifest-row", "storms-csv", "hms-grid", "hms-met", "dss-precipitation", "netcdf", "hms-bias-grid", "stac-item", "chain-gages", "volume-hydrograph", "hms-gage-dss"]},
           "description": "event-manifest: the realization's manifest; event-manifest-row: the manifest row of event_index; storms-csv: storms.csv of the realization (hms-runner's seven columns), storms.weights.csv and storms.crs.json; hms-grid: <output_stem>.grid of every catalog storm; hms-met: the event's .met and .control; dss-precipitation: the event storm's SHG grids as DSS (with its temperature grids when dss_include_temperature); netcdf: the RainyDay archive of the event storm's days or of a day range; hms-bias-grid: the normal_grid file, unchanged, for HEC-HMS to apply as its bias grid (a catalog normalized with applied_by hec_hms); stac-item: stac-item/<output_stem>-event-<event_index>.json, the STAC item of the event's storm from the catalog_stac tree with every file this run wrote as an asset with its SHA-256 multihash (file:checksum) and size (stochastics.exports.stac), written last; chain-gages (alone, a chain recipe): chain-gages/<output_stem>-event-<row>.dss, the gage series of chain_gage_series gathered from the record by the row's chain (stochastics.apply.chains.gather_chain; precipitation and temperature by stochastics.exports.dss.write_gage_series at intervals of 1 to 12 hours, flow by write_flow_series at intervals of one minute to one day), with chain-gages/<output_stem>-event-<row>.gage (the HEC-HMS gage file of its precipitation and flow series, when gage_modified_time is given) and the rewritten control_specification when one is given; volume-hydrograph (alone, a volume-frequency recipe): volume-hydrograph/<output_stem>-event-<row>.dss, the event's scaled inflow hydrograph of the primary source (stochastics.apply.hydrograph.write_volume_event over hydrograph_patterns) as an INST-VAL FLOW series stamped at each step start from the row's event_start (write_flow_series), its .gage, and the rewritten control_specification when one is given."
         },
         "event_index": {"type": "integer", "minimum": 0, "description": "The CC event number of the event job to export (event-manifest-row, hms-met, dss-precipitation, chain-gages, volume-hydrograph, and netcdf without a day range); usually {ENV::CC_EVENT_NUMBER}. With the recipe input the exported row is event_index - first_event_number; with recipe_slices the job is event_index - the slice index's first_job_number, and every row of that job is exported."},
@@ -96,6 +98,7 @@
       "required": [],
       "properties": {
         "recipe": {"type": "object", "description": "The sample-events recipe directory, read whole (exactly one of recipe and recipe_slices).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "rainfall_patterns": {"type": "object", "description": "hms-gage-dss: the original stochastics.patterns archive bound by the recipe.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "recipe_slices": {"type": "object", "description": "A planned cloud-compute run (exactly one of recipe and recipe_slices): recipe, the sample-events recipe directory, of which only the manifest and the side tables are fetched; slices, its recipe_slices output, of which only index.json and the one slice holding the event job are fetched (Stochastics stochastics.recipe.slices).", "required": ["recipe", "slices"], "properties": {"recipe": {"type": "string", "x-kind": "recipe-tables"}, "slices": {"type": "string", "x-kind": "slices"}}},
         "record": {"type": "object", "description": "chain-gages: the record table (CSV) the chain recipe was decided on, read with record_table; volume-hydrograph: the secondary record its seasonal secondaries gather, read with record_table as sample-events read secondary_record.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "secondary_patterns": {"type": "object", "description": "volume-hydrograph: the hydrograph patterns of the copula-linked secondaries (a JSON object of content token to a stochastics-plugin.hydrograph-patterns 1.0 document), the document sample-events decided them on.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
@@ -132,7 +135,11 @@
   },
   "allOf": [
     {
-      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"not": {"enum": ["chain-gages", "volume-hydrograph"]}}}}}}},
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "hms-gage-dss"}}}}}},
+      "then": {"properties": {"inputs": {"required": ["rainfall_patterns", "meteorologic_model", "control_specification"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"not": {"enum": ["chain-gages", "volume-hydrograph", "hms-gage-dss"]}}}}}}},
       "then": {"properties": {"inputs": {"required": ["catalog"]}}}
     },
     {

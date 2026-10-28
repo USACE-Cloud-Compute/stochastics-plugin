@@ -100,7 +100,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from stochastics_plugin.actions import _chain_export
+from stochastics_plugin.actions import _chain_export, _rainfall_export
 from stochastics_plugin.actions._aorc_source import aorc_object_source, precheck_source
 from stochastics_plugin.actions._archive import copy_tree, fetch_scan_chunks, fetch_temperature_chunks, run_archive
 from stochastics_plugin.actions._engine import (
@@ -226,6 +226,10 @@ def precheck(attributes: dict[str, Any]) -> None:
     ConfigurationError
         For a request the action refuses (exit 2); a stub is an ``UnsupportedRequestError``.
     """
+    if _rainfall_export.requested(attributes):
+        _rainfall_export.precheck(attributes)
+        _row_index(attributes)
+        return
     if _chain_export.requested(attributes):
         _chain_export.precheck(attributes)
         _row_index(attributes)
@@ -1030,6 +1034,9 @@ def run(context: ActionContext) -> None:
     a = context.attributes
     precheck(a)
     plan = planned(context)
+    if _rainfall_export.requested(a):
+        _rainfall_export.run(context, plan)
+        return
     if _chain_export.requested(a):
         _chain_export.run(context, plan)
         return

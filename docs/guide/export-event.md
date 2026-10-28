@@ -112,10 +112,41 @@ exports events of a normalized catalog.
 
 ## Next: hms-runner
 
+### Mode 2 precipitation gages
+
+Request `export_formats: ["hms-gage-dss"]` alone with a rainfall-frequency
+`recipe` or `recipe_slices`, its original `rainfall_patterns` archive, a
+`meteorologic_model` using Specified Average precipitation, and a
+`control_specification`. Set `event_index`, `gage_modified_time`, and
+`rainfall_gages`, an exact mapping from each recipe unit ID to its precipitation
+gage name. The meteorologic model must assign those names to the corresponding
+subbasins and declare the recipe's unit system. Stale patterns, missing or
+duplicate mappings, unsupported intervals and incompatible inputs are refused.
+Depth overrides must be disabled so HMS cannot rescale the decided rainfall.
+
+The action materializes the decided pattern and scale, then writes a DSS file,
+`<output_stem>.gage`, the unchanged `.met`, a rewritten `.control` and
+`delivery.json` under `hms-gage-dss/`. A non-routed row writes a notice only.
+The delivery record preserves recipe, sampling-plan, materialized and event
+identities. Optional `hms_forced_start` is an explicit naive whole-hour wall-clock
+date: it shifts the delivery timestamps and control together, retaining the
+original recipe start in the record. No rainfall value is interpolated or filled.
+The control starts at the beginning of the first interval. Gage timestamps mark
+interval ends, so the first gage stamp is one interval after control initialization.
+
+Install the DSS under `gage_dss_directory` relative to the HMS project, the gage
+file under its registered project filename, and the `.met` and `.control` under
+their existing project references. Invoke the runner's explicit
+`compute_simulation` action with the chosen project and run name. This route has
+no storm grid or centre and does not create a `storms.csv` row. The caller retains
+the unchanged project, basin and run definitions and collects the selected run's
+output DSS. Native/runner output agreement establishes integration fidelity;
+scientific hydrologic validation and cloud deployment require separate evidence.
+
 `hms-runner` reads the data source `storms` (`storms.csv`: `event_number, storm_path, x, y, storm_type,
 storm_date, basin_path`) with the event's `.grid`, `.met`, `.control` and DSS files, routes the event in HEC-HMS,
 and writes one peak table per exported duration (the largest D-step moving mean of each output series). hms-runner
 keeps only rows of exactly seven columns, so the event weight and multiplier travel in `storms.weights.csv`. Those
 peak tables are the `peaks` / `event_peaks` inputs of [`assemble-frequency`](assemble-frequency.md). hms-runner
-routes storm-transposition events only; a rainfall-frequency event has no `storms.csv` row (no storm grid or centre)
-and its responses come from another model.
+uses this table for storm-transposition events. Mode 2 uses the explicit
+gage-based `compute_simulation` route above.

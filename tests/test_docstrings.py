@@ -40,6 +40,7 @@ MODULES = (
     "stochastics_plugin.actions._chains",
     "stochastics_plugin.actions._mode1",
     "stochastics_plugin.actions._mode2",
+    "stochastics_plugin.actions._rainfall_export",
     "stochastics_plugin.actions._peaks",
     "stochastics_plugin.actions._records",
     "stochastics_plugin.actions._secondaries",
