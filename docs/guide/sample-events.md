@@ -117,6 +117,25 @@ examples.
 
 ## Cloud compute
 
+### Fixed sampling plans for rainfall frequency
+
+The rainfall-frequency family optionally accepts `sampling_plan` attributes with
+`design_id`, a positive integer `revision`, and `ku_method` and `nv_method`
+(`MonteCarlo` or `LatinHypercube`). Stochastics decides the entire design before
+execution, including independent NV randomization within each KU realization.
+An optional `sampling_plan` output writes the versioned JSON companion. To replay,
+supply that file as the `sampling_plan` input and omit the plan attributes.
+The curve, patterns, model binding, allocation and master seed must match the
+stored design. The recipe embeds the complete plan and records its identity.
+
+Plan generation supports `PointEstimate` and `FullUncertainty`. Predictive mode,
+secondary-source expansion and other plugin families refuse this option. Existing
+payloads without it keep their supported sampling layout. Plan files travel through
+the same file/S3 stores as recipe artifacts; no eventstore is required. A fixed
+plan cannot grow during a run: create a new revision for additional samples.
+Never interpret stratum masses as importance likelihood ratios. See the engine's
+sampling-plan contract for supported KU source seeds and weight semantics.
+
 A cloud-compute run decides once and fans out. One `sample-events` job (the planner, in a setup compute that runs
 once) writes the whole recipe and, with the `recipe_slices` output, cuts it into slices
 (`stochastics.recipe.slices.write_slices`): `slice-<s>.parquet` files and the slice index `index.json`

@@ -45,12 +45,12 @@ SST_ONLY = ("transposition_design", "events_per_stratum", "catalog_uncertainty",
 MODE2_ONLY = ("magnitude_stratification", "events_per_magnitude_bin", "seasonality_month_weights",
               "seasonality_uncertainty", "areal_reduction_source", "drainage_area", "hydrologic_unit_region",
               "areal_reduction_factor", "areal_reduction_uncertainty", "pattern_scaling_mode", "epistemic_scheme",
-              "model_configuration_hash", "anchor_year", "anchor_day_of_month")
+              "model_configuration_hash", "anchor_year", "anchor_day_of_month", "sampling_plan")
 """Rainfall-frequency attributes a storm-transposition payload must not set."""
 
 SST_INPUTS = ("catalog", "watershed", "transposition_domain", "prepared")
 MODE2_INPUTS = ("frequency_curve", "storm_patterns", "pattern_summary", "forcing_units", "random_slots",
-                "level_grids")
+                "level_grids", "sampling_plan")
 
 CURVE_CONTRACTS = {
     "stochastics.frequency.curve": "1.0",
@@ -389,10 +389,27 @@ def run(context: ActionContext) -> Any:
     if level_grids is not None:
         arguments["level_grids"] = level_grids
     arguments["master_seed"] = int(a["master_seed"])
+    plan_input = context.optional_input("sampling_plan")
+    if plan_input is not None and "sampling_plan" in a:
+        raise ConfigurationError("sampling_plan settings and a sampling_plan file cannot both be supplied.")
+    if plan_input is not None:
+        from stochastics.sampling.plan import SamplingPlan
+        with reading_input("sampling_plan"):
+            arguments["sampling_plan"] = SamplingPlan.read(plan_input)
+    elif "sampling_plan" in a:
+        arguments["sampling_plan"] = dict(a["sampling_plan"])
+    if "sampling_plan" in context.outputs and "sampling_plan" not in arguments:
+        raise ConfigurationError("A sampling_plan output requires plan settings or a plan input.")
     if a["uncertainty_mode"] == "FullUncertainty":
         arguments["realizations"] = int(a["realization_count"])
     recipe = _generate(**arguments)
     _post_conditions(recipe, (*inputs["documents"], slots))
+    if "sampling_plan" in arguments:
+        from stochastics.sampling.plan import SamplingPlan
+        plan = SamplingPlan.from_document(recipe.manifest.inputs["sampling_plan"])
+        context.summary["sampling_plan_identity"] = plan.identity
+        if "sampling_plan" in context.outputs:
+            plan.write(context.output("sampling_plan"))
     context.summary["frequency_curve_contract"] = contract
     inputs_record = dict(recipe.manifest.inputs)
     context.summary["inputs"] = {key: inputs_record[key] for key in (
