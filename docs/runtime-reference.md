@@ -3,7 +3,7 @@
 ## Runtime
 
 - Python 3.12 on `python:3.12-slim` (Linux), with the **.NET 10 runtime** (RMC.Numerics through `rmc-numerics`).
-- `hydrostochastics` 0.2.0 from Stochastics commit `8cced1aacedf583439419ec3b4e97c55f4dc530c` (staged by `scripts/stage_stochastics.py`, recorded
+- `hydrostochastics` 0.2.0 from Stochastics commit `9979bea64092f9275934ff51af5d8115262de1e6` (staged by `scripts/stage_stochastics.py`, recorded
   in the image as `/opt/stochastics-plugin/STOCHASTICS_COMMIT`) until 0.3.0 is released, with the `archive`,
   `catalogs`, `domain`, `geo` and `netcdf` extras (`hecdss` for DSS, `netCDF4` for the RainyDay archive); `rmc-numerics`
   2.3.0.dev3 (the interim Numerics build); `cc-py-sdk` at commit `05aa719`; transitive pins in
@@ -82,7 +82,7 @@ The development environment needs the .NET 10 runtime, a Stochastics checkout an
 `python/rmc-numerics` has `Numerics.dll` staged:
 
 ```
-python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 8cced1aacedf583439419ec3b4e97c55f4dc530c
+python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 9979bea64092f9275934ff51af5d8115262de1e6
 py -3.12 -m venv .venv
 .venv/Scripts/python -m pip install -e <Numerics checkout>/python/rmc-numerics
 .venv/Scripts/python -m pip install "./build/stochastics-src[archive,catalogs,domain,geo,netcdf]"

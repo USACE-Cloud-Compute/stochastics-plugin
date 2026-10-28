@@ -26,8 +26,10 @@ def test_generate_publish_and_replay_fixed_plan_through_store(tmp_path):
     assert recipe.manifest.inputs["sampling_plan"]["identity"] == plan.identity
     replay = _whole()
     replay_action = replay["actions"][0]
-    replay_action["inputs"].append({"name": "sampling_plan", "paths": {"default": "{ATTR::scenario}/data/mode2/plan.json"},
-                                    "data_paths": {}, "store_name": "FFRD"})
+    replay_action["inputs"].append({
+        "name": "sampling_plan", "paths": {"default": "{ATTR::scenario}/data/mode2/plan.json"},
+        "data_paths": {}, "store_name": "FFRD",
+    })
     replay_action["outputs"][0]["paths"]["default"] = "{ATTR::scenario}/{ATTR::output_root}/recipes/replayed-plan"
     _run(replay, store_root, tmp_path / "replay")
     assert _recipe(store, "replayed-plan").fingerprint == recipe.fingerprint

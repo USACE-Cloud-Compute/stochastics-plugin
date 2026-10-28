@@ -25,7 +25,7 @@ import sys
 import tarfile
 from pathlib import Path
 
-DEFAULT_COMMIT = "8cced1aacedf583439419ec3b4e97c55f4dc530c"
+DEFAULT_COMMIT = "9979bea64092f9275934ff51af5d8115262de1e6"
 """The Stochastics commit the plugin is built and tested against: it provides temperature grids, forced storm dates,
 isopercentile normalization with the normal grid's own extent for moved storms, STAC with the engine's valid
 transposition region, the signed AORC mirror, the SLAM transposition domains of stochastics.domain with LF domain
