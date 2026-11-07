@@ -2,7 +2,7 @@
 
 ``run_self_check`` prints, as one JSON document on standard output:
 
-- the static identities (plugin, hydrostochastics with its source commit, rmc-numerics, the declared
+- the static identities (plugin, hydrostochastics with its source commit, pynumerics, the declared
   ``Numerics.dll`` SHA-256, cc-py-sdk);
 - the Numerics assembly .NET actually loaded, with the SHA-256 of the loaded file, which must equal the declared
   one;
@@ -94,8 +94,8 @@ ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.transposition.enumeration",
     "stochastics.transposition.kernels",
     "stochastics.transposition.prepared",
-    "rmc_numerics.copulas",
-    "rmc_numerics.distributions",
+    "pynumerics.copulas",
+    "pynumerics.distributions",
     # The format libraries the export writers load on first use: HEC-DSS (its bundled libhecdss) and netCDF-C;
     # GDAL through rasterio reads the normal grid and polygonizes the valid transposition region; boto3 supplies
     # the job-role credentials of the signed AORC mirror.

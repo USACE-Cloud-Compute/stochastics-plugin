@@ -21,11 +21,11 @@ the family's generator wrote the primary decisions; the plugin builds the declar
  "critical_duration_hours": 48, "basis": "average_flow"}
 ```
 
-- `copula.family`: `Normal`, `StudentT`, `Clayton`, `Gumbel`, `Frank`, `Joe` or `AMH` (`rmc_numerics.copulas`),
+- `copula.family`: `Normal`, `StudentT`, `Clayton`, `Gumbel`, `Frank`, `Joe` or `AMH` (`pynumerics.copulas`),
   `theta` its dependence parameter (the correlation for `Normal` and `StudentT`), `degrees_of_freedom` for
   `StudentT`. The primary is X, the secondary Y.
 - `marginal`: the secondary's frequency curve over its own critical duration,
-  `rmc_numerics.distributions.create_distribution(type, parameters)` (Numerics parameter order).
+  `pynumerics.distributions.create_distribution(type, parameters)` (Numerics parameter order).
 - `basis`: `average_flow` (default) or `volume`.
 - Its hydrographs are the entry of its token in the `secondary_patterns` input: a JSON object of token to a
   `stochastics-plugin.hydrograph-patterns` 1.0 document ([Mode 1 contract](mode1-input-contract.md) section 2),

@@ -46,7 +46,7 @@ def main() -> int:
     from stochastics.frequency.arf_table import ArealReductionSource
     from stochastics.frequency.curve import FrequencyCurve
     from stochastics.frequency.tabular import UncertainPairedData
-    from stochastics.numerics.distributions import Gumbel, Normal
+    from pynumerics.distributions import Gumbel, Normal
     from stochastics.patterns import PreparedStormPatterns
     from stochastics.recipe import ForcingUnitTable, GridDeclaration
     from stochastics.recipe.rainfall import StoredPointMean
@@ -58,7 +58,7 @@ def main() -> int:
     curve.name = "mode2 fixture point depth"
     (HERE / "frequency-curve.json").write_text(curve.to_json(), encoding="utf-8", newline="\n")
     aeps = (0.5, 0.2, 0.1, 0.04, 0.02, 0.01, 0.005, 0.002)
-    stored = StoredPointMean(aeps=aeps, values=[float(Gumbel(2.2, 0.5).ppf(1.0 - p)) for p in aeps],
+    stored = StoredPointMean(aeps=aeps, values=[float(Gumbel(2.2, 0.5).inverse_cdf(1.0 - p)) for p in aeps],
                              unit_system="USCustomary", duration_hours=6.0, depth_basis="Point",
                              source_content_hash=curve.content_hash(), source_ensemble_sha256="0" * 64)
     _write_json("stored-point-mean.json", stored.to_document())

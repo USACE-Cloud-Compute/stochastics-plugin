@@ -4,8 +4,8 @@ A payload of either frequency family may declare secondary sources; their decisi
 through ``stochastics.recipe.secondaries.add_secondaries`` (``docs/design/secondaries-input-contract.md``):
 
 - ``copula-linked`` (volume-frequency recipes only, whole run): ``CopulaLinkedSecondary`` with the copula
-  ``{family, theta, degrees_of_freedom}`` (``rmc_numerics.copulas``), the secondary's marginal
-  ``{type, parameters}`` (``rmc_numerics.distributions.create_distribution``), its critical duration and basis, and
+  ``{family, theta, degrees_of_freedom}`` (``pynumerics.copulas``), the secondary's marginal
+  ``{type, parameters}`` (``pynumerics.distributions.create_distribution``), its critical duration and basis, and
   its own hydrograph patterns: the entry of its token in the ``secondary_patterns`` document (a JSON object of token
   to a ``stochastics-plugin.hydrograph-patterns`` 1.0 document), prepared on the recipe's grid at the
   secondary's own critical duration, as the engine prepares it;
@@ -43,7 +43,7 @@ SECONDARY_INPUTS = ("secondary_patterns", "secondary_record")
 
 COPULA_FAMILIES = {"Normal": "NormalCopula", "StudentT": "StudentTCopula", "Clayton": "ClaytonCopula",
                    "Gumbel": "GumbelCopula", "Frank": "FrankCopula", "Joe": "JoeCopula", "AMH": "AMHCopula"}
-"""The copula families of ``rmc_numerics.copulas`` a copula-linked secondary takes, by family name."""
+"""The copula families of ``pynumerics.copulas`` a copula-linked secondary takes, by family name."""
 
 _KEYS = {
     "copula-linked": {"option", "token", "copula", "marginal", "critical_duration_hours", "basis"},
@@ -102,8 +102,8 @@ def precheck(attributes: dict[str, Any]) -> None:
 
 
 def _copula(spec: dict[str, Any]) -> Any:
-    """The ``rmc_numerics.copulas`` copula of ``{family, theta | rho, degrees_of_freedom}``."""
-    from rmc_numerics import copulas
+    """The ``pynumerics.copulas`` copula of ``{family, theta | rho, degrees_of_freedom}``."""
+    from pynumerics import copulas
 
     family = spec["family"]
     cls = getattr(copulas, COPULA_FAMILIES[family])
@@ -116,8 +116,8 @@ def _copula(spec: dict[str, Any]) -> Any:
 
 
 def _marginal(spec: dict[str, Any]) -> Any:
-    """The marginal ``{type, parameters}`` (``rmc_numerics.distributions.create_distribution``)."""
-    from rmc_numerics.distributions import create_distribution
+    """The marginal ``{type, parameters}`` (``pynumerics.distributions.create_distribution``)."""
+    from pynumerics.distributions import create_distribution
 
     if not isinstance(spec, dict) or set(spec) != {"type", "parameters"}:
         raise ValueError("the marginal must be {type, parameters}.")

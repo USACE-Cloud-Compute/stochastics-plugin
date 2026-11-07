@@ -3,11 +3,11 @@
 The image installs its direct dependencies at exact versions (``pyproject.toml``) and every transitive dependency
 at the versions this file pins. Regenerate it after changing a dependency or the base image:
 
-    docker build --build-context rmcnumerics=... --build-context stochastics=build/stochastics-src \
+    docker build --build-context pynumerics=... --build-context stochastics=build/stochastics-src \
                  --target builder -t stochastics-plugin-builder .
     python scripts/freeze_constraints.py
 
-The packages installed from local sources or a pinned commit (rmc-numerics, hydrostochastics, cc-py-sdk, the
+The packages installed from local sources or a pinned commit (pynumerics, hydrostochastics, cc-py-sdk, the
 plugin itself) are pinned where they are installed, not here.
 """
 
@@ -19,12 +19,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = ROOT / "constraints" / "linux-py312.txt"
-LOCAL = ("rmc-numerics", "rmc_numerics", "hydrostochastics", "cc_py_sdk", "cc-py-sdk", "stochastics-plugin",
+LOCAL = ("pynumerics", "pynumerics", "hydrostochastics", "cc_py_sdk", "cc-py-sdk", "stochastics-plugin",
          "stochastics_plugin")
 HEADER = """\
 # Transitive pins of the stochastics-plugin image (python:3.12-slim, linux/amd64).
 # Written by scripts/freeze_constraints.py from the builder stage; do not edit by hand.
-# rmc-numerics, hydrostochastics, cc_py_sdk and the plugin are pinned where they are installed.
+# pynumerics, hydrostochastics, cc_py_sdk and the plugin are pinned where they are installed.
 """
 
 

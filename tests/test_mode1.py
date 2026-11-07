@@ -123,8 +123,8 @@ def _engine(mode: str = "PointEstimate", **changes: Any) -> Any:
 
 def _declarations(mode: str = "default") -> list[Any]:
     """The payload's two secondaries, built directly."""
-    from rmc_numerics.copulas import GumbelCopula
-    from rmc_numerics.distributions import create_distribution
+    from pynumerics.copulas import GumbelCopula
+    from pynumerics.distributions import create_distribution
     from stochastics.recipe.secondaries import CopulaLinkedSecondary, SeasonalSecondary
     from stochastics.records import read_csv_record
 
@@ -347,8 +347,8 @@ def test_copula_secondary_patterns_are_prepared_on_the_secondarys_own_duration(f
                                                                                duration: int) -> None:
     from dataclasses import replace
 
-    from rmc_numerics.copulas import GumbelCopula
-    from rmc_numerics.distributions import create_distribution
+    from pynumerics.copulas import GumbelCopula
+    from pynumerics.distributions import create_distribution
     from stochastics.hydrograph_preparation import prepare_hydrograph_patterns, primary_source_units
     from stochastics.recipe.secondaries import CopulaLinkedSecondary, add_secondaries
 

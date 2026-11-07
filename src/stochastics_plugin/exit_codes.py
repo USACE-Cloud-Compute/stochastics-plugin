@@ -203,7 +203,7 @@ _ENGINE = {
     # A coordinate reference system pyproj cannot build (polygon_coordinate_reference_system, a grid's CRS).
     ("pyproj.exceptions", "CRSError"): (ExitCode.CONFIGURATION, "coordinate reference system refused"),
     # The Numerics runtime could not be loaded: a defect of the image, not of the request.
-    ("rmc_numerics.runtime", "RuntimeLoadError"): (ExitCode.INTERNAL, ".NET runtime or Numerics.dll not loadable"),
+    ("pynumerics.runtime", "RuntimeLoadError"): (ExitCode.INTERNAL, ".NET runtime or Numerics.dll not loadable"),
 }
 
 

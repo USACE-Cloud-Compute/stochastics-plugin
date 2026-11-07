@@ -2,11 +2,11 @@
 #
 # Three build contexts:
 #   .            this repository
-#   rmcnumerics  a python/rmc-numerics checkout whose src/rmc_numerics/_bin/Numerics.dll is staged
+#   pynumerics   a python/pynumerics checkout whose src/pynumerics/_bin/Numerics.dll is staged
 #   stochastics  the Stochastics source of one recorded commit, staged by scripts/stage_stochastics.py
 #
 #   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 9979bea64092f9275934ff51af5d8115262de1e6
-#   docker build --build-context rmcnumerics=<numerics>/python/rmc-numerics \
+#   docker build --build-context pynumerics=<numerics>/python/pynumerics \
 #                --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 #   docker run --rm stochastics-plugin --self-check                      # the smoke test
 #   docker build ... --target test -t stochastics-plugin-test . && docker run --rm stochastics-plugin-test
@@ -24,11 +24,11 @@ RUN apt-get update \
 RUN python -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH PIP_DISABLE_PIP_VERSION_CHECK=1
 COPY constraints/linux-py312.txt /tmp/constraints.txt
-COPY --from=rmcnumerics . /tmp/rmc-numerics
+COPY --from=pynumerics . /tmp/pynumerics
 COPY --from=stochastics . /tmp/stochastics-src
 # The pip cache is a BuildKit cache mount: it speeds rebuilds and never enters an image layer.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -c /tmp/constraints.txt /tmp/rmc-numerics \
+    pip install -c /tmp/constraints.txt /tmp/pynumerics \
  && pip install -c /tmp/constraints.txt "/tmp/stochastics-src[archive,catalogs,domain,geo,netcdf]"
 COPY pyproject.toml README.md LICENSE /tmp/plugin/
 COPY src /tmp/plugin/src

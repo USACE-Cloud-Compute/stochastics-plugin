@@ -2,7 +2,7 @@
 
 ``engine_identity`` reports the plugin version, the Stochastics distribution version and the Stochastics source
 commit the image was built from (the ``STOCHASTICS_COMMIT`` file the staging script writes; hydrostochastics
-0.3.0 is not released yet, so the commit is the engine's identity), and the rmc-numerics distribution with the
+0.3.0 is not released yet, so the commit is the engine's identity), and the pynumerics distribution with the
 SHA-256 of the ``Numerics.dll`` it declares. ``numerics_runtime_identity`` loads .NET and Numerics and reports
 the assembly actually loaded; only the self-check calls it.
 """
@@ -46,7 +46,7 @@ def engine_identity() -> dict[str, Any]:
     Returns
     -------
     dict
-        ``stochastics_plugin``, ``hydrostochastics``, ``stochastics_commit``, ``rmc_numerics``,
+        ``stochastics_plugin``, ``hydrostochastics``, ``stochastics_commit``, ``pynumerics``,
         ``numerics_version``, ``numerics_sha256`` and ``cc_py_sdk``.
     """
     from stochastics_plugin import __version__
@@ -55,11 +55,11 @@ def engine_identity() -> dict[str, Any]:
         "stochastics_plugin": __version__,
         "hydrostochastics": _distribution_version("hydrostochastics"),
         "stochastics_commit": _stochastics_commit(),
-        "rmc_numerics": _distribution_version("rmc-numerics"),
+        "pynumerics": _distribution_version("pynumerics"),
         "cc_py_sdk": _distribution_version("cc_py_sdk"),
     }
     try:
-        from rmc_numerics import _version as numerics_version  # static module: no .NET start
+        from pynumerics import _version as numerics_version  # static module: no .NET start
         identity["numerics_version"] = numerics_version.NUMERICS_VERSION
         identity["numerics_sha256"] = numerics_version.NUMERICS_SHA256
     except ImportError:
@@ -85,13 +85,12 @@ def numerics_runtime_identity() -> dict[str, Any]:
     Returns
     -------
     dict
-        ``assembly_version``, ``informational_version``, ``location``, ``sha256`` (computed from the loaded file)
-        and ``matches_declared`` (whether it equals the SHA-256 rmc-numerics declares).
+        ``assembly_version``, ``informational_version``, ``location``, ``sha256`` (of the loaded file, from
+        ``pynumerics.numerics_identity``) and ``matches_declared`` (whether it equals the SHA-256 pynumerics declares).
     """
-    from stochastics.numerics import numerics_identity
+    from pynumerics import numerics_identity
 
     loaded = numerics_identity()
-    sha256 = hashlib.sha256(Path(loaded.location).read_bytes()).hexdigest()
     return {"assembly_version": str(loaded.version), "informational_version": str(loaded.informational_version),
-            "location": str(loaded.location), "sha256": sha256,
-            "matches_declared": sha256 == engine_identity().get("numerics_sha256")}
+            "location": str(loaded.location), "sha256": loaded.sha256,
+            "matches_declared": loaded.sha256 == engine_identity().get("numerics_sha256")}

@@ -43,7 +43,7 @@ CASES: list[tuple[str, BaseException, ExitCode]] = [
     ("plain RuntimeError", RuntimeError("bug"), ExitCode.INTERNAL),
     ("plain TypeError", TypeError("bug"), ExitCode.INTERNAL),
     ("unknown .NET exception", _dotnet("InvalidCastException"), ExitCode.INTERNAL),
-    ("Numerics not loadable", _engine("rmc_numerics.runtime", "RuntimeLoadError", RuntimeError), ExitCode.INTERNAL),
+    ("Numerics not loadable", _engine("pynumerics.runtime", "RuntimeLoadError", RuntimeError), ExitCode.INTERNAL),
     ("PluginError base", errors.PluginError("bug"), ExitCode.INTERNAL),
     # 2 configuration
     ("ConfigurationError", errors.ConfigurationError("bad"), ExitCode.CONFIGURATION),

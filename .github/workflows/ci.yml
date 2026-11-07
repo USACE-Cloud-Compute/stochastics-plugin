@@ -12,9 +12,9 @@ env:
   STOCHASTICS_REPOSITORY: USACE-RMC/Stochastics
   STOCHASTICS_COMMIT: 9979bea64092f9275934ff51af5d8115262de1e6
   NUMERICS_REPOSITORY: USACE-RMC/Numerics
-  # The commit python/rmc-numerics (rmc-numerics 2.3.0.dev3, the shared loader and the wrappers) installs from.
+  # The commit python/pynumerics (the shared loader and the wrappers) installs from.
   NUMERICS_REF: 49232711a2ae0521834b9485b4d1754856c8e5de
-  # rmc-numerics 2.3.0.dev3 ships a Numerics.dll built from source rather than taken from a NuGet package. The
+  # Until RMC.Numerics 2.3.0 is published, pynumerics ships a Numerics.dll built from source. The
   # numerics-dll job builds it from this commit with the recorded command and checks it against this SHA-256;
   # build_wheel.py refuses any other file when it stages the DLL. Both move to the published package at the
   # RMC.Numerics 2.3.0 release.
@@ -146,11 +146,11 @@ jobs:
       - name: Stage the Stochastics source
         run: python scripts/stage_stochastics.py --repository _stochastics --commit ${{ env.STOCHASTICS_COMMIT }}
       - name: Stage Numerics.dll
-        run: python _numerics/python/rmc-numerics/scripts/build_wheel.py --stage-only --dll _numerics-dll/Numerics.dll
+        run: python _numerics/python/pynumerics/scripts/build_wheel.py --stage-only --dll _numerics-dll/Numerics.dll
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          python -m pip install ./_numerics/python/rmc-numerics
+          python -m pip install ./_numerics/python/pynumerics
           python -m pip install "./build/stochastics-src[archive,catalogs,geo]"
           python -m pip install -e ".[test]"
       - name: Lint
@@ -187,16 +187,16 @@ jobs:
       - name: Stage the Stochastics source and Numerics.dll
         run: |
           python scripts/stage_stochastics.py --repository _stochastics --commit ${{ env.STOCHASTICS_COMMIT }}
-          python _numerics/python/rmc-numerics/scripts/build_wheel.py --stage-only --dll _numerics-dll/Numerics.dll
+          python _numerics/python/pynumerics/scripts/build_wheel.py --stage-only --dll _numerics-dll/Numerics.dll
       - name: Build the image
         run: >
-          docker build --build-context rmcnumerics=_numerics/python/rmc-numerics
+          docker build --build-context pynumerics=_numerics/python/pynumerics
           --build-context stochastics=build/stochastics-src
           --build-arg REVISION=${{ github.sha }} -t stochastics-plugin:ci .
       - name: Smoke test
         run: docker run --rm stochastics-plugin:ci --self-check
       - name: Test suite in the image
         run: |
-          docker build --build-context rmcnumerics=_numerics/python/rmc-numerics \
+          docker build --build-context pynumerics=_numerics/python/pynumerics \
             --build-context stochastics=build/stochastics-src --target test -t stochastics-plugin:ci-test .
           docker run --rm stochastics-plugin:ci-test

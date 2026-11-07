@@ -74,7 +74,7 @@ def _patterns() -> dict[str, object]:
 
 def main() -> int:
     from stochastics.frequency.curve import FrequencyCurve
-    from stochastics.numerics.distributions import Gumbel
+    from pynumerics.distributions import Gumbel
 
     curve = FrequencyCurve.from_distribution(Gumbel(1500.0, 400.0), "AverageFlow", "USCustomary", 48.0)
     curve.id = "6c1f8a52-3d0e-4b7a-9f21-5e8d2c4b1a90"  # display identity, fixed so the file is byte-stable

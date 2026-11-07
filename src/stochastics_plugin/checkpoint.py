@@ -7,7 +7,7 @@ An action run is identified by its **run key**, the SHA-256 of the canonical JSO
   and whether the AORC bytes are downloaded),
 - the identity of every input (the SHA-256 of each fetched object; for a directory input, of its index),
 - the store name and key of every output,
-- the plugin, Stochastics (distribution and source commit), rmc-numerics and Numerics identities.
+- the plugin, Stochastics (distribution and source commit), pynumerics and Numerics identities.
 
 Outputs are committed in three steps (cc-standards STD-PLG-014): every object is uploaded to a temporary key
 ``<final key>.partial-<run key prefix>-<publication UUID>``; each object is promoted to its final key

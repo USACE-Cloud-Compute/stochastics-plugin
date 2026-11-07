@@ -9,7 +9,7 @@ documentation and goldens stay out of the image. The Docker build reads the dire
 named build context ``stochastics``:
 
     python scripts/stage_stochastics.py --repository <Stochastics checkout>
-    docker build --build-context rmcnumerics=<Numerics checkout>/python/rmc-numerics \
+    docker build --build-context pynumerics=<Numerics checkout>/python/pynumerics \
                  --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 
 ``--check`` verifies an existing staging directory against the requested commit without rewriting it.
