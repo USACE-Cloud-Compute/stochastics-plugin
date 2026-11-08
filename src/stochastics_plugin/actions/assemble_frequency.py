@@ -37,7 +37,6 @@ Every computation is a Stochastics call; this module reads the inputs and routes
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import json
 import logging
 import math
@@ -143,16 +142,6 @@ def _measure(attributes: dict[str, Any], weight_scope: str) -> Any:
         return measures.AnnualMaximum(positions=a.get("plotting_positions", "weibull"),
                                       normalization=a["normalization"],
                                       inversion=a.get("inversion", "plotting-position"))
-
-
-def _files_sha256(paths: list[Path]) -> str:
-    """The SHA-256 of the responses files' digests in order (one file: its own digest)."""
-    from stochastics.results import file_sha256
-
-    digests = [file_sha256(path) for path in paths]
-    if len(digests) == 1:
-        return digests[0]
-    return hashlib.sha256("\n".join(digests).encode("ascii")).hexdigest()
 
 
 def _files(directory: Path) -> list[Path]:
@@ -412,6 +401,7 @@ def run(context: ActionContext) -> None:
     from stochastics.postprocess.assemble import assemble
     from stochastics.postprocess.results import curves_table, metadata_for, write_frequency_curves
     from stochastics.postprocess.uncertainty.beta import beta_limits_at_erl
+    from stochastics.results import files_sha256
 
     a = context.attributes
     precheck(a)
@@ -433,7 +423,7 @@ def run(context: ActionContext) -> None:
 
     directory = context.output("frequency_curves")
     stem = a["output_prefix"]
-    responses_sha256 = _files_sha256(files) if files else ""
+    responses_sha256 = files_sha256(files) if files else ""
     best = curves()
     with refusals("writing the frequency curves"):
         write_frequency_curves(directory / stem, curves_table(best),

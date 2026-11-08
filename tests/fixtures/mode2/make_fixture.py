@@ -42,11 +42,11 @@ def _write_json(name: str, document) -> None:
 
 
 def main() -> int:
+    from pynumerics.distributions import Gumbel, Normal
     from stochastics.contracts import ForcingUnitsDocument, PatternsArchive, PatternSummaryDocument
     from stochastics.frequency.arf_table import ArealReductionSource
     from stochastics.frequency.curve import FrequencyCurve
     from stochastics.frequency.tabular import UncertainPairedData
-    from pynumerics.distributions import Gumbel, Normal
     from stochastics.patterns import PreparedStormPatterns
     from stochastics.recipe import ForcingUnitTable, GridDeclaration
     from stochastics.recipe.rainfall import StoredPointMean

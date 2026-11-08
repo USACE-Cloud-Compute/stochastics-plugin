@@ -24,7 +24,6 @@ listing the store.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import tempfile
@@ -33,6 +32,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+
+from pynumerics.identity import file_sha256
+from stochastics.identity import sha256_hex
 
 from stochastics_plugin.errors import ConfigurationError, InputError, TransientDependencyError
 from stochastics_plugin.storage import ObjectStore, check_key, join_key, posix_relative
@@ -54,8 +56,6 @@ __all__ = [
     "is_complete",
     "marker_key",
     "run_key",
-    "sha256_bytes",
-    "sha256_file",
 ]
 
 CHECKPOINT_CONTRACT = "stochastics.plugin.checkpoint"
@@ -114,42 +114,6 @@ def canonical_json(value: Any) -> bytes:
             + "\n").encode("utf-8")
 
 
-def sha256_bytes(data: bytes) -> str:
-    """Return the lower-case SHA-256 of bytes.
-
-    Parameters
-    ----------
-    data : bytes
-        The bytes to hash.
-
-    Returns
-    -------
-    str
-        The hexadecimal digest.
-    """
-    return hashlib.sha256(data).hexdigest()
-
-
-def sha256_file(path: Path) -> str:
-    """Return the lower-case SHA-256 of a file, read in 1 MiB blocks.
-
-    Parameters
-    ----------
-    path : pathlib.Path
-        The file to hash.
-
-    Returns
-    -------
-    str
-        The hexadecimal digest.
-    """
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def run_key(identity: Mapping[str, Any]) -> str:
     """Return the run key: the SHA-256 of the canonical JSON of the run identity.
 
@@ -163,7 +127,7 @@ def run_key(identity: Mapping[str, Any]) -> str:
     str
         The lower-case hexadecimal SHA-256.
     """
-    return sha256_bytes(canonical_json(identity))
+    return sha256_hex(canonical_json(identity))
 
 
 def marker_key(primary_key: str) -> str:
@@ -200,7 +164,7 @@ def directory_index(directory: Path) -> dict[str, Any]:
         relative = posix_relative(path, directory)
         if relative == DIRECTORY_INDEX:
             continue
-        files.append({"path": relative, "bytes": path.stat().st_size, "sha256": sha256_file(path)})
+        files.append({"path": relative, "bytes": path.stat().st_size, "sha256": file_sha256(path)})
     return {"contract": DIRECTORY_INDEX_CONTRACT, "version": DIRECTORY_INDEX_VERSION, "files": files}
 
 
@@ -239,7 +203,7 @@ def fetch_directory(store: ObjectStore, prefix: str, local: Path, data_source: s
         if include is not None and not include(relative):
             continue
         fetch_directory_file(store, prefix, entry, local, data_source)
-    return sha256_bytes(data)
+    return sha256_hex(data)
 
 
 def directory_entries(store: ObjectStore, prefix: str, data_source: str) -> tuple[list[dict[str, Any]], bytes]:
@@ -330,7 +294,7 @@ def fetch_directory_file(store: ObjectStore, prefix: str, entry: dict[str, Any],
     relative = str(entry["path"])
     target = local.joinpath(*join_key(relative).split("/"))
     store.download(join_key(prefix, relative), target)
-    if target.stat().st_size != entry["bytes"] or sha256_file(target) != entry["sha256"]:
+    if target.stat().st_size != entry["bytes"] or file_sha256(target) != entry["sha256"]:
         raise InputError(f"File {relative!r} of directory {prefix!r} differs from its index.",
                          data_source=data_source)
     return target
@@ -424,7 +388,7 @@ def is_complete(marker_store: ObjectStore, marker: str, key: str, stores: Mappin
                 if not store.exists(object_key):
                     return False
                 store.download(object_key, local)
-                if local.stat().st_size != entry["bytes"] or sha256_file(local) != entry["sha256"]:
+                if local.stat().st_size != entry["bytes"] or file_sha256(local) != entry["sha256"]:
                     return False
                 if object_key.endswith("/" + DIRECTORY_INDEX):
                     prefix = object_key.rsplit("/", 1)[0]
@@ -483,7 +447,7 @@ def commit(objects: Iterable[CommitObject], marker_store: ObjectStore, marker: s
         for item in objects:
             item.store.upload(item.local, item.key + suffix)
             entries.append({"data_source": item.data_source, "store": item.store.name, "key": item.key,
-                            "bytes": item.local.stat().st_size, "sha256": sha256_file(item.local)})
+                            "bytes": item.local.stat().st_size, "sha256": file_sha256(item.local)})
         marker_store.delete(marker)
         for item in objects:
             item.store.promote(item.key + suffix, item.key)
@@ -512,7 +476,7 @@ def commit(objects: Iterable[CommitObject], marker_store: ObjectStore, marker: s
                 item.store.download(item.key, local)
             except (InputError, FileNotFoundError) as error:
                 raise TransientDependencyError("Published output disappeared; retry the run.") from error
-            if local.stat().st_size != entry["bytes"] or sha256_file(local) != entry["sha256"]:
+            if local.stat().st_size != entry["bytes"] or file_sha256(local) != entry["sha256"]:
                 raise TransientDependencyError("Published output changed during publication; retry the run.")
     if not _publication_marker_matches(marker_store, marker, encoded):
         raise TransientDependencyError("Completion marker changed during verification; retry the run.")

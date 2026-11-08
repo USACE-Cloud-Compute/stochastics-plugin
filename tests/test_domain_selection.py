@@ -118,7 +118,7 @@ def _scan(source: str, selection: str | None, name: str = "chosen") -> dict[str,
 ])
 def test_the_named_domain_feeds_the_scan_geometry(slam_store, recorder, tmp_path: Path, source: str, selection: str,
                                                   identity: str, key: str, value: float) -> None:
-    from stochastics_plugin.checkpoint import sha256_file
+    from pynumerics.identity import file_sha256
 
     store_root, store = slam_store
     name = identity.replace(":", "-")
@@ -134,18 +134,17 @@ def test_the_named_domain_feeds_the_scan_geometry(slam_store, recorder, tmp_path
     record = json.loads((store / DOMAINS / f"{name}.selection.json").read_text(encoding="utf-8"))
     assert record["format"] == "stochastics.plugin.domain-selection" and record["identity"] == identity
     assert record["selection"] == selection and record["properties"] == expected[0]["properties"]
-    assert record["source_file_sha256"] == sha256_file(store / DOMAINS / f"{source}.geojson")
-    assert record["domain_file_sha256"] == sha256_file(geometry_domain)
+    assert record["source_file_sha256"] == file_sha256(store / DOMAINS / f"{source}.geojson")
+    assert record["domain_file_sha256"] == file_sha256(geometry_domain)
     assert record["source_metadata"] == source_document["metadata"]
     assert outcome.summary["transposition_domain_selection"]["identity"] == identity
 
 
 def test_the_engine_geometry_records_the_chosen_domain(slam_store, recorder, tmp_path: Path) -> None:
     """The chosen file is a domain the engine's scan geometry builds on, and its SourceFile names it."""
+    from pynumerics.identity import file_sha256
     from stochastics.archive.cache import ChunkCache
     from stochastics.archive.mirror.geometry import build_scan_geometry
-
-    from stochastics_plugin.checkpoint import sha256_file
 
     store_root, _ = slam_store
     _run(_scan("similarity", "similarity:mean:3"), store_root, tmp_path / "work")
@@ -153,7 +152,7 @@ def test_the_engine_geometry_records_the_chosen_domain(slam_store, recorder, tmp
     shutil.copyfile(recorder.domains[0], chosen)
     geometry = build_scan_geometry(ChunkCache(SLAM_FIXTURE / "aorc-cache"), chosen, SLAM_FIXTURE / "watershed.geojson")
     assert geometry.domain.name == "transposition-domain.similarity-mean-3.geojson"
-    assert geometry.domain.sha256 == sha256_file(chosen)
+    assert geometry.domain.sha256 == file_sha256(chosen)
 
 
 @pytest.mark.parametrize(("source", "selection", "match"), [

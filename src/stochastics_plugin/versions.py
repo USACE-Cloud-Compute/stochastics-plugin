@@ -9,7 +9,6 @@ the assembly actually loaded; only the self-check calls it.
 
 from __future__ import annotations
 
-import hashlib
 import json
 from functools import cache
 from importlib import metadata
@@ -59,9 +58,9 @@ def engine_identity() -> dict[str, Any]:
         "cc_py_sdk": _distribution_version("cc_py_sdk"),
     }
     try:
-        from pynumerics import _version as numerics_version  # static module: no .NET start
-        identity["numerics_version"] = numerics_version.NUMERICS_VERSION
-        identity["numerics_sha256"] = numerics_version.NUMERICS_SHA256
+        from pynumerics import NUMERICS_SHA256, NUMERICS_VERSION  # importing pynumerics starts no .NET
+        identity["numerics_version"] = NUMERICS_VERSION
+        identity["numerics_sha256"] = NUMERICS_SHA256
     except ImportError:
         identity["numerics_version"] = identity["numerics_sha256"] = "not installed"
     return identity
@@ -75,8 +74,10 @@ def identity_digest() -> str:
     str
         The lower-case hexadecimal digest.
     """
+    from stochastics.identity import sha256_hex
+
     text = json.dumps(engine_identity(), sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return sha256_hex(text.encode("utf-8"))
 
 
 def numerics_runtime_identity() -> dict[str, Any]:
@@ -86,11 +87,12 @@ def numerics_runtime_identity() -> dict[str, Any]:
     -------
     dict
         ``assembly_version``, ``informational_version``, ``location``, ``sha256`` (of the loaded file, from
-        ``pynumerics.numerics_identity``) and ``matches_declared`` (whether it equals the SHA-256 pynumerics declares).
+        ``pynumerics.numerics_identity``) and ``matches_declared`` (``NumericsIdentity.is_packaged``: the SHA-256 and
+        assembly version pynumerics declares).
     """
     from pynumerics import numerics_identity
 
     loaded = numerics_identity()
     return {"assembly_version": str(loaded.version), "informational_version": str(loaded.informational_version),
             "location": str(loaded.location), "sha256": loaded.sha256,
-            "matches_declared": loaded.sha256 == engine_identity().get("numerics_sha256")}
+            "matches_declared": loaded.is_packaged}

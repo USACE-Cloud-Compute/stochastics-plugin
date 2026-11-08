@@ -7,6 +7,7 @@ from threading import Barrier, Event, Lock
 from types import SimpleNamespace
 
 import pytest
+from stochastics.identity import sha256_hex
 
 from stochastics_plugin import checkpoint
 from stochastics_plugin.errors import ConfigurationError, InputError, TransientDependencyError
@@ -149,7 +150,7 @@ def test_invalid_completion_record_cannot_skip(tmp_path: Path, damage: str) -> N
 def test_directory_index_refuses_ambiguous_or_malformed_records(tmp_path: Path, damage: str) -> None:
     store = LocalDirectoryStore("test", tmp_path / "store")
     store.write_bytes("directory/a", b"abc")
-    entry = {"path": "a", "bytes": 3, "sha256": checkpoint.sha256_bytes(b"abc")}
+    entry = {"path": "a", "bytes": 3, "sha256": sha256_hex(b"abc")}
     index = {"contract": checkpoint.DIRECTORY_INDEX_CONTRACT, "version": "1.0", "files": [entry]}
     if damage == "duplicate":
         index["files"].append(dict(entry))
@@ -173,7 +174,7 @@ def test_directory_member_size_is_verified(tmp_path: Path) -> None:
     store = LocalDirectoryStore("test", tmp_path / "store")
     store.write_bytes("directory/a", b"abc")
     index = {"contract": checkpoint.DIRECTORY_INDEX_CONTRACT, "version": "1.0",
-             "files": [{"path": "a", "bytes": 4, "sha256": checkpoint.sha256_bytes(b"abc")}]}
+             "files": [{"path": "a", "bytes": 4, "sha256": sha256_hex(b"abc")}]}
     store.write_bytes("directory/.files.json", checkpoint.canonical_json(index))
     with pytest.raises(InputError, match="differs from its index"):
         checkpoint.fetch_directory(store, "directory", tmp_path / "copy", "recipe")

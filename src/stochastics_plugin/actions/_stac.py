@@ -215,10 +215,10 @@ def write_catalog_stac(context: ActionContext, blob: Path, reports: Path, geomet
     year = int(a["first_window_start"][:4])
     with reading_input("aorc_cache"):
         coordinates = read_store_coordinates(ChunkCache(cache_root), year)
-    from stochastics_plugin.checkpoint import sha256_file
+    from pynumerics.identity import file_sha256
 
     recorded = {"watershed": geometry.watershed.sha256, "transposition_domain": geometry.domain.sha256}
-    matches = {name: sha256_file(context.input(name)) == digest for name, digest in recorded.items()}
+    matches = {name: file_sha256(context.input(name)) == digest for name, digest in recorded.items()}
     for name, same in matches.items():
         if not same:
             log.warning("the %s input is not the file the scan geometry records (SHA-256 differs); its polygon is "

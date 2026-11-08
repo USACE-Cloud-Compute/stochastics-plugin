@@ -40,6 +40,9 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from pynumerics.identity import file_sha256
+from stochastics.identity import sha256_hex
+
 from stochastics_plugin import checkpoint
 from stochastics_plugin.errors import ConfigurationError, InputError, PluginError
 from stochastics_plugin.exit_codes import classify
@@ -119,10 +122,8 @@ def per_event_identity(digests: Mapping[int, str]) -> str:
     str
         The hexadecimal SHA-256.
     """
-    import hashlib
-
     text = "\n".join(f"{number}={digests[number]}" for number in sorted(digests))
-    return hashlib.sha256(text.encode("ascii")).hexdigest()
+    return sha256_hex(text.encode("ascii"))
 
 
 def _fetch_per_event(store: ObjectStore, template: str, kind: str, local: Path, name: str,
@@ -147,7 +148,7 @@ def _fetch_per_event(store: ObjectStore, template: str, kind: str, local: Path, 
                 continue
             path = target / _basename(key)
             store.download(key, path)
-            digests[number] = checkpoint.sha256_file(path)
+            digests[number] = file_sha256(path)
         fetched += 1
     local.mkdir(parents=True, exist_ok=True)
     return per_event_identity(digests), fetched
@@ -250,7 +251,7 @@ class ActionContext:
             raise InputError(f"Directory input {name}/{path_key} lists no file {relative!r}.", data_source=name)
         target = self.inputs[name][path_key]
         local = target.joinpath(*relative.split("/"))
-        if local.is_file() and checkpoint.sha256_file(local) == entry["sha256"]:
+        if local.is_file() and file_sha256(local) == entry["sha256"]:
             return local
         return checkpoint.fetch_directory_file(store, prefix, entry, target, name)
 
@@ -630,7 +631,7 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
                 else:
                     target = inputs_dir / name / path_key / _basename(key)
                     source.store.download(key, target)
-                    digest = checkpoint.sha256_file(target)
+                    digest = file_sha256(target)
             except InputError:
                 if name in required_inputs or name == "seeds_json":
                     raise

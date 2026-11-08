@@ -30,7 +30,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from stochastics_plugin.checkpoint import sha256_file
+from pynumerics.identity import file_sha256
+
 from stochastics_plugin.errors import ConfigurationError, InputError
 from stochastics_plugin.runtime import reading_input
 
@@ -215,7 +216,7 @@ def select_domain(path: Path, selection: str | None, work_directory: Path) -> tu
     target.write_text(json.dumps(chosen, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
     record = {"format": SELECTION_FORMAT, "format_version": "1.0", "selection": selection, "identity": identity,
               "test": test, "composite": file_composite, "value": value, "properties": matches[0].get("properties"),
-              "source_file_sha256": sha256_file(path), "source_format": list(DOMAIN_FORMAT),
+              "source_file_sha256": file_sha256(path), "source_format": list(DOMAIN_FORMAT),
               "source_metadata": document.get("metadata"), "domain_file": target.name,
-              "domain_file_sha256": sha256_file(target)}
+              "domain_file_sha256": file_sha256(target)}
     return target, record

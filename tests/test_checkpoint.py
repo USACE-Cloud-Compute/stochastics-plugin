@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from stochastics.identity import sha256_hex
 
 from stochastics_plugin import checkpoint
 from stochastics_plugin.errors import InputError, TransientDependencyError
@@ -70,7 +71,7 @@ def test_complete_outputs_are_skipped(tmp_path: Path) -> None:
     marker = json.loads(store.read_bytes(MARKER))
     assert marker["contract"] == checkpoint.CHECKPOINT_CONTRACT and marker["run_key"] == first.run_key
     assert [e["key"] for e in marker["outputs"]] == [f"{KEY_ROOT}/out/k.npz", f"{KEY_ROOT}/out/summary.json"]
-    assert marker["outputs"][0]["sha256"] == checkpoint.sha256_bytes(b"prepared:catalog-1")
+    assert marker["outputs"][0]["sha256"] == sha256_hex(b"prepared:catalog-1")
     second = run()
     assert (second.status, second.run_key, counter.calls) == ("skipped", first.run_key, 1)
     assert not list((tmp_path / "work").iterdir())  # successful runs leave no work directory
