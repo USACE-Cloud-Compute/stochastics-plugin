@@ -133,3 +133,27 @@ def test_numba_threads_are_capped_unless_set_explicitly() -> None:
         assert numba.get_num_threads() == numba.config.NUMBA_NUM_THREADS
     finally:
         numba.set_num_threads(before)
+
+
+def test_a_cpu_quota_is_capped_by_the_affinity_mask(tmp_path: Path) -> None:
+    # An 8-CPU quota on a process pinned to 2 CPUs (a cpuset) affords 2 workers, as it affords 2 compute threads.
+    from stochastics_plugin.worker_sizing import compute_threads
+
+    root = _v2(tmp_path / "v2", "max", "800000 100000")
+    assert resolve_workers({}, {}, root, cpu_count=2).workers == 2
+    assert compute_threads(read_cgroup_limits(root), 2) == 2
+    both = _v2(tmp_path / "both", str(64 * GIB), "800000 100000")
+    assert resolve_workers({}, {}, both, cpu_count=3).workers == 3
+
+
+def test_a_memory_limit_below_one_workers_budget_is_warned(tmp_path: Path, caplog) -> None:
+    import logging
+
+    root = _v2(tmp_path / "small", str(2 * GIB), "max")
+    with caplog.at_level(logging.WARNING, logger="stochastics_plugin.worker_sizing"):
+        assert resolve_workers({}, {}, root, cpu_count=16).workers == 1
+    assert any("below one worker's budget" in record.getMessage() for record in caplog.records)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="stochastics_plugin.worker_sizing"):
+        resolve_workers({}, {}, _v2(tmp_path / "large", str(8 * GIB), "max"), cpu_count=16)
+    assert not caplog.records

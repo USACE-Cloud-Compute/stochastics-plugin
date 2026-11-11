@@ -9,7 +9,8 @@ the process runs in, version 2 (``/sys/fs/cgroup/memory.max``, ``cpu.max``) or v
 
 with each missing limit dropped from the minimum (no limit at all falls back to the processor count). The processor
 count is the CPUs the process may run on (``available_cpus``: its affinity mask, which a cpuset such as Docker's
-``--cpuset-cpus`` narrows), not the host's ``os.cpu_count()``, and it caps a count sized by memory alone. An explicit
+``--cpuset-cpus`` narrows), not the host's ``os.cpu_count()``, and it caps a count sized by the cgroup limits. A
+memory limit below one worker's budget is logged as a warning. An explicit
 worker count wins: the payload attribute ``worker_count`` first, then the ``CC_NUM_WORKERS`` environment variable
 (the name storm-cloud-plugin reads); the per-worker memory budget comes from the payload attribute
 ``memory_per_worker_megabytes`` (default ``DEFAULT_MEMORY_PER_WORKER_MEGABYTES``).
@@ -22,6 +23,7 @@ apply to these threads, which share their kernel's arrays.
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 from collections.abc import Mapping
@@ -33,6 +35,8 @@ from stochastics_plugin.errors import ConfigurationError
 
 __all__ = ["DEFAULT_MEMORY_PER_WORKER_MEGABYTES", "CgroupLimits", "WorkerSizing", "available_cpus", "compute_threads",
            "limit_numba_threads", "read_cgroup_limits", "resolve_workers"]
+
+log = logging.getLogger("stochastics_plugin.worker_sizing")
 
 DEFAULT_MEMORY_PER_WORKER_MEGABYTES = 3072
 """The default memory budget of one worker, in MiB: storm-cloud-plugin's measured AORC window plus headroom.
@@ -276,6 +280,9 @@ def resolve_workers(attributes: Mapping[str, Any] | None = None, environment: Ma
     budget = _positive_int(attributes.get("memory_per_worker_megabytes", DEFAULT_MEMORY_PER_WORKER_MEGABYTES),
                            "memory_per_worker_megabytes")
     limits = read_cgroup_limits(cgroup_root)
+    if limits.memory_bytes is not None and limits.memory_bytes < budget * MEBIBYTE:
+        log.warning("the memory limit (%d MiB) is below one worker's budget (memory_per_worker_megabytes %d MiB): "
+                    "a single worker may be killed for memory (exit 137)", limits.memory_bytes // MEBIBYTE, budget)
     if attributes.get("worker_count") not in (None, ""):
         return WorkerSizing(_positive_int(attributes["worker_count"], "worker_count"),
                             "payload attribute worker_count", limits, budget)
@@ -287,10 +294,9 @@ def resolve_workers(attributes: Mapping[str, Any] | None = None, environment: Ma
         candidates.append(max(1, math.floor(limits.cpus)))
     if limits.memory_bytes is not None:
         candidates.append(max(1, limits.memory_bytes // (budget * MEBIBYTE)))
-        if limits.cpus is None:
-            # Without a CPU quota the CPUs are bounded by the affinity mask (a cpuset) alone.
-            candidates.append(cpu_count if cpu_count is not None else available_cpus())
     if candidates:
+        # The affinity mask (a cpuset) bounds the CPUs too, under a CPU quota as well as without one.
+        candidates.append(cpu_count if cpu_count is not None else available_cpus())
         return WorkerSizing(max(1, min(candidates)), f"cgroup v{limits.version}", limits, budget)
     count = cpu_count if cpu_count is not None else available_cpus()
     return WorkerSizing(max(1, int(count)), "processor count", limits, budget)
