@@ -153,7 +153,10 @@ This is used only by `FullUncertainty` recipes whose holder auto-ranges its grid
 ### 2.8 Seeds
 
 The run's one seed is the `master_seed` attribute. A cloud-compute run decides once at that seed (section 5), so
-no job reads `seeds.json`; seed-generator-plugin may still write it for the other plugins of the compute.
+no job reads seed-generator-plugin's `seeds.json` (its per-plugin `event_seed` and `realization_seed`, which the
+plugin refuses); seed-generator-plugin may still write it for the other plugins of the compute. The only
+`seeds.json` an action reads is the opt-in versioned job-assignments file of a fixed sampling plan (section 5.3),
+whose values the planner stored.
 
 Secondary sources (`secondaries`, seasonal block or kNN over the `secondary_record` table) join a rainfall-frequency
 recipe after the generator: [secondaries contract](secondaries-input-contract.md).

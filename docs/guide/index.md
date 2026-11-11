@@ -54,7 +54,9 @@ rainfall- or volume-frequency recipe come from a model that routes it (for examp
 
 Every sampling decision is made once, by the planner, so both give the same assembled curves bit for bit; the
 planned run lets every event job export, retry and route independently. A missing or failed job leaves its rows'
-responses missing under their planned weights. No job reads `seeds.json`.
+responses missing under their planned weights. No job reads seed-generator-plugin's `seeds.json` (`event_seed`,
+`realization_seed`); the only `seeds.json` an action reads is the opt-in versioned job-assignments file of a fixed
+sampling plan (`seeds_json`, `stochastics.sampling.job-assignments` 1.0), which holds the planner's stored values.
 
 ## Payload conventions
 

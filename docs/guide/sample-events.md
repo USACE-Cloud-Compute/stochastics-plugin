@@ -152,8 +152,11 @@ run's curves are the whole run's bit for bit, in every family, generator, design
 
 The run has `realization_count x events_per_realization / rows_per_job` jobs (the index's `jobs`). A row the recipe
 does not route is still one job's row; its job writes no forcing, only a not-routed notice, and `assemble-frequency`
-reads it as not routed. The seed-generator plugin's `seeds.json` is not read: the retired `seed_source: seeds-json`
-is refused, and so is a recipe of the retired per-event layout wherever it is read.
+reads it as not routed. The seed-generator plugin's `seeds.json` (per-plugin `event_seed` and `realization_seed`) is
+not read: the retired `seed_source: seeds-json` is refused, and so is a recipe of the retired per-event layout
+wherever it is read. The `seeds_json` output and input are a different file: the opt-in versioned job assignments
+of a fixed sampling plan (`stochastics.sampling.job-assignments` 1.0), which the planner writes from its stored
+values and an event job reads to select its job; a file in the Go `event_seed`/`realization_seed` format is refused.
 
 ## Outputs
 
