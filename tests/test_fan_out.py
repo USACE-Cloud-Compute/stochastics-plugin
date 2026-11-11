@@ -330,6 +330,7 @@ def _flow_export(kind: str, source: dict[str, Any], number: int, name: str, **at
         inputs = [_source("record", {"default": "{ATTR::scenario}/data/flows/inflow.csv"})]
         values = {"export_formats": ["chain-gages"], "record_table": INFLOW,
                   "chain_gage_series": {"flow": {"variable": "flow", "location": "Inflow"}}}
+    attributes.setdefault("first_event_number", None)  # a planned job's numbering is its slice index's
     document = _export("unused", inputs, output=f"events/{name}", event_index=number, **values, **attributes)
     action = document["actions"][0]
     action["inputs"] = [source] + [i for i in action["inputs"] if i["name"] != "recipe"]

@@ -28,6 +28,7 @@ def prepare(tmp_path, first=2):
         source("seeds_json", {"default": base + "/seeds.json"})]
     outcome, = _run(sample, root, tmp_path / "assign")
     action = export["actions"][0]
+    action["attributes"].pop("first_event_number", None)  # a planned job's numbering is its slice index's
     action["inputs"] = [i for i in action["inputs"] if i["name"] != "recipe"] + [
         source("recipe_slices", {"recipe": base + "/recipe", "slices": base + "/slices"}),
         source("seeds_json", {"default": base + "/seeds.json"})]

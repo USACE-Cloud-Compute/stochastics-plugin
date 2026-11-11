@@ -17,7 +17,7 @@ Exactly one responses input:
 | planned cloud-compute run | `event_responses` (a key template naming `{event_number}`, one `stochastics.responses` 1.0 file per event job), `event_peaks` (a template, for example `summary-data/hydrology/72h_peaks_{event_number}.csv`), or `peaks` (merged) |
 
 A per-job input is fetched for every job number `first_event_number` to
-`first_event_number + realization_count x events_per_realization - 1` (`first_event_number` defaults to 0;
+`first_event_number + realization_count x events_per_realization - 1` (`first_event_number` defaults to 1, as in `sample-events` and `export-event`;
 `realization_count` and `events_per_realization` are required, and their product is the run's job count). A job
 whose object does not exist, or whose `job_statuses` entry is a failed status, leaves its rows' responses missing:
 they keep the planner's weights and are read under `missing_event_policy`, for every design, weight rule and mode,

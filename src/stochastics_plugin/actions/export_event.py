@@ -228,11 +228,11 @@ def precheck(attributes: dict[str, Any]) -> None:
     """
     if _rainfall_export.requested(attributes):
         _rainfall_export.precheck(attributes)
-        _row_index(attributes)
+        _precheck_row(attributes)
         return
     if _chain_export.requested(attributes):
         _chain_export.precheck(attributes)
-        _row_index(attributes)
+        _precheck_row(attributes)
         return
     precheck_source(attributes)
     formats = list(attributes["export_formats"])
@@ -246,7 +246,7 @@ def precheck(attributes: dict[str, Any]) -> None:
     if per_event and "event_index" not in attributes:
         raise ConfigurationError(f"Formats {per_event} export one event; set event_index.")
     if "event_index" in attributes:
-        _row_index(attributes)
+        _precheck_row(attributes)
 
 
 # -- the recipe event, the catalog and the shared names ----------------------------------------------------------
@@ -291,12 +291,27 @@ def _event(recipe: Any, event_index: int) -> _Event:
 
 
 def _row_index(attributes: dict[str, Any]) -> int:
-    """The recipe row of the CC event ``event_index``: the offset ``event_index - first_event_number``."""
-    first = int(attributes.get("first_event_number", 0))
+    """The recipe row of the CC event ``event_index``: the offset ``event_index - first_event_number``.
+
+    ``first_event_number`` defaults to 1, the default of ``sample-events`` and ``assemble-frequency`` and of the
+    ``storms.csv`` numbering (``_Study.event_number_offset``), so the row exported for CC event ``n`` carries the
+    event number ``n``.
+    """
+    first = int(attributes.get("first_event_number", 1))
     row = int(attributes["event_index"]) - first
     if row < 0:
         raise ConfigurationError(f"event_index {attributes['event_index']} precedes first_event_number {first}.")
     return row
+
+
+def _precheck_row(attributes: dict[str, Any]) -> None:
+    """Refuse an ``event_index`` before an explicit ``first_event_number`` from the attributes alone.
+
+    Without the attribute the numbering is not known before the inputs are read: a planned run's slice index records
+    its first job number, and a whole recipe's row is checked against the default when the export runs.
+    """
+    if "first_event_number" in attributes:
+        _row_index(attributes)
 
 
 def _required_input(context: ActionContext, name: str, path_key: str = "default") -> Path:

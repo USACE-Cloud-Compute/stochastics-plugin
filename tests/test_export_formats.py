@@ -631,8 +631,9 @@ def test_a_whole_run_storms_csv_is_numbered_from_first_event_number(chain, tmp_p
     from stochastics.exports.storms_csv import read_storms_csv
 
     numbers = {}
-    for name, attributes in (("from-0", {"first_event_number": "0"}),
-                             ("from-0-explicit-1", {"first_event_number": "0", "event_number_offset": "1"}),
+    # The payload numbers its CC events from the default 1 (event_index EVENT_INDEX + 1 is recipe row EVENT_INDEX).
+    zero = {"first_event_number": "0", "event_index": str(EVENT_INDEX)}
+    for name, attributes in (("from-0", zero), ("from-0-explicit-1", {**zero, "event_number_offset": "1"}),
                              ("unnumbered", {})):
         document = _export_document(export_formats='["storms-csv", "hms-met"]', **attributes)
         _set_output(document, f"numbering-{name}")

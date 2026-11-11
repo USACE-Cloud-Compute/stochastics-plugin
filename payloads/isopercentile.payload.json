@@ -147,10 +147,10 @@
     {
       "name": "export-event",
       "type": "export-event",
-      "description": "Write event 2's DSS storm scaled by the isopercentile ratio of its placement (HEC-HMS applies no bias grid). The normal grid reaches the storms' reach beyond the catalog grid, so every moved cell has a normal depth and the default refuse rule refuses nothing.",
+      "description": "Write recipe event 2's (CC event 3's) DSS storm scaled by the isopercentile ratio of its placement (HEC-HMS applies no bias grid). The normal grid reaches the storms' reach beyond the catalog grid, so every moved cell has a normal depth and the default refuse rule refuses nothing.",
       "attributes": {
         "export_formats": "[\"dss-precipitation\"]",
-        "event_index": "2",
+        "event_index": "3",
         "output_stem": "shg",
         "dss_area_name": "shg storms",
         "hms_applies_bias_grid": "false",

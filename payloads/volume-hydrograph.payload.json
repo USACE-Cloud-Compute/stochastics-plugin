@@ -83,10 +83,10 @@
     {
       "name": "export-event",
       "type": "export-event",
-      "description": "Write event 7's inflows, the primary's scaled hydrograph and both secondaries' (the copula-linked tributary's scaled pattern and the seasonal kNN creek's gathered record), as HEC-DSS flow series and the HEC-HMS gage file that names them, for the model's source elements.",
+      "description": "Write recipe event 7's (CC event 8's) inflows, the primary's scaled hydrograph and both secondaries' (the copula-linked tributary's scaled pattern and the seasonal kNN creek's gathered record), as HEC-DSS flow series and the HEC-HMS gage file that names them, for the model's source elements.",
       "attributes": {
         "export_formats": "[\"volume-hydrograph\"]",
-        "event_index": "7",
+        "event_index": "8",
         "gage_basin_name": "FLOWS",
         "gage_version": "EVENT 7",
         "gage_modified_time": "2026-10-24T08:30:00",

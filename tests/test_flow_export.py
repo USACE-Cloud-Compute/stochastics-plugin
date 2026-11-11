@@ -88,7 +88,9 @@ def _recipe(store: Path, name: str) -> Any:
 
 def _export(recipe: str, inputs: list[dict[str, Any]], output: str = "events/flow", **attributes: Any) -> dict:
     """An export-event payload of one recipe (attributes given as values; None removes one)."""
-    values: dict[str, Any] = {"event_index": 0, "gage_basin_name": "FLOWS", "gage_version": "EVENT",
+    # The whole-recipe exports here number the recipe's rows from 0 (row = event_index).
+    values: dict[str, Any] = {"event_index": 0, "first_event_number": 0, "gage_basin_name": "FLOWS",
+                              "gage_version": "EVENT",
                               "gage_modified_time": MODIFIED}
     for key, value in attributes.items():
         if value is None:

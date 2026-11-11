@@ -46,7 +46,7 @@ stays in `storms.csv` as provenance.
 | `record` | `chain-gages` |
 
 Key attributes: `event_index` (the CC event number, usually `{ENV::CC_EVENT_NUMBER}`; with `recipe` the exported
-row is `event_index - first_event_number`, with `recipe_slices` the event job of that number), `realization`, `output_stem`, `basin_path_template` (required with
+row is `event_index - first_event_number`, `first_event_number` defaulting to 1 as in `sample-events`, with `recipe_slices` the event job of that number), `realization`, `output_stem`, `basin_path_template` (required with
 `storms-csv`), `grid_manager_name`, `dss_area_name` and `grid_modified_time` (required with `hms-grid`; the time
 keeps the `.grid` byte-stable), `storm_center_unit`, `control_start_rule`, `dss_grid_source`, `dss_layout`,
 `hms_applies_bias_grid` (required with a normalization record).

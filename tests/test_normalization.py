@@ -108,6 +108,7 @@ def _export(chain, tmp_path: Path, name: str, **attributes: Any) -> tuple[Any, P
     document["actions"] = [document["actions"][2]]
     action = document["actions"][0]
     action["outputs"][0]["paths"]["default"] = f"{{ATTR::scenario}}/{{ATTR::output_root}}/events/{name}"
+    action["attributes"]["first_event_number"] = "0"  # event_index names the recipe's row
     for key, value in attributes.items():
         if key == "inputs":
             value(action["inputs"])
@@ -418,7 +419,7 @@ def _every_event_exports(tmp_path: Path, catalog_name: str, margin: str | None) 
         action = single["actions"][0]
         if margin is not None:
             action["attributes"]["normal_grid_margin_cells"] = margin
-        action["attributes"]["event_index"] = str(int(event))
+        action["attributes"].update({"event_index": str(int(event)), "first_event_number": "0"})
         action["outputs"][0]["paths"]["default"] = f"{{ATTR::scenario}}/{{ATTR::output_root}}/events/every-{event}"
         outcome, = _run(single, store_root, tmp_path / f"work-{event}")
         assert outcome.summary["dss"]["normalized_by"] == "stochastics"

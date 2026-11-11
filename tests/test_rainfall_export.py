@@ -43,6 +43,7 @@ def setup(tmp_path, sample_changes=None, **attributes):
     args = dict(
         export_formats=["hms-gage-dss"],
         event_index=0,
+        first_event_number=0,
         rainfall_gages=gages,
         gage_modified_time="2000-01-01T00:00:00",
         gage_manager_name="Model",
