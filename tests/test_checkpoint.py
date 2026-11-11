@@ -196,3 +196,77 @@ def test_worker_and_download_settings_are_left_out_of_the_run_identity(tmp_path:
     assert (second.status, second.run_key, counter.calls) == ("skipped", first.run_key, 1)
     identity = json.loads((tmp_path / "stores" / "FFRD" / MARKER).read_text())["identity"]["attributes"]
     assert not {"worker_count", "memory_per_worker_megabytes"} & set(identity)
+
+
+def _sample_events_run(tmp_path: Path, inputs: list, attributes: dict, body):
+    """Run a stand-in under the sample-events schema against one local store ``s`` (key root empty)."""
+    payload = SimpleNamespace(attributes={}, stores=[SimpleNamespace(name="s", store_type="S3", params={"root": ""})],
+                              inputs=inputs, outputs=[SimpleNamespace(name="recipe", store_name="s",
+                                                                      paths={"default": "out/recipe"})], actions=[])
+    action = SimpleNamespace(type="sample-events", name="sample-events", attributes=attributes, stores=None,
+                             inputs=None, outputs=None)
+    return run_action(ActionSpec("sample-events", "stand-in", body), payload, action,
+                      DataSourceResolver(payload, action, local_store_factory(tmp_path / "stores")),
+                      work_root=tmp_path / "work", environment={"NUMBA_NUM_THREADS": "1"},
+                      cgroup_root=tmp_path / "no-cgroup")
+
+
+def _declared(name: str, path: str) -> SimpleNamespace:
+    return SimpleNamespace(name=name, store_name="s", paths={"default": path})
+
+
+def _write_recipe(context) -> None:
+    (context.output("recipe") / "r").write_text("x", encoding="utf-8")
+
+
+_TRANSPOSITION = {"master_seed": 1, "time_step_hours": 1, "window_steps": 72, "critical_duration_hours": 24,
+                  "transposition_design": {"type": "UniformTranspositionDesign"}, "events_per_stratum": 10}
+"""Storm-transposition attributes whose family requires catalog, watershed and transposition_domain conditionally."""
+
+
+def test_a_conditionally_required_input_that_is_absent_is_an_input_error(tmp_path: Path) -> None:
+    # The storm-transposition family requires catalog through the schema's conditional block only.
+    (tmp_path / "stores" / "s").mkdir(parents=True)
+    inputs = [_declared("catalog", "typo/catalog.blob"), _declared("watershed", "w.geojson"),
+              _declared("transposition_domain", "d.geojson")]
+    with pytest.raises(InputError, match="catalog") as caught:
+        _sample_events_run(tmp_path, inputs, _TRANSPOSITION, lambda context: context.input("catalog"))
+    assert caught.value.exit_code == 3
+
+
+def test_a_declared_optional_input_that_is_absent_is_an_input_error(tmp_path: Path) -> None:
+    # An optional input is optional to declare, not to supply: a declared one that is absent is never skipped.
+    store = tmp_path / "stores" / "s"
+    store.mkdir(parents=True)
+    for name in ("catalog.blob", "w.geojson", "d.geojson"):
+        (store / name).write_text("{}", encoding="utf-8")
+    calls = []
+    inputs = [_declared("catalog", "catalog.blob"), _declared("watershed", "w.geojson"),
+              _declared("transposition_domain", "d.geojson"), _declared("prepared", "typo/prepared.npz")]
+    with pytest.raises(InputError, match="prepared") as caught:
+        _sample_events_run(tmp_path, inputs, _TRANSPOSITION, lambda context: calls.append(1))
+    assert caught.value.exit_code == 3 and not calls
+
+
+def test_a_corrupt_optional_directory_input_is_an_input_error_not_absent(tmp_path: Path) -> None:
+    import hashlib
+
+    slots = tmp_path / "stores" / "s" / "slots"
+    slots.mkdir(parents=True)
+    for name in ("catalog.blob", "w.geojson", "d.geojson"):
+        (slots.parent / name).write_text("{}", encoding="utf-8")
+    inputs = [_declared("catalog", "catalog.blob"), _declared("watershed", "w.geojson"),
+              _declared("transposition_domain", "d.geojson"), _declared("random_slots", "slots")]
+    good = b'{"contract":"stochastics.random-slots"}'
+    (slots / "slots.json").write_bytes(b'{"contract":"TAMPERED"}')
+    (slots / checkpoint.DIRECTORY_INDEX).write_text(json.dumps(
+        {"contract": checkpoint.DIRECTORY_INDEX_CONTRACT, "version": "1.0",
+         "files": [{"path": "slots.json", "bytes": len(good), "sha256": hashlib.sha256(good).hexdigest()}]}),
+        encoding="utf-8")
+    calls = []
+    with pytest.raises(InputError, match="differs from its index") as caught:
+        _sample_events_run(tmp_path, inputs, _TRANSPOSITION, lambda context: calls.append(1))
+    assert caught.value.exit_code == 3 and not calls
+    (slots / checkpoint.DIRECTORY_INDEX).write_text("{not json", encoding="utf-8")
+    with pytest.raises(InputError, match="malformed"):
+        _sample_events_run(tmp_path, inputs, _TRANSPOSITION, _write_recipe)

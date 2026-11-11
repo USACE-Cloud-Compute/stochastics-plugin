@@ -182,3 +182,44 @@ def test_a_malformed_url_is_not_transient() -> None:
     classified = classify(http.client.InvalidURL("nonnumeric port: 'x'"))
     assert classified.code == ExitCode.CONFIGURATION and not classified.retryable
     assert classify(http.client.RemoteDisconnected("closed")).code == ExitCode.TRANSIENT
+
+
+def test_refusals_turn_only_an_engine_raised_type_error_into_a_configuration_error() -> None:
+    from stochastics.identity import datetime_from_ticks
+
+    from stochastics_plugin.runtime import refusals
+
+    # The engine refusing an argument's type with an explicit raise is a refusal of the configuration (exit 2).
+    with pytest.raises(errors.ConfigurationError, match="ticks must be an integer") as refused:
+        with refusals("the ticks"):
+            datetime_from_ticks(True)
+    assert refused.value.exit_code == 2
+    # A TypeError the interpreter raises from an operation is a defect: it propagates and classifies as internal.
+    with pytest.raises(TypeError) as defect:
+        with refusals("the operation"):
+            None + 1  # noqa: B018
+    assert not isinstance(defect.value, errors.PluginError) and classify(defect.value).code == ExitCode.INTERNAL
+
+
+def test_archive_command_input_failures_are_input_errors(monkeypatch) -> None:
+    import stochastics.cli.archive as archive
+
+    from stochastics_plugin.actions._archive import run_archive
+
+    def failing(error: BaseException):
+        def run(argv, out):
+            raise error
+        return run
+
+    for error in (ValueError("malformed manifest"), OSError(errno.ENOENT, "No such file"), KeyError(1980)):
+        monkeypatch.setattr(archive, "run_command", failing(error))
+        with pytest.raises(errors.InputError) as caught:
+            run_archive(["stats", "x"])
+        assert caught.value.exit_code == 3
+    retryable = ConnectionResetError("reset")
+    monkeypatch.setattr(archive, "run_command", failing(retryable))
+    with pytest.raises(ConnectionResetError):
+        run_archive(["fetch", "x"])
+    monkeypatch.setattr(archive, "run_command", failing(RuntimeError("engine defect")))
+    with pytest.raises(RuntimeError):
+        run_archive(["stats", "x"])

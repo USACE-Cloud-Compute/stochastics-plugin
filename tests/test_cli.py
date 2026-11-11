@@ -109,7 +109,7 @@ def test_process_exit_code_and_terminal_record_on_stderr(tmp_path: Path) -> None
     assert completed.returncode == 3
     errors = [line for line in completed.stderr.splitlines() if line.startswith("ERROR")]
     assert len(errors) == 1
-    assert "terminal failure: class=input-error exit_code=3 retryable=False data_source=-" in errors[0]
+    assert "terminal failure: class=input-error exit_code=3 retryable=False data_source=catalog" in errors[0]
     assert "event=7" in errors[0] and "plugin=stochastics-plugin" in errors[0]
     assert "action=resample-catalog" in errors[0]
     assert "ERROR" not in completed.stdout

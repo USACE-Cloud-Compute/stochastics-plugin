@@ -5,8 +5,9 @@ invoked it:
 
 1. The action's attributes (the payload's attributes fill any the action omits) are parsed and validated with
    its data sources against its schema; a violation is a ``ConfigurationError`` (exit code 2).
-2. Every declared input is fetched into the action's work directory and hashed; a required input that is absent
-   is an ``InputError`` (exit code 3); an optional one that is absent is reported and skipped (STD-PLG-006). An
+2. Every declared input is fetched into the action's work directory and hashed; a declared input that is absent,
+   or a directory input whose index is malformed or whose files differ from it, is an ``InputError`` (exit code 3),
+   whether the schema requires the input or leaves it optional (an optional input is optional to declare). An
    input of kind ``file-per-event`` or ``directory-per-event`` is a key template naming ``{event_number}``: it is
    fetched once for every event number of the run (``first_event_number`` to ``first_event_number + R x E - 1``
    from the attributes ``first_event_number``, ``realization_count`` and ``events_per_realization``) into
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import linecache
 import logging
 import os
 import shutil
@@ -384,8 +386,10 @@ def refusals(what: str) -> Iterator[None]:
 
     The engine validates its arguments at entry and raises ``ValueError`` or ``TypeError`` naming the offending
     argument (and ``RecipeValidationError`` / ``KnowledgeError``, both ``ValueError``, with a stable code); with a
-    validated payload such a refusal means the configuration does not fit the inputs, exit code 2. A failure that
-    ``classify`` finds retryable (a network or resource failure) keeps its own class.
+    validated payload such a refusal means the configuration does not fit the inputs, exit code 2. A ``TypeError``
+    is a refusal only when an explicit ``raise`` statement of Stochastics, pynumerics or the plugin raised it; one
+    the interpreter raises from an operation (or another library raises) is a defect and propagates unchanged
+    (exit code 1). A failure that ``classify`` finds retryable (a network or resource failure) keeps its own class.
 
     Parameters
     ----------
@@ -400,7 +404,8 @@ def refusals(what: str) -> Iterator[None]:
     Raises
     ------
     ConfigurationError
-        For a ``ValueError`` or ``TypeError`` raised in the block (exit 2) that ``classify`` does not find retryable.
+        For a ``ValueError``, or a ``TypeError`` an explicit ``raise`` of the engine raised, in the block (exit 2)
+        that ``classify`` does not find retryable.
     """
     try:
         yield
@@ -409,7 +414,32 @@ def refusals(what: str) -> Iterator[None]:
     except (ValueError, TypeError) as error:
         if classify(error).retryable:
             raise
+        if isinstance(error, TypeError) and not _raised_as_refusal(error):
+            raise
         raise ConfigurationError(f"The engine refused {what}: {type(error).__name__}: {error}") from error
+
+
+_REFUSING_PACKAGES = frozenset({"stochastics", "stochastics_plugin", "pynumerics"})
+"""The packages whose explicit ``raise TypeError`` statements validate arguments (a refusal of the request)."""
+
+
+def _raised_as_refusal(error: BaseException) -> bool:
+    """Whether a ``TypeError`` was raised by an explicit ``raise`` statement of the engine or the plugin.
+
+    The engine refuses a wrong argument type with ``raise TypeError(...)`` naming the argument. A ``TypeError`` the
+    interpreter raises from an operation (an unsupported operand, a wrong call signature, a value that is not
+    subscriptable), or one raised by another library, is a defect, not a refusal of the configuration.
+    """
+    traceback = error.__traceback__
+    if traceback is None:
+        return False
+    while traceback.tb_next is not None:
+        traceback = traceback.tb_next
+    frame = traceback.tb_frame
+    package = str(frame.f_globals.get("__name__", "")).split(".", 1)[0]
+    if package not in _REFUSING_PACKAGES:
+        return False
+    return linecache.getline(frame.f_code.co_filename, traceback.tb_lineno).lstrip().startswith("raise")
 
 
 @contextlib.contextmanager
@@ -632,13 +662,13 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
                     target = inputs_dir / name / path_key / _basename(key)
                     source.store.download(key, target)
                     digest = file_sha256(target)
-            except InputError:
-                if name in required_inputs or name == "seeds_json":
-                    raise
-                # An optional input that is declared but absent is reported and skipped (STD-PLG-006).
-                log.warning("optional input %s/%s is absent (%s); continuing without it", name, path_key, key)
-                input_identity[f"{name}/{path_key}"] = "absent"
-                continue
+            except InputError as error:
+                # A declared input must exist and read: an input the schema leaves optional is optional to declare,
+                # not to supply, so an absent object is never skipped (a conditionally required input, a replayed
+                # plan or a job-status record would otherwise vanish silently), and a corrupt one is never "absent".
+                status = "required" if name in required_inputs else "declared"
+                raise InputError(f"The {status} input {name}/{path_key} ({key}) cannot be fetched: {error}",
+                                 data_source=name) from error
             local_inputs.setdefault(name, {})[path_key] = target
             input_identity[f"{name}/{path_key}"] = digest
             log.info("fetched input %s/%s (%s, sha256 %s)", name, path_key, kind, digest)
