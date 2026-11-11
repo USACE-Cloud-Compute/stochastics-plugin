@@ -3,12 +3,11 @@
 The image installs its direct dependencies at exact versions (``pyproject.toml``) and every transitive dependency
 at the versions this file pins. Regenerate it after changing a dependency or the base image:
 
-    docker build --build-context pynumerics=... --build-context stochastics=build/stochastics-src \
-                 --target builder -t stochastics-plugin-builder .
+    docker build --build-context stochastics=build/stochastics-src --target builder -t stochastics-plugin-builder .
     python scripts/freeze_constraints.py
 
-The packages installed from local sources or a pinned commit (pynumerics, hydrostochastics, cc-py-sdk, the
-plugin itself) are pinned where they are installed, not here.
+The packages pinned where they are installed (pynumerics, hydrostochastics, cc-py-sdk, the plugin itself) are
+not pinned here.
 """
 
 from __future__ import annotations

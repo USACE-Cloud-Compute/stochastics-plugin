@@ -1,13 +1,11 @@
 # stochastics-plugin: the cloud-compute plugin image (Linux, CPython 3.12, the .NET 10 runtime for RMC.Numerics).
 #
-# Three build contexts:
+# Two build contexts (pynumerics installs from PyPI):
 #   .            this repository
-#   pynumerics   a python/pynumerics checkout whose src/pynumerics/_bin/Numerics.dll is staged
 #   stochastics  the Stochastics source of one recorded commit, staged by scripts/stage_stochastics.py
 #
-#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 9979bea64092f9275934ff51af5d8115262de1e6
-#   docker build --build-context pynumerics=<numerics>/python/pynumerics \
-#                --build-context stochastics=build/stochastics-src -t stochastics-plugin .
+#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 0a1244b101dc086de4246543abdbd887f4ac0afb
+#   docker build --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 #   docker run --rm stochastics-plugin --self-check                      # the smoke test
 #   docker build ... --target test -t stochastics-plugin-test . && docker run --rm stochastics-plugin-test
 #
@@ -24,11 +22,10 @@ RUN apt-get update \
 RUN python -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH PIP_DISABLE_PIP_VERSION_CHECK=1
 COPY constraints/linux-py312.txt /tmp/constraints.txt
-COPY --from=pynumerics . /tmp/pynumerics
 COPY --from=stochastics . /tmp/stochastics-src
 # The pip cache is a BuildKit cache mount: it speeds rebuilds and never enters an image layer.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -c /tmp/constraints.txt /tmp/pynumerics \
+    pip install -c /tmp/constraints.txt "pynumerics==2.3.0" \
  && pip install -c /tmp/constraints.txt "/tmp/stochastics-src[archive,catalogs,domain,geo,netcdf]"
 COPY pyproject.toml README.md LICENSE /tmp/plugin/
 COPY src /tmp/plugin/src
@@ -86,6 +83,7 @@ COPY --chown=stochastics:stochastics docs /home/stochastics/plugin/docs
 COPY --chown=stochastics:stochastics scripts /home/stochastics/plugin/scripts
 COPY --chown=stochastics:stochastics src /home/stochastics/plugin/src
 COPY --chown=stochastics:stochastics local-loop /home/stochastics/plugin/local-loop
+COPY --chown=stochastics:stochastics tools /home/stochastics/plugin/tools
 COPY --chown=stochastics:stochastics constraints /home/stochastics/plugin/constraints
 COPY --chown=stochastics:stochastics .github /home/stochastics/plugin/.github
 COPY --chown=stochastics:stochastics README.md LICENSE Dockerfile .gitignore /home/stochastics/plugin/

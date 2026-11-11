@@ -19,12 +19,11 @@ HEC consumer acceptance, simultaneous plugin execution or cloud-scale qualificat
 ## Install
 
 Use Python 3.12 and the .NET 10 runtime. The current packages are
-`stochastics-plugin` 0.1.0.dev1, `hydrostochastics` 0.2.0 and the interim
+`stochastics-plugin` 0.1.0.dev1, `hydrostochastics` 0.2.0 and
 `pynumerics` 2.3.0. The SDK is pinned to
 `05aa719457a2cc7fd489578ac9edd2dcb2fa6b4b` in `pyproject.toml`.
-Until published dependencies are available, install from recorded source checkouts.
-The Numerics checkout must contain the staged DLL matching
-[the dependency instructions](https://github.com/USACE-RMC/Stochastics/blob/main/docs/development/dependency-matrix.md).
+`pynumerics` installs from PyPI; until `hydrostochastics` is published, install it from a recorded
+source checkout.
 
 Clone [this repository](https://github.com/USACE-Cloud-Compute/stochastics-plugin),
 then run from its root (replace the checkout placeholders):
@@ -32,7 +31,7 @@ then run from its root (replace the checkout placeholders):
 ```sh
 python3.12 -m venv .venv
 .venv/bin/python scripts/stage_stochastics.py --repository <Stochastics-checkout>
-.venv/bin/python -m pip install <Numerics-checkout>/python/pynumerics "./build/stochastics-src[archive,catalogs,domain,geo,netcdf]" ".[test]"
+.venv/bin/python -m pip install "./build/stochastics-src[archive,catalogs,domain,geo,netcdf]" ".[test]"
 .venv/bin/stochastics-plugin --self-check
 ```
 

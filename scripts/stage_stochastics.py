@@ -9,8 +9,7 @@ documentation and goldens stay out of the image. The Docker build reads the dire
 named build context ``stochastics``:
 
     python scripts/stage_stochastics.py --repository <Stochastics checkout>
-    docker build --build-context pynumerics=<Numerics checkout>/python/pynumerics \
-                 --build-context stochastics=build/stochastics-src -t stochastics-plugin .
+    docker build --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 
 ``--check`` verifies an existing staging directory against the requested commit without rewriting it.
 """
@@ -25,7 +24,7 @@ import sys
 import tarfile
 from pathlib import Path
 
-DEFAULT_COMMIT = "9979bea64092f9275934ff51af5d8115262de1e6"
+DEFAULT_COMMIT = "0a1244b101dc086de4246543abdbd887f4ac0afb"
 """The Stochastics commit the plugin is built and tested against: it provides temperature grids, forced storm dates,
 isopercentile normalization with the normal grid's own extent for moved storms, STAC with the engine's valid
 transposition region, the signed AORC mirror, the SLAM transposition domains of stochastics.domain with LF domain
