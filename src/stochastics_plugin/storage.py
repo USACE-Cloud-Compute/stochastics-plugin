@@ -35,6 +35,7 @@ __all__ = [
     "join_key",
     "local_store_factory",
     "posix_relative",
+    "probe_missing_object",
     "sdk_store_factory",
 ]
 
@@ -384,6 +385,52 @@ def _is_absent(error: BaseException) -> bool:
     return code in ("NoSuchKey", "404", "NotFound")
 
 
+def _is_denied(error: BaseException) -> bool:
+    """Whether a botocore error is S3's 403 AccessDenied."""
+    response = getattr(error, "response", None)
+    if not isinstance(response, dict):
+        return False
+    code = str(response.get("Error", {}).get("Code", ""))
+    status = response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    return code in ("AccessDenied", "403", "Forbidden") or status == 403
+
+
+def _denied(store: str, key: str, error: BaseException) -> ConfigurationError:
+    """The configuration error of a 403 on a read: S3's answer for a missing object without ``s3:ListBucket``."""
+    return ConfigurationError(
+        f"Store {store!r} denied access to {key!r} (403 AccessDenied). S3 answers 403 instead of 404 for a missing "
+        "object when the credentials lack s3:ListBucket on the bucket, so a missing object cannot be told from a "
+        "refused one: grant s3:ListBucket besides s3:GetObject, s3:PutObject and s3:DeleteObject "
+        "(stochastics-plugin --self-check probes this).")
+
+
+def probe_missing_object(store: Any, prefix: str = "") -> str:
+    """Check that a store reports a missing object as absent (S3 answers 404, not 403 AccessDenied).
+
+    Parameters
+    ----------
+    store : ObjectStore
+        The store to probe.
+    prefix : str, optional
+        A key prefix below which the probe key is made up (the store root, for example).
+
+    Returns
+    -------
+    str
+        The probe key, which was found absent.
+
+    Raises
+    ------
+    ConfigurationError
+        If the store refuses the probe (403: the credentials lack ``s3:ListBucket``) or reports the made-up key as
+        present.
+    """
+    key = join_key(*(part for part in (prefix, ".stochastics-plugin-probe", uuid4().hex) if part))
+    if store.exists(key):
+        raise ConfigurationError(f"Store {store.name!r} reports the made-up key {key!r} as present.")
+    return key
+
+
 class SdkObjectStore:
     """A data store connected by the cloud-compute SDK (``store_type`` ``S3``).
 
@@ -435,6 +482,8 @@ class SdkObjectStore:
         except Exception as error:  # botocore.exceptions.ClientError
             if _is_absent(error):
                 return False
+            if _is_denied(error):
+                raise _denied(self.name, key, error) from error
             raise
         return True
 
@@ -459,6 +508,8 @@ class SdkObjectStore:
         except Exception as error:
             if _is_absent(error):
                 raise InputError(f"Object {key!r} is absent from store {self.name!r}.") from error
+            if _is_denied(error):
+                raise _denied(self.name, key, error) from error
             raise
         with open(local, "wb") as handle:
             shutil.copyfileobj(body, handle)
@@ -481,6 +532,8 @@ class SdkObjectStore:
         except Exception as error:
             if _is_absent(error):
                 return None
+            if _is_denied(error):
+                raise _denied(self.name, key, error) from error
             raise
 
     def upload(self, local: Path, key: str) -> None:

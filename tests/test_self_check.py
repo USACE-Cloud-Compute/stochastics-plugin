@@ -37,3 +37,20 @@ def test_self_check_fails_without_payloads(tmp_path, capsys, monkeypatch) -> Non
     monkeypatch.setattr(module, "numerics_runtime_identity", lambda: {"matches_declared": True})
     assert run_self_check(tmp_path) == 2
     assert "no *.payload.json file" in capsys.readouterr().out
+
+
+def test_self_check_probes_a_missing_key_and_fails_on_access_denied(capsys, monkeypatch) -> None:
+    import stochastics_plugin.self_check as module
+    from stochastics_plugin.storage import SdkObjectStore
+    from tests.test_storage import _data_store, _DeniedSession
+
+    monkeypatch.setattr(module, "numerics_runtime_identity", lambda: {"matches_declared": True})
+    assert module.environment_stores({}) == []
+    allowed = SdkObjectStore(_data_store())
+    assert run_self_check(PAYLOADS, stores=[(allowed, "root")]) == 0
+    assert json.loads(capsys.readouterr().out)["store_probes"]["FFRD"].startswith("ok")
+    denied = _data_store()
+    denied._session = _DeniedSession()
+    assert run_self_check(PAYLOADS, stores=[(SdkObjectStore(denied), "root")]) == 2
+    report = json.loads(capsys.readouterr().out)
+    assert "s3:ListBucket" in report["store_probes"]["FFRD"] and report["result"] == "failed (exit code 2)"

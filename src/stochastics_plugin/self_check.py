@@ -8,23 +8,28 @@
   one;
 - the engine modules every action calls, each imported, and the public functions ``export-event`` calls per format
   (``normalized_shg_grids`` among them);
-- every sample payload (``*.payload.json``), each validated against the action schemas.
+- every sample payload (``*.payload.json``), each validated against the action schemas;
+- when the CC store profile is configured (``CC_AWS_S3_BUCKET`` with its credentials), a probe of a made-up key in
+  that store, which must read as absent: S3 answers 403 AccessDenied instead of 404 for a missing object when the
+  credentials lack ``s3:ListBucket``, and every run would then fail at its first marker or input check.
 
 It returns 0 when every check passes, otherwise the exit code of the first failure class met (1 for a Numerics
-identity mismatch or a failed import, 2 for an invalid payload).
+identity mismatch or a failed import, 2 for an invalid payload or a store that refuses the missing-key probe).
 """
 
 from __future__ import annotations
 
 import importlib
 import json
+import os
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from stochastics_plugin.exit_codes import ExitCode, classify
 from stochastics_plugin.versions import engine_identity, numerics_runtime_identity
 
-__all__ = ["ENGINE_MODULES", "PAYLOAD_LOCATIONS", "run_self_check"]
+__all__ = ["ENGINE_MODULES", "PAYLOAD_LOCATIONS", "environment_stores", "run_self_check"]
 
 ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.apply.chains",
@@ -141,7 +146,38 @@ def _engine_functions() -> dict[str, str]:
     return checked
 
 
-def run_self_check(payloads: Path | None = None) -> int:
+def environment_stores(environment: Mapping[str, str] | None = None) -> list[tuple[Any, str]]:
+    """Return the S3 store of the CC profile the environment configures, with the key prefix to probe below.
+
+    Parameters
+    ----------
+    environment : mapping, optional
+        The environment (``CC_AWS_S3_BUCKET``, ``CC_AWS_ACCESS_KEY_ID``, ``CC_AWS_SECRET_ACCESS_KEY``,
+        ``CC_AWS_DEFAULT_REGION``, optional ``CC_AWS_ENDPOINT`` and ``CC_ROOT``); the process environment by default.
+
+    Returns
+    -------
+    list of tuple
+        ``[(store, prefix)]`` for the CC store, or an empty list when its bucket is not configured.
+    """
+    env = os.environ if environment is None else environment
+    bucket = str(env.get("CC_AWS_S3_BUCKET", "")).strip()
+    if not bucket:
+        return []
+    from types import SimpleNamespace
+
+    from cc.datastore_s3 import S3DataStore
+    from cc.filesapi import NewS3FileStore
+
+    from stochastics_plugin.storage import SdkObjectStore
+
+    session = S3DataStore()
+    session.filestore = NewS3FileStore("CC", bucket)
+    data_store = SimpleNamespace(name="CC", store_type="S3", _session=session, full_path=lambda relative: relative)
+    return [(SdkObjectStore(data_store), str(env.get("CC_ROOT", "")).strip("/"))]
+
+
+def run_self_check(payloads: Path | None = None, stores: Sequence[tuple[Any, str]] | None = None) -> int:
     """Run every check and print the report.
 
     Parameters
@@ -149,6 +185,9 @@ def run_self_check(payloads: Path | None = None) -> int:
     payloads : pathlib.Path, optional
         The directory of sample payloads to validate (the first of ``PAYLOAD_LOCATIONS`` that exists when
         omitted).
+    stores : sequence of tuple, optional
+        ``(store, prefix)`` pairs whose missing-key behaviour is probed (``storage.probe_missing_object``);
+        ``environment_stores()`` when omitted, which is empty unless the CC store profile is configured.
 
     Returns
     -------
@@ -196,6 +235,22 @@ def run_self_check(payloads: Path | None = None) -> int:
                 validated[path.name] = f"{type(error).__name__}: {error}"
                 code = code or classify(error).code
     report["sample_payloads"] = validated
+    from stochastics_plugin.storage import probe_missing_object
+
+    probes: dict[str, str] = {}
+    try:
+        probed = environment_stores() if stores is None else list(stores)
+    except Exception as error:
+        probed = []
+        probes["CC"] = f"{type(error).__name__}: {error}"
+        code = code or classify(error).code
+    for store, prefix in probed:
+        try:
+            probes[store.name] = f"ok: the made-up key {probe_missing_object(store, prefix)} reads as absent"
+        except Exception as error:
+            probes[store.name] = f"{type(error).__name__}: {error}"
+            code = code or classify(error).code
+    report["store_probes"] = probes or {"(none)": "skipped: no CC store profile (CC_AWS_S3_BUCKET) is configured"}
     report["result"] = "ok" if code == ExitCode.SUCCESS else f"failed (exit code {int(code)})"
     print(json.dumps(report, indent=2, sort_keys=True))
     return int(code)

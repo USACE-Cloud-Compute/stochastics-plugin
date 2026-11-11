@@ -62,8 +62,11 @@ standard error naming the failure class, the data source and the exit code.
 
 The job's credentials need `s3:ListBucket` on each store's bucket besides `s3:GetObject`, `s3:PutObject` and
 `s3:DeleteObject` on its keys. Without `s3:ListBucket`, S3 answers a request for a missing object with 403
-AccessDenied instead of 404: the first run of an action finds no marker by a refusal (exit 2), and an absent
-optional input reads as a credentials error instead of being skipped.
+AccessDenied instead of 404, which the plugin cannot tell from a refused object: the first run of an action finds
+no marker by a refusal, and every read of a missing key fails as a configuration error (exit 2) naming
+`s3:ListBucket`. `stochastics-plugin --self-check` probes a made-up key of the CC store when its profile is
+configured (`CC_AWS_S3_BUCKET`) and fails the same way. A declared input must exist: an absent or corrupt input
+is an input error (exit 3) whether its schema requires it or not.
 
 ## Environment variables
 

@@ -217,3 +217,38 @@ def test_promote_uses_the_managed_copy(tmp_path: Path) -> None:
     store.promote(key + ".partial-1", key)
     assert data_store._session.filestore.copies == [key]
     assert data_store._session.filestore.objects == {key: b"large"}
+
+
+class _DeniedSession(_FakeSession):
+    """An S3 session whose credentials lack s3:ListBucket: a missing object is answered with 403 AccessDenied."""
+
+    @staticmethod
+    def _denied() -> ClientError:
+        return ClientError({"Error": {"Code": "AccessDenied"}, "ResponseMetadata": {"HTTPStatusCode": 403}},
+                           "GetObject")
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.filestore._missing = self._denied
+
+
+def test_a_403_for_a_missing_object_is_refused_naming_list_bucket(tmp_path: Path) -> None:
+    data_store = _data_store()
+    data_store._session = _DeniedSession()
+    store = SdkObjectStore(data_store)
+    key = store.full_key("out/a.bin")
+    for read in (lambda: store.exists(key), lambda: store.read_bytes(key),
+                 lambda: store.download(key, tmp_path / "x")):
+        with pytest.raises(ConfigurationError, match="s3:ListBucket") as caught:
+            read()
+        assert caught.value.exit_code == 2
+
+
+def test_the_missing_object_probe_passes_on_404_and_fails_on_403() -> None:
+    from stochastics_plugin.storage import probe_missing_object
+
+    assert ".stochastics-plugin-probe/" in probe_missing_object(SdkObjectStore(_data_store()), "root")
+    denied = _data_store()
+    denied._session = _DeniedSession()
+    with pytest.raises(ConfigurationError, match="s3:ListBucket"):
+        probe_missing_object(SdkObjectStore(denied), "root")
