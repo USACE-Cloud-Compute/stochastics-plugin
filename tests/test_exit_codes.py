@@ -223,3 +223,23 @@ def test_archive_command_input_failures_are_input_errors(monkeypatch) -> None:
     monkeypatch.setattr(archive, "run_command", failing(RuntimeError("engine defect")))
     with pytest.raises(RuntimeError):
         run_archive(["stats", "x"])
+
+
+def test_archive_command_keeps_a_classified_failure_code(monkeypatch) -> None:
+    import io
+    import stochastics.cli.archive as archive
+
+    from stochastics_plugin.actions._archive import run_archive
+
+    def failing(error: BaseException):
+        def run(argv, out):
+            raise error
+        return run
+
+    denied = urllib.error.HTTPError("https://example.invalid/x", 403, "Forbidden", {}, io.BytesIO())
+    coverage = _engine("stochastics.frequency.atlas14", "Atlas14CoverageError")
+    for error, code in ((denied, ExitCode.CONFIGURATION), (coverage, ExitCode.CONFIGURATION)):
+        monkeypatch.setattr(archive, "run_command", failing(error))
+        with pytest.raises(type(error)) as caught:
+            run_archive(["stats", "x"])
+        assert caught.value is error and classify(caught.value).code == code

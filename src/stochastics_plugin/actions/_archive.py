@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from stochastics_plugin.errors import ConfigurationError, InputError
-from stochastics_plugin.exit_codes import classify
+from stochastics_plugin.exit_codes import ExitCode, classify
 
 __all__ = ["copy_tree", "fetch_scan_chunks", "fetch_temperature_chunks", "publish_chunk_cache", "run_archive"]
 
@@ -37,7 +37,8 @@ def run_archive(arguments: Sequence[str]) -> None:
         For invalid arguments (``argparse`` exits with status 2) or a download that was not confirmed (status 2).
     InputError
         When the command reports a product that differs from its reference (status 1), or raises an ``OSError``,
-        ``ValueError``, ``LookupError`` or ``EOFError`` that ``classify`` does not find retryable (exit 3).
+        ``ValueError``, ``LookupError`` or ``EOFError`` that ``classify`` leaves in the internal class (exit 3);
+        a failure ``classify`` places in any other class propagates unchanged.
     """
     from stochastics.cli.archive import run_command
 
@@ -50,8 +51,9 @@ def run_archive(arguments: Sequence[str]) -> None:
             from None
     except (OSError, ValueError, LookupError, EOFError) as error:
         # The command's own failures to read or check what it was given (an unreadable geometry, an absent store
-        # year, a malformed manifest) are input errors; a retryable failure (network, disk) keeps its class.
-        if classify(error).retryable:
+        # year, a malformed manifest) are input errors; a failure ``classify`` already places in a class (a
+        # retryable network or disk failure, a refused grant, a location outside Atlas 14) keeps that class.
+        if classify(error).code is not ExitCode.INTERNAL:
             raise
         raise InputError(f"stochastics archive {arguments[0]} failed on its inputs: {type(error).__name__}: "
                          f"{error}") from error
