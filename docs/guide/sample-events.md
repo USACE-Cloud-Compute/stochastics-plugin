@@ -135,7 +135,9 @@ A `source` names the file's `format`, its `path_key` in `fragility_curves` (defa
 `u__Fragility:<token>` (`u__Fragility:<token>.<mode>` under `competing-risks`) and `fragility_location__<segment>`
 (`segment-pick-one`), Stochastics contracts Section 30.13. The Hydrologics recipe replay reads the combined
 `u__Fragility:<token>` column of a reservoir with a fragility curve; the segment columns are for external consumers.
-Slices carry the columns unchanged, so every event job reads its year's uniform.
+Slices carry the columns unchanged, so every event job reads its year's uniform. The uniforms live in the recipe and
+its slices only: `export-event`'s HEC-HMS products (`storms.csv`, the `.met` file, DSS) do not carry them, because
+HEC-HMS has no fragility input; a consumer that triggers breaches reads them from the recipe.
 
 `payloads/sample-events-fragility.payload.json` (abridged; the compute manifest
 `manifests/compute/sample-events-fragility.json` plans the same run): ten Poisson synthetic years of the IID event
