@@ -1,9 +1,10 @@
 name: ci
 
-# Pull requests get no secrets (cc-standards STD-SEC-002); the token is read-only (STD-SEC-004).
+# Runs on pull requests and on demand, never on a schedule or on push. Pull requests from forks get no secrets
+# (cc-standards STD-SEC-002); the token is read-only (STD-SEC-004).
 on:
-  push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
