@@ -252,3 +252,15 @@ def test_the_missing_object_probe_passes_on_404_and_fails_on_403() -> None:
     denied._session = _DeniedSession()
     with pytest.raises(ConfigurationError, match="s3:ListBucket"):
         probe_missing_object(SdkObjectStore(denied), "root")
+
+
+def test_a_403_names_every_cause_of_a_denied_access(tmp_path: Path) -> None:
+    data_store = _data_store()
+    data_store._session = _DeniedSession()
+    store = SdkObjectStore(data_store)
+    with pytest.raises(ConfigurationError) as caught:
+        store.exists(store.full_key("out/a.bin"))
+    message = str(caught.value)
+    assert caught.value.exit_code == 2 and message.startswith("Store 'FFRD' denied access")
+    for cause in ("s3:ListBucket", "invalid or expired", "KMS", "bucket policy"):
+        assert cause in message

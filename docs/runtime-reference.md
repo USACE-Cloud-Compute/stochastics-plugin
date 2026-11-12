@@ -73,9 +73,12 @@ exit 2.
 The job's credentials need `s3:ListBucket` on each store's bucket besides `s3:GetObject`, `s3:PutObject` and
 `s3:DeleteObject` on its keys. Without `s3:ListBucket`, S3 answers a request for a missing object with 403
 AccessDenied instead of 404, which the plugin cannot tell from a refused object: the first run of an action finds
-no marker by a refusal, and every read of a missing key fails as a configuration error (exit 2) naming
-`s3:ListBucket`. `stochastics-plugin --self-check` probes a made-up key of the CC store when its profile is
-configured (`CC_AWS_S3_BUCKET`) and fails the same way. A declared input must exist: an absent or corrupt input
+no marker by a refusal, and every read of a missing key fails as a configuration error (exit 2). The error
+names every cause S3 does not tell apart: a role without `s3:ListBucket`, invalid or expired credentials, or a KMS
+key policy or bucket policy that denies the access. When a payload is configured (`CC_PAYLOAD_ID`),
+`stochastics-plugin --self-check` loads it through the SDK as a run does and probes a made-up key below the root of
+every store it declares, each with its own profile credentials; the probe only reads, a store that answers 403
+fails it the same way, and missing credentials fail it as a configuration error (exit 2). A declared input must exist: an absent or corrupt input
 is an input error (exit 3) whether its schema requires it or not.
 
 ## Environment variables
@@ -115,7 +118,7 @@ Both read the source tree, so the test image, which holds no checkout and no num
 `stochastics-plugin run-local --payload payloads/chain.payload.json --store-root
 <dir>` runs a payload against local directories (one folder per store); `stochastics-plugin validate <payload>`
 validates payload files; `stochastics-plugin --self-check` is the container smoke test (identities, the loaded
-`Numerics.dll` SHA-256, engine imports, every sample payload).
+`Numerics.dll` SHA-256, engine imports, every sample payload, and the store probe of a configured payload).
 
 SDK behaviour the plugin works around (cc-py-sdk 05aa719): `PluginManager` sets `Action.name` to a data-source
 name while substituting the templates of an action that declares its own data sources, so the plugin dispatches on

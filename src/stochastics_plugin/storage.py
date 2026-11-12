@@ -396,12 +396,13 @@ def _is_denied(error: BaseException) -> bool:
 
 
 def _denied(store: str, key: str, error: BaseException) -> ConfigurationError:
-    """The configuration error of a 403 on a read: S3's answer for a missing object without ``s3:ListBucket``."""
+    """The configuration error of a 403 on a read, naming each cause S3 does not tell apart."""
     return ConfigurationError(
-        f"Store {store!r} denied access to {key!r} (403 AccessDenied). S3 answers 403 instead of 404 for a missing "
-        "object when the credentials lack s3:ListBucket on the bucket, so a missing object cannot be told from a "
-        "refused one: grant s3:ListBucket besides s3:GetObject, s3:PutObject and s3:DeleteObject "
-        "(stochastics-plugin --self-check probes this).")
+        f"Store {store!r} denied access to {key!r} (403 AccessDenied). Either the role lacks s3:ListBucket on the "
+        "bucket (S3 then answers 403 instead of 404 for a missing key, so a missing object cannot be told from a "
+        "refused one; grant it besides s3:GetObject, s3:PutObject and s3:DeleteObject), or the credentials are "
+        "invalid or expired, or a KMS key policy or bucket policy denies the access "
+        "(stochastics-plugin --self-check probes the store).")
 
 
 def probe_missing_object(store: Any, prefix: str = "") -> str:
@@ -422,7 +423,8 @@ def probe_missing_object(store: Any, prefix: str = "") -> str:
     Raises
     ------
     ConfigurationError
-        If the store refuses the probe (403: the credentials lack ``s3:ListBucket``) or reports the made-up key as
+        If the store refuses the probe (403: no ``s3:ListBucket``, invalid or expired credentials, or a denying
+        policy) or reports the made-up key as
         present.
     """
     key = join_key(*(part for part in (prefix, ".stochastics-plugin-probe", uuid4().hex) if part))
