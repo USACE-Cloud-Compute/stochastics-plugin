@@ -9,12 +9,15 @@
 - the engine modules every action calls, each imported, and the public functions ``export-event`` calls per format
   (``normalized_shg_grids`` among them);
 - every sample payload (``*.payload.json``), each validated against the action schemas;
-- when the CC store profile is configured (``CC_AWS_S3_BUCKET`` with its credentials), a probe of a made-up key in
-  that store, which must read as absent: S3 answers 403 AccessDenied instead of 404 for a missing object when the
-  credentials lack ``s3:ListBucket``, and every run would then fail at its first marker or input check.
+- when a payload is configured (``CC_PAYLOAD_ID``), a probe of a made-up key below the root of every store the
+  payload declares, each built the way the actions build it (``cli.sdk_payload`` then
+  ``storage.sdk_store_factory``, with that store's own profile credentials), which must read as absent: S3 answers
+  403 AccessDenied instead of 404 for a missing object when the credentials lack ``s3:ListBucket``, and every run
+  would then fail at its first marker or input check. The probe only reads.
 
 It returns 0 when every check passes, otherwise the exit code of the first failure class met (1 for a Numerics
-identity mismatch or a failed import, 2 for an invalid payload or a store that refuses the missing-key probe).
+identity mismatch or a failed import, 2 for an invalid payload, missing store credentials or a store that refuses
+the missing-key probe).
 """
 
 from __future__ import annotations
@@ -29,7 +32,7 @@ from typing import Any
 from stochastics_plugin.exit_codes import ExitCode, classify
 from stochastics_plugin.versions import engine_identity, numerics_runtime_identity
 
-__all__ = ["ENGINE_MODULES", "PAYLOAD_LOCATIONS", "environment_stores", "run_self_check"]
+__all__ = ["ENGINE_MODULES", "PAYLOAD_LOCATIONS", "payload_stores", "run_self_check"]
 
 ENGINE_MODULES: tuple[str, ...] = (
     "stochastics.apply.chains",
@@ -146,35 +149,38 @@ def _engine_functions() -> dict[str, str]:
     return checked
 
 
-def environment_stores(environment: Mapping[str, str] | None = None) -> list[tuple[Any, str]]:
-    """Return the S3 store of the CC profile the environment configures, with the key prefix to probe below.
+def payload_stores(environment: Mapping[str, str] | None = None) -> list[tuple[Any, str]]:
+    """Return every store the configured payload declares, built as the actions build it, with its root.
 
     Parameters
     ----------
     environment : mapping, optional
-        The environment (``CC_AWS_S3_BUCKET``, ``CC_AWS_ACCESS_KEY_ID``, ``CC_AWS_SECRET_ACCESS_KEY``,
-        ``CC_AWS_DEFAULT_REGION``, optional ``CC_AWS_ENDPOINT`` and ``CC_ROOT``); the process environment by default.
+        The environment, read only for ``CC_PAYLOAD_ID``; the process environment by default. The SDK reads the
+        ``CC_*`` and ``<PROFILE>_AWS_*`` variables from the process environment itself.
 
     Returns
     -------
     list of tuple
-        ``[(store, prefix)]`` for the CC store, or an empty list when its bucket is not configured.
+        ``[(store, root)]``: the ``ObjectStore`` of each declared store (``storage.sdk_store_factory`` over the
+        store ``cli.sdk_payload`` connected) and the store's ``root`` parameter, the prefix its keys sit below; an
+        empty list when no payload is configured.
+
+    Raises
+    ------
+    ConfigurationError
+        For missing ``CC_*`` or store credentials, or a declared store the plugin cannot use (exit 2).
     """
     env = os.environ if environment is None else environment
-    bucket = str(env.get("CC_AWS_S3_BUCKET", "")).strip()
-    if not bucket:
+    if not str(env.get("CC_PAYLOAD_ID", "")).strip():
         return []
-    from types import SimpleNamespace
+    from stochastics_plugin.cli import sdk_payload
+    from stochastics_plugin.storage import sdk_store_factory
 
-    from cc.datastore_s3 import S3DataStore
-    from cc.filesapi import NewS3FileStore
-
-    from stochastics_plugin.storage import SdkObjectStore
-
-    session = S3DataStore()
-    session.filestore = NewS3FileStore("CC", bucket)
-    data_store = SimpleNamespace(name="CC", store_type="S3", _session=session, full_path=lambda relative: relative)
-    return [(SdkObjectStore(data_store), str(env.get("CC_ROOT", "")).strip("/"))]
+    stores = []
+    for data_store in getattr(sdk_payload(), "stores", None) or []:
+        root = str((getattr(data_store, "params", None) or {}).get("root", "")).strip("/")
+        stores.append((sdk_store_factory(data_store), root))
+    return stores
 
 
 def run_self_check(payloads: Path | None = None, stores: Sequence[tuple[Any, str]] | None = None) -> int:
@@ -187,7 +193,7 @@ def run_self_check(payloads: Path | None = None, stores: Sequence[tuple[Any, str
         omitted).
     stores : sequence of tuple, optional
         ``(store, prefix)`` pairs whose missing-key behaviour is probed (``storage.probe_missing_object``);
-        ``environment_stores()`` when omitted, which is empty unless the CC store profile is configured.
+        ``payload_stores()`` when omitted, which is empty unless a payload is configured (``CC_PAYLOAD_ID``).
 
     Returns
     -------
@@ -239,10 +245,10 @@ def run_self_check(payloads: Path | None = None, stores: Sequence[tuple[Any, str
 
     probes: dict[str, str] = {}
     try:
-        probed = environment_stores() if stores is None else list(stores)
+        probed = payload_stores() if stores is None else list(stores)
     except Exception as error:
         probed = []
-        probes["CC"] = f"{type(error).__name__}: {error}"
+        probes["(payload)"] = f"{type(error).__name__}: {error}"
         code = code or classify(error).code
     for store, prefix in probed:
         try:
@@ -250,7 +256,7 @@ def run_self_check(payloads: Path | None = None, stores: Sequence[tuple[Any, str
         except Exception as error:
             probes[store.name] = f"{type(error).__name__}: {error}"
             code = code or classify(error).code
-    report["store_probes"] = probes or {"(none)": "skipped: no CC store profile (CC_AWS_S3_BUCKET) is configured"}
+    report["store_probes"] = probes or {"(none)": "skipped: no payload (CC_PAYLOAD_ID) is configured"}
     report["result"] = "ok" if code == ExitCode.SUCCESS else f"failed (exit code {int(code)})"
     print(json.dumps(report, indent=2, sort_keys=True))
     return int(code)

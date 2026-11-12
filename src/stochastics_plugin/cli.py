@@ -40,7 +40,7 @@ from stochastics_plugin.registry import ACTIONS, action_name
 from stochastics_plugin.runtime import ActionOutcome, run_action, validate_action
 from stochastics_plugin.storage import DataSourceResolver, local_store_factory, sdk_store_factory
 
-__all__ = ["load_payload_file", "main", "run_payload", "validate_payload"]
+__all__ = ["load_payload_file", "main", "run_payload", "sdk_payload", "validate_payload"]
 
 log = logging.getLogger("stochastics_plugin.cli")
 
@@ -162,17 +162,37 @@ def _install_signal_handlers() -> None:
             signal.signal(getattr(signal, name), _terminate)
 
 
-def _run_sdk(arguments: argparse.Namespace) -> int:
+def sdk_payload() -> Any:
+    """Load the payload of ``CC_PAYLOAD_ID`` through the SDK's ``PluginManager``, its stores connected.
+
+    The manager reads the payload from the ``CC`` store below ``CC_ROOT``, substitutes its templates and connects
+    every store it declares with that store's profile credentials (``<PROFILE>_AWS_*``); nothing is written.
+
+    Returns
+    -------
+    cc.plugin_manager.Payload
+        The payload, each S3 store connected.
+
+    Raises
+    ------
+    ConfigurationError
+        For a missing ``CC_*`` or store profile variable (credentials, bucket, region), or a payload whose templates
+        do not substitute (exit 2).
+    """
     from cc.plugin_manager import PluginManager
 
     try:
         manager = PluginManager()
-    except KeyError as error:  # a CC_* variable, or a template naming an absent attribute
+    except KeyError as error:  # a CC_* or <PROFILE>_AWS_* variable, or a template naming an absent attribute
         raise ConfigurationError(f"The payload cannot be loaded: missing {error}.") from error
     except (AttributeError, TypeError, IndexError, ValueError) as error:
         # cc-py-sdk 05aa719 raises AttributeError for a {ENV::NAME} template whose variable is unset.
         raise ConfigurationError(f"The payload cannot be loaded: {type(error).__name__}: {error}") from error
-    run_payload(manager.get_payload(), sdk_store_factory, work_root=arguments.work_directory,
+    return manager.get_payload()
+
+
+def _run_sdk(arguments: argparse.Namespace) -> int:
+    run_payload(sdk_payload(), sdk_store_factory, work_root=arguments.work_directory,
                 keep_work_directory=arguments.keep_work_directory)
     return ExitCode.SUCCESS
 
