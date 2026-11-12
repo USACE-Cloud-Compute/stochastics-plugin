@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to `stochastics-plugin` are recorded here.
+
+## Unreleased
+
+### Breaking
+
+- **An absent declared optional input is refused.** A data source the payload declares must exist and read,
+  whether the action's schema requires it, requires it conditionally or leaves it optional: an absent object, or a
+  directory whose index is malformed or whose files differ from it, is an input error (exit 3). This replaces the
+  earlier STD-PLG-006 behaviour, which skipped an absent optional input as if it had not been declared. A payload
+  that relied on the skip must stop declaring the input.
+- **`first_event_number` defaults to 1 in every action.** `sample-events`, `assemble-frequency` and the row offset
+  of `export-event` now share the default of 1 (previously `assemble-frequency` and `export-event` defaulted to 0
+  while `sample-events` and the `storms.csv` numbering used 1, so a run numbered by default dropped its last job's
+  responses in the fan-in and exported a shifted row). A run whose CC events are numbered from 0 must set
+  `first_event_number` 0 in each action. `export-event` with a whole `recipe` input refuses `event_index` 0 without
+  `first_event_number` when the payload is validated (exit 2), before any input is fetched.
+- **The event window is the engine's period-ending frame.** Index 0 of a `window_steps` window is the start
+  instant, so the critical duration must be at most `window_steps - 1` steps and an SST storm's antecedent offset
+  plus its steps at most `window_steps - 1`; the engine refuses a grid that does not fit (exit 2). The
+  `sample-events` schema's minimum `window_steps` is now 2. The sample payloads and manifests with six-step storms
+  use a seven-step window.
+
+### Changed
+
+- An engine `TypeError` is a refusal of the configuration (exit 2) only when an explicit `raise` statement of
+  Stochastics, pynumerics or the plugin raised it, decided from the bytecode of the innermost frame of those
+  packages; any other `TypeError` inside an engine call is a defect (exit 1). Where the plugin reads a free-form
+  attribute object into an engine record, a value of the wrong type (a builtin conversion refusing it included) is
+  a configuration error (exit 2).
+- A failure of an in-process `stochastics archive` command keeps the class `classify` gives it (an HTTP 403 or a
+  location outside Atlas 14 exits 2); only a failure `classify` leaves internal is reported as an input error.
+- `--self-check` probes every store the configured payload (`CC_PAYLOAD_ID`) declares, each built as the actions
+  build it and probed below its own root; missing credentials are a configuration error (exit 2). The probe only
+  reads.
+- The error of an S3 403 names each cause S3 does not tell apart: no `s3:ListBucket` (a missing key answered with
+  403), invalid or expired credentials, or a KMS key policy or bucket policy that denies the access.
