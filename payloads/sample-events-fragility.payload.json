@@ -1,0 +1,93 @@
+{
+  "attributes": {
+    "study": "six-storm-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "catalog",
+      "paths": {
+        "default": "{ATTR::scenario}/data/catalog/synthetic-six-storm.pyhcatlg"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "watershed",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "transposition_domain",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/transposition-domain.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "fragility_curves",
+      "paths": {
+        "levees": "{ATTR::scenario}/data/fragility/fragility-curves.json"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "recipe",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/fragility/recipe"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "recipe_slices",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/fragility/slices"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Plan 10 synthetic years of IID storm occurrences of the parametric event sampler, decide one fragility capacity per structure and year for a dam (inline system-response curve) and a levee location (two failure modes read from the fragility-curve plugin model), and cut the recipe into slices of four event jobs.",
+      "attributes": {
+        "transposition_generator": "iid-events",
+        "event_sampler": "{\"depth_units\": \"mm\", \"band_ends\": [0.5, 1.0], \"parent\": {\"type\": \"RainfallParentDefinition\", \"version\": 1, \"interpretation\": \"pot_gpd\", \"critical_duration_hours\": 1.0, \"depth_units\": \"mm\", \"reference_arrival_rate\": 7.25, \"distribution\": {\"family\": \"GeneralizedPareto\", \"parameters\": [1.0, 5.0, -0.1]}}}",
+        "synthetic_years": "10",
+        "master_seed": "12345",
+        "time_step_hours": "1",
+        "window_steps": "5",
+        "critical_duration_hours": "1",
+        "unit_system": "Metric",
+        "polygon_coordinate_reference_system": "TEST",
+        "first_event_number": "1",
+        "events_per_slice": "4",
+        "fragility": "{\"design\": \"independent\", \"structures\": [{\"token\": \"133277878bd6be85ba410b8b7ff7a3ce6bf9c71ff2d0fa0a3e41d8949a1ba945#0\", \"curves\": [{\"contract\": \"stochastics.fragility.response-curve\", \"version\": \"1.0\", \"kind\": \"system-response\", \"load_units\": \"m\", \"structure\": \"Dam\", \"mode\": null, \"toe\": null, \"top\": null, \"loads\": [300.0, 304.0, 308.0], \"probabilities\": [0.0, 0.3, 1.0]}]}, {\"token\": \"81f37a6b9784c5ef5993c8673f5eb510419b46bd720d2347dd036e2064d2dd54#0\", \"source\": {\"format\": \"plugin\", \"path_key\": \"levees\", \"location\": \"Levee A\", \"load_units\": \"ft\"}}]}"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

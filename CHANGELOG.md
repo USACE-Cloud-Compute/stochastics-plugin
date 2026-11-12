@@ -23,6 +23,17 @@ All notable changes to `stochastics-plugin` are recorded here.
   `sample-events` schema's minimum `window_steps` is now 2. The sample payloads and manifests with six-step storms
   use a seven-step window.
 
+### Added
+
+- **Fragility capacities in `sample-events`.** The optional `fragility` attribute declares structures that can fail
+  (token, inline response curves or a curve file of the new `fragility_curves` input, failure modes, segment and
+  sites) and a design; `stochastics.recipe.fragility.add_fragility` then writes one capacity uniform per structure
+  (or failure mode) and synthetic year into the recipe (`u__Fragility:<token>`, `fragility_location__<segment>`),
+  which the slices carry to every event job. Curve files are read by the Stochastics readers of the fragility-curve
+  plugin's files, System-Response analyses and Hydrologics `SystemResponseFunction` XML. `fragility_curves` takes
+  one file per path key the payload names. Example: `payloads/sample-events-fragility.payload.json` and
+  `manifests/compute/sample-events-fragility.json`.
+
 ### Changed
 
 - The image, CI and local environment stage Stochastics commit `5878542a1c0b3ef5ca4b9c611ab3584cdb1c8150`
