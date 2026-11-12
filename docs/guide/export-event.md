@@ -91,6 +91,11 @@ exports events of a normalized catalog.
 `event_products` (directory): one subdirectory per format (`storms-csv/`, `hms-grid/`, `hms-met/`,
 `dss-precipitation/`, `netcdf/`, `hms-bias-grid/`, `stac-item/`, ...), with the `.files.json` index.
 
+The HEC-HMS export contract (the `.met` time-shift sign, the storm-centre units, the bias-grid key and the event
+numbering) awaits confirmation by HEC, so the HEC-HMS exports (`storms-csv`, `hms-grid`, `hms-met`, `hms-bias-grid`,
+`hms-gage-dss`) are provisional: the run report records `"qualification": "provisional-hms-contract"`, and so does
+every `hms-gage-dss` `delivery.json`.
+
 ## Refusals
 
 - Missing required attributes for a format (`basin_path_template`, the `.grid` names and time, `dss_area_name`):
@@ -100,6 +105,9 @@ exports events of a normalized catalog.
   unless `normalization_outside_grid: unit_ratio`: exit 2.
 - An `event_index` the recipe does not hold, or that precedes `first_event_number`; a recipe without storm indices
   (the HEC formats need a storm-transposition recipe): exit 2.
+- A rainfall-frequency recipe with `storms-csv`, `hms-grid`, `hms-met`, `hms-bias-grid` or `dss-precipitation`
+  (hms-runner's storms-table route, which carries storm-transposition events only): exit 2. Its precipitation is
+  exported with `hms-gage-dss`; `assemble-frequency` likewise refuses hms-runner peak tables for such a recipe.
 - With `recipe_slices`: both or neither of `recipe` and `recipe_slices`, no `event_index`, an event number outside the
   planned run, a `first_event_number` that is not the slice index's, a realization format: exit 2. A slice that is
   missing or whose digest, rows or recipe do not match the index, and a recipe of the retired per-event layout:

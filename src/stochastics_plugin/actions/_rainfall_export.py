@@ -1,4 +1,8 @@
-"""Deliver decided Mode 2 precipitation through a checked gage meteorologic model."""
+"""Deliver decided Mode 2 precipitation through a checked gage meteorologic model.
+
+The delivery is provisional: the HEC-HMS export contract awaits confirmation by HEC, so the run report and every
+``delivery.json`` record the qualification ``provisional-hms-contract``.
+"""
 
 import json
 import re
@@ -8,7 +12,11 @@ from typing import Any
 from stochastics_plugin.errors import ConfigurationError, InputError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 
-__all__ = ["requested", "precheck", "run"]
+__all__ = ["QUALIFICATION", "requested", "precheck", "run"]
+
+QUALIFICATION = "provisional-hms-contract"
+"""The qualification the run report and ``delivery.json`` record: the HEC-HMS export contract awaits confirmation by
+HEC (``export_event.QUALIFICATION``)."""
 
 
 def requested(attributes: dict[str, Any]) -> bool:
@@ -184,6 +192,7 @@ def run(context: ActionContext, plan: Any) -> None:
         (target / control_path.name).write_bytes(rewritten.encode("utf-8"))
         stored_plan = recipe.manifest.inputs.get("sampling_plan")
         summary = dict(
+            qualification=QUALIFICATION,
             formats=["hms-gage-dss"],
             recipe_fingerprint=recipe.manifest.fingerprint,
             sampling_plan_identity=None if stored_plan is None else stored_plan["identity"],
@@ -204,5 +213,6 @@ def run(context: ActionContext, plan: Any) -> None:
     context.summary.update(
         summaries[0] if len(rows) == 1 else {"formats": ["hms-gage-dss"], "events": summaries, "rows": rows}
     )
+    context.summary["qualification"] = QUALIFICATION
     if plan.job is not None:
         context.summary["job"] = {"job": plan.job, "rows": plan.rows, "first_job_number": plan.first_job_number}
