@@ -14,7 +14,11 @@ Stochastics call (`src/stochastics_plugin/actions/sample_events.py`, `src/stocha
 | `prepared` (optional) | the `prepare` action's cache of the same binding (`load_prepared`) |
 
 The model grid is `GridDeclaration(time_step_hours, window_steps, critical_duration_hours,
-antecedent_offset_steps, unit_system)`; all three of the first attributes are required.
+antecedent_offset_steps, unit_system)`; all three of the first attributes are required. The grid is the
+engine's period-ending frame: index 0 is the start instant and carries no interval, so a window of `window_steps`
+holds `window_steps - 1` intervals. The critical duration must be at most `window_steps - 1` steps, and the
+antecedent offset plus the longest storm's steps at most `window_steps - 1` (a refusal, exit 2); the schema's
+minimum `window_steps` is 2.
 
 ## 2. Generators
 

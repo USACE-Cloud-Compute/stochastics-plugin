@@ -14,7 +14,10 @@ bytes.
   eight AEPs of the same Gumbel, naming the curve's content hash as its source (the ensemble digest is a
   placeholder: the table only exercises the record's dispatch and reader).
 - ``patterns.stochastics-patterns``: the patterns archive (``stochastics.patterns`` 1.0) of three storm patterns on
-  two sub-basins, hourly over six steps (``PatternsArchive.write``).
+  two sub-basins, hourly over a seven-step window: a dry start instant, then six one-hour intervals that the
+  six-hour critical duration covers, the last one wet in every pattern, so the recorded peak window (steps 1 to
+  6) is the same whether the engine starts its window search at the start instant or after it, and the files
+  are byte-identical under either frame (``PatternsArchive.write``).
 - ``pattern-summary/`` and ``forcing-units/``: the same patterns as the summary and units documents
   (``stochastics.pattern-summary`` 1.0, ``stochastics.forcing-units`` 1.0).
 - ``areal-reduction-uncertainty.json``: an ``ArealReductionSource.to_dict`` object (the epistemic consumer
@@ -62,15 +65,15 @@ def main() -> int:
                              unit_system="USCustomary", duration_hours=6.0, depth_basis="Point",
                              source_content_hash=curve.content_hash(), source_ensemble_sha256="0" * 64)
     _write_json("stored-point-mean.json", stored.to_document())
-    grid = GridDeclaration(1.0, 6, 6.0)
+    grid = GridDeclaration(1.0, 7, 6.0)
     units = ForcingUnitTable({"unit_id": ["upper", "lower"], "name": ["Upper", "Lower"],
                               "kind": ["subbasin", "subbasin"], "area": [30.0, 10.0], "area_fraction": [0.75, 0.25],
                               "geometry": [None, None], "crs": [None, None], "declared_order": [0, 1]})
     winter = [m in (1, 2, 3, 10, 11, 12) for m in range(1, 13)]
     values = [
-        [[0.5, 1.0, 2.0, 1.0, 0.5, 0.0], [0.2, 0.8, 1.5, 0.9, 0.3, 0.0]],
-        [[0.0, 0.5, 1.0, 3.0, 1.0, 0.5], [0.0, 0.2, 1.2, 2.5, 0.8, 0.2]],
-        [[1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [0.8, 0.9, 1.1, 1.0, 1.0, 0.9]],
+        [[0.0, 0.5, 1.0, 2.0, 1.0, 0.5, 0.1], [0.0, 0.2, 0.8, 1.5, 0.9, 0.3, 0.1]],
+        [[0.0, 0.0, 0.5, 1.0, 3.0, 1.0, 0.5], [0.0, 0.0, 0.2, 1.2, 2.5, 0.8, 0.2]],
+        [[0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], [0.0, 0.8, 0.9, 1.1, 1.0, 1.0, 0.9]],
     ]
     prepared = PreparedStormPatterns(grid, units, values, pattern_keys=["frontal", "convective", "uniform"],
                                      weights=[1.0, 2.0, 1.0],

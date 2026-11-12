@@ -143,8 +143,8 @@ def test_precheck_refusals_exit_2(tmp_path: Path, attributes: dict, match: str) 
 
 def test_grid_attributes_must_match_the_documents(tmp_path: Path) -> None:
     store_root, _ = mode2_store(tmp_path)
-    with pytest.raises(ConfigurationError, match="window_steps 7"):
-        _run(_whole(window_steps="7"), store_root, tmp_path / "work")
+    with pytest.raises(ConfigurationError, match="window_steps 8"):
+        _run(_whole(window_steps="8"), store_root, tmp_path / "work")
     with pytest.raises(ConfigurationError, match="unit_system"):
         _run(_whole(unit_system="Metric"), store_root, tmp_path / "work-units")
 

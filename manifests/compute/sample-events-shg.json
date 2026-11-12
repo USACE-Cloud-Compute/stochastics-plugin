@@ -68,7 +68,7 @@
         "events_per_stratum": "3",
         "master_seed": "20261022",
         "time_step_hours": "1",
-        "window_steps": "6",
+        "window_steps": "7",
         "critical_duration_hours": "1",
         "unit_system": "USCustomary",
         "polygon_coordinate_reference_system": "EPSG:5070"

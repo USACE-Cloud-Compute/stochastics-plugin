@@ -28,7 +28,8 @@ The mathematics of every family is on the Stochastics technical reference pages.
 Inputs: `catalog`, `watershed`, `transposition_domain`, optional `prepared` (the `prepare` cache; without it the
 kernels are prepared in the job) and `seeds`. Grid attributes: `time_step_hours` (every storm's step must equal
 it), `window_steps`, `critical_duration_hours` (an integral multiple of the step), `antecedent_offset_steps`,
-`unit_system`. `basin_hit_probability` gives the annualizing rate `lambda_basin = p * operative arrival rate`;
+`unit_system`. Index 0 of the window is the start instant, so the critical duration, and the antecedent offset plus
+the longest storm, must each fit in `window_steps - 1` steps. `basin_hit_probability` gives the annualizing rate `lambda_basin = p * operative arrival rate`;
 events below `minimum_basin_depth` are sampled non-exceeding draws (status 2).
 
 `payloads/sample-events.payload.json` (abridged): a two-stratum uniform design, five events per stratum.
