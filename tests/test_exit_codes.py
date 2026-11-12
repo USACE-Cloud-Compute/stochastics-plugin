@@ -227,6 +227,7 @@ def test_archive_command_input_failures_are_input_errors(monkeypatch) -> None:
 
 def test_archive_command_keeps_a_classified_failure_code(monkeypatch) -> None:
     import io
+
     import stochastics.cli.archive as archive
 
     from stochastics_plugin.actions._archive import run_archive
@@ -243,3 +244,97 @@ def test_archive_command_keeps_a_classified_failure_code(monkeypatch) -> None:
         with pytest.raises(type(error)) as caught:
             run_archive(["stats", "x"])
         assert caught.value is error and classify(caught.value).code == code
+
+
+_ENGINE_SOURCE = '''\
+import operator
+
+
+def multiline(x):
+    raise TypeError(
+        f"x must be an integer, got {x!r}")
+
+
+def chained(x):
+    raise TypeError("x must be an integer") from ValueError(x)
+
+
+def operand_in_raise(x):
+    raise ValueError("x is " + x)
+
+
+def raise_helper(a):
+    return a
+
+
+def caller():
+    raise_helper(1, 2, 3)
+
+
+def as_index(x):
+    return operator.index(x)
+
+
+def as_float(x):
+    return float(x)
+'''
+
+
+def _engine_module(tmp_path, with_source: bool):
+    """A module named inside ``stochastics`` whose functions raise each kind of ``TypeError``."""
+    import types
+
+    path = tmp_path / "_engine_probe.py"
+    if with_source:
+        path.write_text(_ENGINE_SOURCE, encoding="utf-8")
+    module = types.ModuleType("stochastics._engine_probe")
+    module.__file__ = str(path)
+    exec(compile(_ENGINE_SOURCE, str(path), "exec"), module.__dict__)
+    return module
+
+
+def _outcome(call, **options) -> str:
+    from stochastics_plugin.runtime import refusals
+
+    try:
+        with refusals("the probe", **options):
+            call()
+    except errors.ConfigurationError as error:
+        assert error.exit_code == 2
+        return "refusal"
+    except TypeError as error:
+        assert classify(error).code == ExitCode.INTERNAL
+        return "defect"
+    raise AssertionError("the probe did not raise")
+
+
+@pytest.mark.parametrize("with_source", [True, False])
+def test_refusals_decide_a_type_error_by_the_raising_instruction(tmp_path, with_source) -> None:
+    probe = _engine_module(tmp_path, with_source)
+    # An explicit raise is a refusal however it is written, with or without the source file.
+    assert _outcome(lambda: probe.multiline(1.5)) == "refusal"
+    assert _outcome(lambda: probe.chained(1.5)) == "refusal"
+    # A TypeError the interpreter raises on a line that starts with ``raise`` or ``raise_`` is a defect.
+    assert _outcome(lambda: probe.operand_in_raise(1)) == "defect"
+    assert _outcome(probe.caller) == "defect"
+    # A builtin conversion's TypeError is a defect inside an engine call ...
+    assert _outcome(lambda: probe.as_index(1.5)) == "defect"
+    assert _outcome(lambda: probe.as_float({})) == "defect"
+    # ... and a refusal where the block only reads a payload object (the plugin's attribute parsing).
+    assert _outcome(lambda: probe.as_index(1.5), parsing=True) == "refusal"
+    assert _outcome(lambda: probe.as_float({}), parsing=True) == "refusal"
+    assert _outcome(lambda: probe.multiline(1.5), parsing=True) == "refusal"
+
+
+def test_a_free_form_attribute_value_of_the_wrong_type_is_a_configuration_error(tmp_path) -> None:
+    from stochastics_plugin.actions._chains import season_window
+    from stochastics_plugin.actions._records import read_record
+
+    # ``int(None)`` and ``float({})`` are builtin conversions refusing a payload value: refusals, not defects.
+    with pytest.raises(errors.ConfigurationError) as caught:
+        season_window({"kind": "month", "tolerance": None}, "season_window")
+    assert caught.value.exit_code == 2
+    spec = {"step_hours": {}, "units": {"p": "mm"}, "time_basis": "period-ending"}
+    with pytest.raises(errors.ConfigurationError) as caught:
+        read_record(tmp_path / "absent.csv", spec, "record")
+    assert caught.value.exit_code == 2

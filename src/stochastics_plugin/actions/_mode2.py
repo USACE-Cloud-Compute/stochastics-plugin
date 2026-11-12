@@ -106,7 +106,7 @@ def magnitude_of(attributes: dict[str, Any]) -> Any:
     """
     from stochastics.sampling.stratify import MagnitudeStratification
 
-    with refusals("magnitude_stratification"):
+    with refusals("magnitude_stratification", parsing=True):
         return MagnitudeStratification.from_dict(dict(attributes["magnitude_stratification"]))
 
 
@@ -249,7 +249,7 @@ def _areal_reduction(context: ActionContext, unit_system: str) -> Any:
     if source == "none":
         return None
     if source == "supplied":
-        with refusals("areal_reduction_factor"):
+        with refusals("areal_reduction_factor", parsing=True):
             return ArealReductionFactor.from_dict(dict(a["areal_reduction_factor"]))
     region = a["hydrologic_unit_region"]
     region = int(region) if str(region).isdigit() else region
@@ -266,7 +266,7 @@ def _knowledge_sources(context: ActionContext) -> dict[str, Any]:
     a = context.attributes
     options: dict[str, Any] = {}
     if "areal_reduction_uncertainty" in a:
-        with refusals("areal_reduction_uncertainty"):
+        with refusals("areal_reduction_uncertainty", parsing=True):
             options["areal_reduction_uncertainty"] = ArealReductionSource.from_dict(
                 dict(a["areal_reduction_uncertainty"]))
     if "seasonality_uncertainty" in a:

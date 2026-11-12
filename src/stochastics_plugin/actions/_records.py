@@ -55,7 +55,7 @@ def read_record(path: Path, spec: dict[str, Any], data_source: str) -> Any:
     Raises
     ------
     ConfigurationError
-        For a spec without its required keys (exit 2).
+        For a spec without its required keys, or a value of the wrong type (exit 2).
     InputError
         For a table ``read_csv_record`` refuses (exit 3).
     """
@@ -66,11 +66,12 @@ def read_record(path: Path, spec: dict[str, Any], data_source: str) -> Any:
         raise ConfigurationError(f"The record table of {data_source} needs {', '.join(missing)} (the step, the unit of "
                                  "every series and the calendar basis are never inferred).", data_source=data_source)
     options = {key: spec[key] for key in RECORD_TABLE_KEYS if key in spec}
-    for key in ("series", "missing", "default_features"):
-        if key in options:
-            options[key] = list(options[key])
-    options["units"] = dict(options["units"])
-    options["step_hours"] = float(options["step_hours"])
+    with refusals(f"the record table of {data_source}", parsing=True):
+        for key in ("series", "missing", "default_features"):
+            if key in options:
+                options[key] = list(options[key])
+        options["units"] = dict(options["units"])
+        options["step_hours"] = float(options["step_hours"])
     with reading_input(data_source):
         return read_csv_record(path, **options)
 

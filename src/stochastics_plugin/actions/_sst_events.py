@@ -126,7 +126,7 @@ def _parent(attributes: dict[str, Any]) -> Any:
     record = attributes["event_sampler"].get("parent")
     if record is None:
         return None
-    with refusals("event_sampler.parent"):
+    with refusals("event_sampler.parent", parsing=True):
         return RainfallParentDefinition.from_dict(dict(record))
 
 
@@ -134,7 +134,7 @@ def _magnitude(attributes: dict[str, Any]) -> Any:
     """Return the ``MagnitudeStratification`` of ``parent_strata.magnitude``."""
     from stochastics.sampling.stratify import MagnitudeStratification
 
-    with refusals("parent_strata.magnitude"):
+    with refusals("parent_strata.magnitude", parsing=True):
         return MagnitudeStratification.from_dict(dict(attributes["parent_strata"]["magnitude"]))
 
 

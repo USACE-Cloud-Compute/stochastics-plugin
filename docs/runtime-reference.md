@@ -60,6 +60,16 @@ after a failed publish reuses the outputs staged in its work directory. Director
 6 numerical, 7 licence (`src/stochastics_plugin/exit_codes.py`). A failure ends with one terminal `ERROR` record on
 standard error naming the failure class, the data source and the exit code.
 
+An engine `ValueError` raised while the plugin hands it the configuration is a refusal of the configuration
+(exit 2). An engine `TypeError` is a refusal only when an explicit `raise` statement of Stochastics, pynumerics or
+the plugin raised it (decided from the bytecode of the innermost frame of those packages, so it needs no source
+file); a `TypeError` the interpreter raises from an operation, a call or a builtin conversion inside an engine call
+is a defect (exit 1). Where the plugin reads a free-form attribute object into an engine record (the `from_dict`
+of `transposition_design`, `magnitude_stratification`, `event_sampler.parent`, `parent_strata.magnitude`,
+`areal_reduction_factor` or `areal_reduction_uncertainty`; `season_window`; `record_table`), every `TypeError`,
+a builtin conversion such as `operator.index` or `float` refusing a value included, is the payload's wrong type:
+exit 2.
+
 The job's credentials need `s3:ListBucket` on each store's bucket besides `s3:GetObject`, `s3:PutObject` and
 `s3:DeleteObject` on its keys. Without `s3:ListBucket`, S3 answers a request for a missing object with 403
 AccessDenied instead of 404, which the plugin cannot tell from a refused object: the first run of an action finds

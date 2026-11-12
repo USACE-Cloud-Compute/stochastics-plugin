@@ -80,7 +80,7 @@ def season_window(spec: Any, name: str) -> Any:
     stray = sorted(set(spec) - {"kind"} - ({width} if width else set()))
     if stray:
         raise ConfigurationError(f"{name} of kind {spec['kind']!r} does not take {', '.join(stray)}.")
-    with refusals(name):
+    with refusals(name, parsing=True):
         if spec["kind"] == "none":
             return SeasonWindow.none()
         factory = SeasonWindow.month if spec["kind"] == "month" else SeasonWindow.day_of_year

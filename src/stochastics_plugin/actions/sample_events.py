@@ -67,7 +67,7 @@ def _kernels(context: ActionContext, binding: Any, sub_basins: list[Any] | None 
 def _design(attributes: dict[str, Any]) -> Any:
     from stochastics.transposition.designs import TranspositionSamplingDesign
 
-    with refusals("the transposition design"):
+    with refusals("the transposition design", parsing=True):
         return TranspositionSamplingDesign.from_dict(attributes["transposition_design"])
 
 

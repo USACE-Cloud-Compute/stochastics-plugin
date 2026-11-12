@@ -116,7 +116,7 @@ def run(context: ActionContext) -> None:
     design = None
     design_document = context.attributes.get("transposition_design")
     if design_document is not None:
-        with refusals("the transposition design"):
+        with refusals("the transposition design", parsing=True):
             design = TranspositionSamplingDesign.from_dict(design_document)
     with refusals("the kernel preparation"):
         kernels = ResponseKernels(binding.catalog, binding.watershed, binding.region,

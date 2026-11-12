@@ -30,8 +30,8 @@ The work directory of a successful run is removed; a failed run keeps it for dia
 from __future__ import annotations
 
 import contextlib
+import dis
 import json
-import linecache
 import logging
 import os
 import shutil
@@ -381,20 +381,29 @@ def default_work_root() -> Path:
 
 
 @contextlib.contextmanager
-def refusals(what: str) -> Iterator[None]:
+def refusals(what: str, *, parsing: bool = False) -> Iterator[None]:
     """Turn an engine refusal of the configuration (``ValueError``, ``TypeError``) into a configuration error.
 
     The engine validates its arguments at entry and raises ``ValueError`` or ``TypeError`` naming the offending
     argument (and ``RecipeValidationError`` / ``KnowledgeError``, both ``ValueError``, with a stable code); with a
     validated payload such a refusal means the configuration does not fit the inputs, exit code 2. A ``TypeError``
-    is a refusal only when an explicit ``raise`` statement of Stochastics, pynumerics or the plugin raised it; one
-    the interpreter raises from an operation (or another library raises) is a defect and propagates unchanged
-    (exit code 1). A failure that ``classify`` finds retryable (a network or resource failure) keeps its own class.
+    is a refusal only when an explicit ``raise`` statement of Stochastics, pynumerics or the plugin raised it: the
+    innermost traceback frame of those packages stopped on a ``RAISE_VARARGS`` instruction (decided from the
+    bytecode, so it needs no source file). One the interpreter raises from an operation (an unsupported operand, a
+    wrong call signature, a builtin conversion such as ``operator.index`` or ``float`` refusing its argument), or
+    another library raises, is a defect and propagates unchanged (exit code 1).
+
+    A block that only reads a payload object into an engine record (a ``from_dict`` of a free-form attribute, a
+    conversion of an attribute value) passes ``parsing=True``: there every ``TypeError`` is the payload giving a
+    value of the wrong type, a refusal of the configuration, whatever raised it. A failure that ``classify`` finds
+    retryable (a network or resource failure) keeps its own class.
 
     Parameters
     ----------
     what : str
         What the engine was asked to accept, named in the error.
+    parsing : bool, default False
+        Whether the block only parses payload values, so that any ``TypeError`` in it is a refusal.
 
     Yields
     ------
@@ -414,7 +423,7 @@ def refusals(what: str) -> Iterator[None]:
     except (ValueError, TypeError) as error:
         if classify(error).retryable:
             raise
-        if isinstance(error, TypeError) and not _raised_as_refusal(error):
+        if isinstance(error, TypeError) and not parsing and not _raised_as_refusal(error):
             raise
         raise ConfigurationError(f"The engine refused {what}: {type(error).__name__}: {error}") from error
 
@@ -426,20 +435,25 @@ _REFUSING_PACKAGES = frozenset({"stochastics", "stochastics_plugin", "pynumerics
 def _raised_as_refusal(error: BaseException) -> bool:
     """Whether a ``TypeError`` was raised by an explicit ``raise`` statement of the engine or the plugin.
 
-    The engine refuses a wrong argument type with ``raise TypeError(...)`` naming the argument. A ``TypeError`` the
-    interpreter raises from an operation (an unsupported operand, a wrong call signature, a value that is not
-    subscriptable), or one raised by another library, is a defect, not a refusal of the configuration.
+    The engine refuses a wrong argument type with ``raise TypeError(...)`` naming the argument. The innermost
+    traceback frame of Stochastics, pynumerics or the plugin is found and the instruction it stopped on
+    (``tb_lasti``) read from its code object: only ``RAISE_VARARGS`` (``raise X``, ``raise X from Y``) is a refusal.
+    A ``TypeError`` the interpreter raises from any other instruction (an operand, a call, a builtin conversion,
+    even one evaluated inside a ``raise`` expression), or that leaves no frame of those packages, is a defect.
     """
+    innermost = None
     traceback = error.__traceback__
-    if traceback is None:
-        return False
-    while traceback.tb_next is not None:
+    while traceback is not None:
+        package = str(traceback.tb_frame.f_globals.get("__name__", "")).split(".", 1)[0]
+        if package in _REFUSING_PACKAGES:
+            innermost = traceback
         traceback = traceback.tb_next
-    frame = traceback.tb_frame
-    package = str(frame.f_globals.get("__name__", "")).split(".", 1)[0]
-    if package not in _REFUSING_PACKAGES:
+    if innermost is None:
         return False
-    return linecache.getline(frame.f_code.co_filename, traceback.tb_lineno).lstrip().startswith("raise")
+    for instruction in dis.get_instructions(innermost.tb_frame.f_code):
+        if instruction.offset == innermost.tb_lasti:
+            return instruction.opname == "RAISE_VARARGS"
+    return False
 
 
 @contextlib.contextmanager
