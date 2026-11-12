@@ -115,7 +115,7 @@ from stochastics_plugin.errors import ConfigurationError, InputError, Unsupporte
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
 __all__ = ["ENGINE_EXPORTERS", "EVENT_FORMATS", "GAGE_EXPORTERS", "NORMALIZATION_EXPORTERS", "SPEC", "Planned",
-           "engine_module", "planned", "precheck", "run"]
+           "engine_module", "planned", "precheck", "precheck_document", "run"]
 
 log = logging.getLogger("stochastics_plugin.export_event")
 
@@ -312,6 +312,32 @@ def _precheck_row(attributes: dict[str, Any]) -> None:
     """
     if "first_event_number" in attributes:
         _row_index(attributes)
+
+
+def precheck_document(document: dict[str, Any]) -> None:
+    """Refuse an ``event_index`` before the default numbering of a whole recipe, from the validated document.
+
+    A whole ``recipe`` input numbers its CC events from ``first_event_number``, 1 when the attribute is absent, so
+    ``event_index`` 0 without the attribute can never be exported; a run numbered from 0 says so with
+    ``first_event_number`` 0. A planned run (``recipe_slices``) takes its numbering from its slice index, checked when
+    the index is read.
+
+    Parameters
+    ----------
+    document : dict
+        The validated document: ``attributes``, ``inputs`` and ``outputs``.
+
+    Raises
+    ------
+    ConfigurationError
+        For an ``event_index`` below 1 with a whole recipe and no ``first_event_number`` (exit 2).
+    """
+    attributes = document["attributes"]
+    if ("recipe" in document["inputs"] and "event_index" in attributes and "first_event_number" not in attributes
+            and int(attributes["event_index"]) < 1):
+        raise ConfigurationError(f"event_index {attributes['event_index']} precedes first_event_number 1, the default "
+                                 "numbering of a whole recipe's CC events; a run numbered from 0 sets "
+                                 "first_event_number 0.")
 
 
 def _required_input(context: ActionContext, name: str, path_key: str = "default") -> Path:
@@ -1145,4 +1171,4 @@ def _export(study: _Study, directory: Path, formats: list[str]) -> dict[str, Any
 
 
 SPEC = ActionSpec("export-event", "Write the runner inputs of one event, one realization or the catalog of a recipe.",
-                  run, precheck)
+                  run, precheck, precheck_document)

@@ -171,12 +171,16 @@ class ActionSpec:
     precheck : callable, optional
         ``precheck(attributes)``: refuses a request the engine cannot serve (a stub) from the validated attributes
         alone, so the payload fails before any input is fetched or any action runs.
+    precheck_document : callable, optional
+        ``precheck_document(document)``: the same kind of refusal from the whole validated document
+        (``{"attributes", "inputs", "outputs"}``), for a rule that depends on which inputs the action declares.
     """
 
     name: str
     summary: str
     run: Callable[[ActionContext], None]
     precheck: Callable[[dict[str, Any]], None] | None = None
+    precheck_document: Callable[[dict[str, Any]], None] | None = None
 
 
 @dataclass
@@ -570,6 +574,8 @@ def validate_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataS
     document = validate_document(spec.name, action_document(attributes, declared_inputs, declared_outputs))
     if spec.precheck is not None:
         spec.precheck(document["attributes"])
+    if spec.precheck_document is not None:
+        spec.precheck_document(document)
     return document
 
 

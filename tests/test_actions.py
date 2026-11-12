@@ -292,3 +292,17 @@ def test_resample_catalog_takes_its_annualizing_rate_from_the_engine(tmp_path: P
     assert outcome.status == "computed" and len(calls) == 1
     args, kwargs = calls[0]
     assert args[1] == 1.0 and type(kwargs["catalog_uncertainty"]).__name__ == "StormCatalogSource"
+
+
+def test_export_event_refuses_event_index_0_under_the_default_numbering_at_validation(tmp_path: Path) -> None:
+    # A whole recipe's CC events are numbered from first_event_number, 1 by default: event 0 is refused before
+    # any input is fetched, and is accepted once the run says it is numbered from 0.
+    document = payload_document("export-event")
+    document["actions"][0]["attributes"]["event_index"] = "0"
+    payload = cli.load_payload_file(write_payload(document, tmp_path, "zero.json"))
+    with pytest.raises(ConfigurationError, match="first_event_number 1") as caught:
+        cli.validate_payload(payload)
+    assert caught.value.exit_code == 2
+    document["actions"][0]["attributes"]["first_event_number"] = "0"
+    assert cli.validate_payload(cli.load_payload_file(write_payload(document, tmp_path, "zero-ok.json"))) == [
+        "export-event"]
