@@ -25,10 +25,14 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Changed
 
-- The image, CI and local environment stage Stochastics commit `c6a38d3f80ec93e81c5b1a3d51e10192ce0d1104`
-  (previously `0a1244b`). It brings the engine's period-ending frame (step 0 dry; a critical duration and an SST
-  offset plus storm at most `window_steps - 1`), the complete-year catalog bootstrap, the cell-local rasterizer and
-  the post-processor fixes for negative responses.
+- The image, CI and local environment stage Stochastics commit `5878542a1c0b3ef5ca4b9c611ab3584cdb1c8150`
+  (previously `0a1244b`). Through `c6a38d3` it brings the engine's period-ending frame (step 0 dry; a critical
+  duration and an SST offset plus storm at most `window_steps - 1`), the complete-year catalog bootstrap, the
+  cell-local rasterizer and the post-processor fixes for negative responses. `5878542` adds the release close-out:
+  the smaller-sample, circular-jackknife and fitted-parent intervals refused unless `experimental=True`, the
+  `stratified_in_probability` within-bin rule as the default for new stratifications, the single-quantile rainfall
+  design, the record analyses, lapse-rate temperature, regional screening, the study resolvers and fragility
+  sampling (see the Stochastics changelog).
 - An engine `TypeError` is a refusal of the configuration (exit 2) only when an explicit `raise` statement of
   Stochastics, pynumerics or the plugin raised it, decided from the bytecode of the innermost frame of those
   packages; any other `TypeError` inside an engine call is a defect (exit 1). Where the plugin reads a free-form
