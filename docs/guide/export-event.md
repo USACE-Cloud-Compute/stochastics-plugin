@@ -92,9 +92,10 @@ exports events of a normalized catalog.
 `dss-precipitation/`, `netcdf/`, `hms-bias-grid/`, `stac-item/`, ...), with the `.files.json` index.
 
 The HEC-HMS export contract (the `.met` time-shift sign, the storm-centre units, the bias-grid key and the event
-numbering) awaits confirmation by HEC, so the HEC-HMS exports (`storms-csv`, `hms-grid`, `hms-met`, `hms-bias-grid`,
-`hms-gage-dss`) are provisional: the run report records `"qualification": "provisional-hms-contract"`, and so does
-every `hms-gage-dss` `delivery.json`.
+numbering) awaits confirmation by HEC, so every export HEC-HMS reads is provisional: `storms-csv`, `hms-grid`,
+`hms-met`, `hms-bias-grid`, `dss-precipitation` and `hms-gage-dss`, and `chain-gages` or `volume-hydrograph` whenever
+they write a `.gage` file. The run report records `"qualification": "provisional-hms-contract"`, and so does every
+`hms-gage-dss` `delivery.json`.
 
 ## Refusals
 

@@ -273,6 +273,10 @@ def _hec_text(context: ActionContext, target: Path, dss_path: Path, written: lis
         gage = target / f"{dss_path.stem}.gage"
         gage.write_bytes(text.encode("utf-8"))
         files.append(gage.name)
+        # HEC-HMS reads the gage file, so the export carries the provisional HEC-HMS contract qualification.
+        from stochastics_plugin.actions._rainfall_export import QUALIFICATION
+
+        context.summary["qualification"] = QUALIFICATION
         omitted = [entry["location"] for entry in written if entry["variable"] == "temperature"]
         if omitted:
             context.summary["gage_file_omits_temperature"] = omitted

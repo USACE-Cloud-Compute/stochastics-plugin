@@ -316,10 +316,11 @@ def _run_table(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]
         recipe = read_recipe(context.input("recipe"))
     if recipe.manifest.design == "rainfall-frequency" and not ("responses" in context.inputs
                                                                or "event_responses" in context.inputs):
-        raise ConfigurationError("A rainfall-frequency recipe is not routed through hms-runner, so its peak tables "
-                                 "are not assembled: the HEC-HMS export contract is provisional until HEC confirms "
-                                 "it. Give the responses of the model that routed the recipe as stochastics.responses "
-                                 "1.0 (responses or event_responses).", data_source=next(
+        raise ConfigurationError("A rainfall-frequency recipe is not assembled from hms-runner's storms-table peak "
+                                 "tables: that route carries storm-transposition events only, and the HEC-HMS export "
+                                 "contract is provisional until HEC confirms it. Give the responses of the model "
+                                 "that routed the recipe as stochastics.responses 1.0 (responses or "
+                                 "event_responses).", data_source=next(
                                      name for name in ("peaks", "event_peaks") if name in context.inputs))
     index = _slice_index(context, recipe)
     offset = int(a["event_number_offset"]) if index is None else index.first_job_number

@@ -165,9 +165,9 @@ QUALIFICATION = _rainfall_export.QUALIFICATION
 storm-centre units, the bias-grid ``.met`` key and the event numbering) awaits confirmation by HEC, so the files are
 provisional until it is confirmed."""
 
-HMS_FORMATS = ("storms-csv", "hms-grid", "hms-met", "hms-bias-grid", "hms-gage-dss")
-"""The HEC-HMS exports, whose run report (and, for ``hms-gage-dss``, its ``delivery.json``) records
-``QUALIFICATION``."""
+HMS_FORMATS = ("storms-csv", "hms-grid", "hms-met", "hms-bias-grid", "dss-precipitation", "hms-gage-dss")
+"""The exports HEC-HMS reads, whose run report (and, for ``hms-gage-dss``, its ``delivery.json``) records
+``QUALIFICATION``; ``chain-gages`` and ``volume-hydrograph`` record it whenever they write a ``.gage`` file."""
 
 HMS_RUNNER_FORMATS = ("storms-csv", "hms-grid", "hms-met", "hms-bias-grid", "dss-precipitation")
 """The formats of hms-runner's storms-table route (the storms table, the grid file, the mutated ``.met`` and
@@ -1151,15 +1151,15 @@ def _refuse_rainfall_hms_runner(recipe: Any, formats: list[str]) -> None:
     """Refuse hms-runner's storms-table formats for a rainfall-frequency recipe (exit 2).
 
     The storms-table route carries storm-transposition events only, and the HEC-HMS export contract is provisional,
-    so a rainfall-frequency recipe is not handed to hms-runner; its precipitation is exported with ``hms-gage-dss``.
+    so a rainfall-frequency recipe is not handed to that route; its precipitation is exported with ``hms-gage-dss``.
     """
     if recipe.manifest.design != "rainfall-frequency":
         return
     routed = [f for f in formats if f in HMS_RUNNER_FORMATS]
     if routed:
         raise ConfigurationError(
-            f"A rainfall-frequency recipe is not routed through hms-runner: formats {routed} belong to hms-runner's "
-            "storms-table route, which carries storm-transposition events only, and the HEC-HMS export contract (the "
+            f"A rainfall-frequency recipe is not routed through hms-runner's storms-table route: formats {routed} "
+            "belong to that route, which carries storm-transposition events only, and the HEC-HMS export contract (the "
             ".met time-shift sign, the storm-centre units, the bias-grid key and the event numbering) is provisional "
             "until HEC confirms it. Export the recipe's precipitation with hms-gage-dss.", data_source="recipe")
 

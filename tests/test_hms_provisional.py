@@ -24,6 +24,12 @@ from tests.test_export_formats import (
     chain,  # noqa: F401  (the module-scoped HEC chain fixture)
 )
 from tests.test_export_formats import _run as _run_hec
+from tests.test_flow_export import _recipe as _flow_recipe
+from tests.test_flow_export import (
+    _routed_row,
+    _volume,
+    flows,  # noqa: F401  (the flows store fixture)
+)
 from tests.test_mode2 import _recipe, _run, _whole, mode2_store
 from tests.test_rainfall_export import setup as rainfall_setup
 
@@ -37,7 +43,8 @@ def _input(name: str, key: str) -> dict[str, Any]:
 
 def test_hms_exports_marked_provisional(chain, tmp_path) -> None:  # noqa: F811
     assert QUALIFICATION == "provisional-hms-contract"
-    assert set(HMS_FORMATS) == {"storms-csv", "hms-grid", "hms-met", "hms-bias-grid", "hms-gage-dss"}
+    assert set(HMS_FORMATS) == {"storms-csv", "hms-grid", "hms-met", "hms-bias-grid", "dss-precipitation",
+                                "hms-gage-dss"}
     exported = chain["outcomes"][1]
     assert exported.action == "export-event"
     assert exported.summary["qualification"] == QUALIFICATION
@@ -56,23 +63,35 @@ def test_hms_exports_marked_provisional(chain, tmp_path) -> None:  # noqa: F811
     assert delivery["qualification"] == QUALIFICATION
 
 
-@pytest.mark.parametrize("formats, extra", [
-    (["storms-csv"], {"basin_path_template": "basins/{storm_date:%Y-%m-%d}"}),
+# Staged stand-ins for the inputs each format's schema requires: the request is refused before any of them is read.
+_STAND_IN_FILE = MODE2_DATA + "/frequency-curve.json"
+_STAND_IN_DIRECTORY = MODE2_DATA + "/pattern-summary"
+
+
+@pytest.mark.parametrize("formats, extra, inputs", [
+    (["storms-csv"], {"basin_path_template": "basins/{storm_date:%Y-%m-%d}"}, []),
     (["hms-grid"], {"grid_manager_name": "Model", "dss_area_name": "AREA",
-                    "grid_modified_time": "2000-01-01T00:00:00"}),
-    (["hms-met"], {}),
+                    "grid_modified_time": "2000-01-01T00:00:00"}, []),
+    (["hms-met"], {}, []),
+    (["hms-bias-grid"], {"hms_applies_bias_grid": "true"},
+     [_input("normalization_record", _STAND_IN_FILE), _input("normal_grid", _STAND_IN_FILE)]),
+    (["dss-precipitation"], {"dss_area_name": "AREA"},
+     [_input("aorc_cache", _STAND_IN_DIRECTORY),
+      {"name": "domain", "store_name": "FFRD", "data_paths": {},
+       "paths": {"geometry": _STAND_IN_DIRECTORY.removeprefix(MODE2_STUDY_ROOT + "/"),
+                 "sampling_map": _STAND_IN_DIRECTORY.removeprefix(MODE2_STUDY_ROOT + "/")}}]),
 ])
-def test_mode2_hms_routing_refused(tmp_path, formats: list[str], extra: dict[str, Any]) -> None:
+def test_mode2_hms_routing_refused(tmp_path, formats: list[str], extra: dict[str, Any],
+                                   inputs: list[dict[str, Any]]) -> None:
     root, store, _, document = rainfall_setup(tmp_path)
     action = document["actions"][0]
     attributes = {k: v for k, v in action["attributes"].items()
                   if k not in ("rainfall_gages", "gage_modified_time", "gage_manager_name")}
     attributes.update({"export_formats": json.dumps(formats), **extra})
     action["attributes"] = attributes
-    # Any staged file stands in for the catalog: the request is refused before the catalog is read.
     action["inputs"] = [i for i in action["inputs"] if i["name"] != "rainfall_patterns"]
-    action["inputs"].append(_input("catalog", MODE2_DATA + "/frequency-curve.json"))
-    with pytest.raises(ConfigurationError, match="hms-runner") as caught:
+    action["inputs"].extend([_input("catalog", _STAND_IN_FILE), *inputs])
+    with pytest.raises(ConfigurationError, match="hms-runner's storms-table route") as caught:
         _run(document, root, tmp_path / "export")
     assert "rainfall-frequency" in str(caught.value) and "hms-gage-dss" in str(caught.value)
     assert not (store / MODE2_OUTPUT / "rainfall").exists()
@@ -91,8 +110,15 @@ def test_mode2_hms_runner_peak_tables_refused(tmp_path) -> None:
                         _input("peaks", MODE2_DATA + "/72h_peaks.csv")]
     action["outputs"] = [{"name": "frequency_curves", "store_name": "FFRD", "data_paths": {},
                           "paths": {"default": (MODE2_OUTPUT + "/curves").removeprefix(MODE2_STUDY_ROOT + "/")}}]
-    with pytest.raises(ConfigurationError, match="hms-runner"):
+    with pytest.raises(ConfigurationError, match="hms-runner's storms-table peak tables"):
         _run(document, store_root, tmp_path / "assemble")
+
+
+def test_gage_file_exports_marked_provisional(flows, tmp_path) -> None:  # noqa: F811
+    row, _ = _routed_row(_flow_recipe(flows["store"], "volume"))
+    (outcome,) = _run(_volume(event_index=row), flows["store_root"], tmp_path / "volume")
+    assert any(name.endswith(".gage") for name in outcome.summary["files"])
+    assert outcome.summary["qualification"] == QUALIFICATION
 
 
 def test_mode2_recipe_still_produced(tmp_path) -> None:
