@@ -8,7 +8,9 @@ The families (``recipe_design_family``), one entry each of ``FAMILIES``:
   ``fixed-quota`` (the default) runs ``TranspositionSamplingDesign.from_dict`` with ``StormCatalogSource`` for the
   year-block catalog bootstrap through ``stochastics.recipe.sst.generate_sst_fixed_quota``, and ``iid-events``,
   ``annual-maxima`` and ``parent-events`` run the IID event sampler or the parent-strata sampler through
-  ``generate_sst_iid``, ``generate_sst_annual_maxima`` and ``generate_sst_parent_events``; for the optional
+  ``generate_sst_iid``, ``generate_sst_annual_maxima`` and ``generate_sst_parent_events``, and ``parametric``
+  resolves a parent (``stochastics.recipe.study.resolve_parent``) and lays the ``ParametricTranspositionDesign`` of it
+  over annual strata or Poisson synthetic years (``stochastics_plugin.actions._parametric``); for the optional
   event-manifest output (fixed-quota designs) ``stochastics.recipe.views.to_event_manifest`` with
   ``stochastics.archive.manifest.write_event_manifest``;
 - ``rainfall-frequency`` (Mode 2): ``stochastics_plugin.actions._mode2`` (the Mode 2 input contract,
@@ -45,7 +47,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from stochastics_plugin.actions import _chains, _fragility, _mode1, _mode2, _secondaries, _sst_events
+from stochastics_plugin.actions import _chains, _fragility, _mode1, _mode2, _parametric, _secondaries, _sst_events
 from stochastics_plugin.actions._engine import bind_geometry, design_sub_basins, storm_dates
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
@@ -111,6 +113,14 @@ def _precheck_storm_transposition(attributes: dict[str, Any]) -> None:
     given = _mode2.set_attributes(attributes, _mode2.MODE2_ONLY)
     if given:
         raise ConfigurationError(f"{', '.join(given)} belong to the rainfall-frequency family.")
+    parametric = attributes["transposition_generator"] == _parametric.PARAMETRIC_GENERATOR
+    if not parametric and _parametric.PARAMETRIC_ATTRIBUTE in attributes:
+        raise ConfigurationError(f"{_parametric.PARAMETRIC_ATTRIBUTE} belongs to transposition_generator "
+                                 f"{_parametric.PARAMETRIC_GENERATOR!r}; transposition_generator is "
+                                 f"{attributes['transposition_generator']!r}.")
+    if parametric:
+        _parametric.precheck(attributes)
+        return
     _sst_events.precheck(attributes)
     if _sst_events.is_event_sampler(attributes):
         return
@@ -133,9 +143,23 @@ def _storm_transposition(context: ActionContext) -> tuple[Any, Any]:
     if declared:
         raise ConfigurationError(f"Inputs {', '.join(declared)} belong to the rainfall-frequency family.",
                                  data_source=declared[0])
+    if context.attributes["transposition_generator"] == _parametric.PARAMETRIC_GENERATOR:
+        return _parametric_run(context)
+    foreign = [name for name in (_parametric.SITE_MAXIMA_INPUT,) if name in context.inputs]
+    foreign += [name for name in (_parametric.CURVES_OUTPUT, _parametric.PARENT_OUTPUT) if context.has_output(name)]
+    if foreign:
+        raise ConfigurationError(f"{', '.join(foreign)} belong to transposition_generator "
+                                 f"{_parametric.PARAMETRIC_GENERATOR!r}.", data_source=foreign[0])
     if _sst_events.is_event_sampler(context.attributes):
         return _event_sampler(context)
     return _fixed_quota(context)
+
+
+def _parametric_run(context: ActionContext) -> tuple[Any, Any]:
+    """Generate the recipe of the parametric generator (``_parametric.generate``); return it with the binding."""
+    binding = bind_geometry(context)
+    kernels = _kernels(context, binding, [binding.watershed])
+    return _parametric.generate(context, binding, kernels, _grid(context.attributes)), binding
 
 
 def _event_sampler(context: ActionContext) -> tuple[Any, Any]:
@@ -321,17 +345,19 @@ _FREQUENCY_FAMILIES = ("rainfall-frequency", "volume-frequency")
 FAMILY_ATTRIBUTES: dict[str, tuple[str, ...]] = {
     **{name: _chains.CHAIN_FAMILIES for name in _chains.CHAIN_ATTRIBUTES},
     "primary_source": ("volume-frequency",),
+    _parametric.PARAMETRIC_ATTRIBUTE: ("storm-transposition",),
     **{name: _FREQUENCY_FAMILIES for name in _secondaries.SECONDARY_ATTRIBUTES},
 }
-"""The attributes of the volume-frequency, chain and secondary contracts, with the families that take them (the
-older families refuse their own foreign attributes in their prechecks)."""
+"""The attributes of the volume-frequency, chain, parametric and secondary contracts, with the families that take them
+(the older families refuse their own foreign attributes in their prechecks)."""
 
 FAMILY_INPUTS: dict[str, tuple[str, ...]] = {
     "hydrograph_patterns": ("volume-frequency",),
     "record": _chains.CHAIN_FAMILIES,
+    _parametric.SITE_MAXIMA_INPUT: ("storm-transposition",),
     **{name: _FREQUENCY_FAMILIES for name in _secondaries.SECONDARY_INPUTS},
 }
-"""The inputs of the volume-frequency, chain and secondary contracts, with the families that take them."""
+"""The inputs of the volume-frequency, chain, parametric and secondary contracts, with the families that take them."""
 
 
 SPEC = ActionSpec("sample-events", "Generate the event recipe of a storm-transposition, rainfall-frequency, "

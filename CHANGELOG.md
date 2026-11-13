@@ -25,6 +25,16 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Added
 
+- **Parametric storm transposition in `sample-events`.** `transposition_generator: parametric` reads a `parametric`
+  block: the parent (`user`: an annual family and its parameters, or a GPD over a threshold at a rate;
+  `catalog-pooled-gpd`: `fit_basin_parent` on the catalog's pooled pairs, pooled or seasonal, at a stated or
+  score-tested threshold, with optional stated change points; `regional`: a growth curve from stated ratios or the new
+  `site_maxima` input, its family stated or chosen by Z, times a stated index or the exact SST curve's), the
+  `ParametricTranspositionDesign` and the layout (`annual` strata through `generate_sst_fixed_quota` with
+  `fixed-quota-annual`, or `poisson` years through `generate_sst_poisson_years`), with `below_threshold`
+  `empirical` by default. Optional outputs `rainfall_curves` (`parametric_rainfall_curves` on the basin and the
+  watershed) and `parent_record`. Sample payload `sample-events-parametric` and its compute manifest. Needs the
+  Stochastics commit that adds `parent.change_points` to the study options.
 - **Fragility capacities in `sample-events`.** The optional `fragility` attribute declares structures that can fail
   (token, inline response curves or a curve file of the new `fragility_curves` input, failure modes, segment and
   sites) and a design; `stochastics.recipe.fragility.add_fragility` then writes one capacity uniform per structure

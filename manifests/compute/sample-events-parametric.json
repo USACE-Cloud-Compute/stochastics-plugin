@@ -1,0 +1,113 @@
+{
+  "manifest_name": "stochastics-sample-events-parametric",
+  "plugin_definition": "stochastics-plugin-local",
+  "command": [
+    "stochastics-plugin",
+    "run"
+  ],
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": {
+    "payload_attributes": {
+      "study": "six-storm-fixture",
+      "scenario": "baseline",
+      "output_root": "simulations"
+    },
+    "data_sources": [
+      {
+        "name": "catalog",
+        "paths": {
+          "default": "{ATTR::scenario}/data/catalog/synthetic-six-storm.pyhcatlg"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "watershed",
+        "paths": {
+          "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "transposition_domain",
+        "paths": {
+          "default": "{ATTR::scenario}/data/geometry/transposition-domain.geojson"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "name": "recipe",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/parametric/recipe"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "recipe_slices",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/parametric/slices"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "rainfall_curves",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/parametric/rainfall-curves.json"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "parent_record",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/parametric/parent.json"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Plan a parametric run: a stated GPD over 2 mm at 1.5 exceedances a year, its annual law in four strata of five synthetic years each on the six-storm fixture's patterns (the catalog re-rated to the parent's rate), with the recipe's rainfall-frequency curves and the parent's record, cut into slices of four event jobs, job 0 numbered 1. Later CC events find its marker and skip.",
+      "attributes": {
+        "transposition_generator": "parametric",
+        "parametric": "{\"parent\": {\"kind\": \"user\", \"user\": {\"form\": \"pot-gpd\", \"threshold\": 2.0, \"scale\": 3.0, \"shape\": 0.1, \"rate\": 1.5}}, \"scope\": \"annual\", \"events_per_stratum\": 5, \"depth_units\": \"mm\", \"band_ends\": [0.5, 1.0], \"magnitude\": {\"type\": \"MagnitudeStratification\", \"min_aep\": 0.0001, \"max_aep\": 0.99, \"number_of_bins\": 4, \"scale\": \"normal\", \"rule\": \"uniform_in_probability\", \"skip_event_aep\": null}, \"rainfall_curves_aeps\": [0.5, 0.2, 0.1, 0.04, 0.02, 0.01, 0.002, 0.001]}",
+        "master_seed": "4242",
+        "time_step_hours": "1",
+        "window_steps": "5",
+        "critical_duration_hours": "1",
+        "unit_system": "Metric",
+        "polygon_coordinate_reference_system": "TEST",
+        "first_event_number": "1",
+        "events_per_slice": "4"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ],
+  "retry_attempts": 1,
+  "job_timeout": 1800,
+  "tags": {
+    "plugin": "stochastics-plugin",
+    "action": "sample-events"
+  }
+}

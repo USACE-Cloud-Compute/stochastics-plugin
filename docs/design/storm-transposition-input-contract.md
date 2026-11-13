@@ -28,6 +28,7 @@ minimum `window_steps` is 2.
 | `iid-events` | `recipe.sst.generate_sst_iid` over `sampling.events.create_event_sampler` | `sst-iid` | `iid-event` | PointEstimate |
 | `annual-maxima` | `recipe.sst.generate_sst_annual_maxima` over the same sampler (a parent is required) | `sst-annual-maxima` | `annual-maximum` | PointEstimate |
 | `parent-events` | `recipe.sst.generate_sst_parent_events` over `sampling.parent_strata.create_parent_sampler` | `sst-parametric` | `parent_strata.weight_scope` | PointEstimate |
+| `parametric` | `recipe.study.resolve_parent` of `parametric.parent`, then `recipe.sst.generate_sst_fixed_quota(..., weight_scope="fixed-quota-annual")` (`scope: annual`) or `recipe.sst.generate_sst_poisson_years` (`scope: poisson`) over its `ParametricTranspositionDesign` | `sst-parametric` | `fixed-quota-annual` or `iid-event` | PointEstimate |
 
 ### 2.1 Fixed-quota designs
 
@@ -59,6 +60,22 @@ parent's critical duration with one. A plain sampler (no parent, one band, no pr
 with unit likelihood ratios; band proposals and the parent strata are importance sampling with likelihood-ratio
 weights, and the fixed-quota parent scopes are stratified quadrature.
 
+### 2.3 The parametric generator
+
+| Attribute | Content |
+|---|---|
+| `parametric.parent` | the study options' `parent` block (`ParentSettings`): `kind` `user` (`user`: `annual` family and parameters, or `pot-gpd` threshold, scale, shape and rate), `catalog-pooled-gpd` (`threshold` or `score-test` with `threshold_candidates`, `season`, `change_points`) or `regional` (`regional_family`, `regional_simulation`, and beside the block `regional_ratios`, `basin_index`, `homogeneity_simulations`, `homogeneity_seed`); `below_threshold` |
+| `parametric.scope` | `annual` with `magnitude` and `events_per_stratum`, or `poisson` with `synthetic_years` (`magnitude` optional) |
+| `parametric.depth_units`, `band_ends`, `scaling_mode`, `pattern_depth_exponent`, `minimum_pattern_depth` | the design (`minimum_pattern_depth` defaults to the pooled parent's threshold, else 0) |
+| `parametric.rainfall_curves_aeps` | the AEP grid of the `rainfall_curves` output |
+| input `site_maxima` | regional parents: the sites' annual maxima (CSV, a header row of years, one row per site, empty for a year without a positive maximum); the region's ratios come from them (`stochastics.region.homogeneity`) and `auto` chooses the family by Z on them |
+| outputs `rainfall_curves`, `parent_record` | `parametric_rainfall_curves` on the basin and the watershed (`stochastics-plugin.parametric-rainfall-curves` 1.0), and the parent's record |
+
+A peaks-over-threshold parent binds the catalog re-rated to its exceedance rate (`BasinParentFit.rated_catalog`, or
+`StormCatalog.with_arrival_rate` for a stated `pot-gpd`) with kernels prepared on it, and passes the catalog's own
+storm rate as `storm_rate`. A regional parent without `basin_index` reads the index from the exact SST curve of the
+binding's kernels (`prepare_exact_rainfall_curve`). The streams are the generators' own at `master_seed`.
+
 ## 3. Seeds and cloud compute
 
 - `master-seed` (the only seed source): one job writes the whole run. The fixed-quota designs draw the driver's
@@ -81,6 +98,8 @@ weights, and the fixed-quota parent scopes are stratified quadrature.
 | `parent_strata.proposal_probabilities` with a fixed-quota scope; a fixed-quota parent scope with `synthetic_years`; not exactly one of `event_count` and `synthetic_years` | `ConfigurationError` |
 | a parent, stratification or sampler the engine refuses (for example a fixed-quota `event_count` that is not a multiple of the bin count), at generation | `ConfigurationError` |
 | an `event_manifest` output with an event-sampler generator (the view lists the fixed-quota designs' events), at run start | `ConfigurationError` |
+| `parametric` outside its generator; with it, `uncertainty_mode` other than PointEstimate, `catalog_uncertainty`, an attribute of the other generators, the other scope's count, a regional key under another kind, or a parent `SstOptions` refuses | `ConfigurationError` |
+| a regional parent with both or neither of `regional_ratios` and `site_maxima`, or `auto` without `site_maxima`; a malformed `site_maxima`; a parent, fit, design or generation the engine refuses; the event-manifest view (at run start) | `ConfigurationError` |
 
 ## 5. Downstream
 

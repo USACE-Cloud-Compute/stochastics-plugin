@@ -24,9 +24,10 @@ The mathematics of every family is on the Stochastics technical reference pages.
 | `iid-events` | `event_sampler`: IID storm occurrences over Poisson synthetic years (`synthetic_years`) or a fixed `event_count` | `iid-event` | `PointEstimate` |
 | `annual-maxima` | `event_sampler`: one annual draw per synthetic year (`below_threshold` required) | `annual-maximum` | `PointEstimate` |
 | `parent-events` | `event_sampler` with `parent_strata`: parent-first stratified magnitudes | the strata's scope | `PointEstimate` |
+| `parametric` | `parametric`: a resolved parent (`user`, `catalog-pooled-gpd` or `regional`) and its `ParametricTranspositionDesign`, see [Parametric storm transposition](#parametric-storm-transposition) | `fixed-quota-annual` (`scope: annual`) or `iid-event` (`scope: poisson`) | `PointEstimate` |
 
 Inputs: `catalog`, `watershed`, `transposition_domain`, optional `prepared` (the `prepare` cache; without it the
-kernels are prepared in the job) and `seeds`. Grid attributes: `time_step_hours` (every storm's step must equal
+kernels are prepared in the job) and `seeds`; the parametric generator also takes `site_maxima`. Grid attributes: `time_step_hours` (every storm's step must equal
 it), `window_steps`, `critical_duration_hours` (an integral multiple of the step), `antecedent_offset_steps`,
 `unit_system`. Index 0 of the window is the start instant, so the critical duration, and the antecedent offset plus
 the longest storm, must each fit in `window_steps - 1` steps. `basin_hit_probability` gives the annualizing rate `lambda_basin = p * operative arrival rate`;
@@ -57,6 +58,72 @@ events below `minimum_basin_depth` are sampled non-exceeding draws (status 2).
 
 `payloads/sample-events-iid.payload.json` runs the IID event sampler; `payloads/sample-events-plan.payload.json`
 plans a cloud-compute run (the recipe and its slices, section [Cloud compute](#cloud-compute)).
+
+### Parametric storm transposition
+
+`transposition_generator: parametric` keeps the catalog's storms as patterns and takes each synthetic event's
+basin-average depth from a parent distribution (Stochastics guide *Parametric storm transposition*). The
+`parametric` attribute holds the parent, the design and the layout:
+
+| Key | Content |
+|---|---|
+| `parent` | the study options' `parent` block (`stochastics.recipe.options.ParentSettings`), resolved by `stochastics.recipe.study.resolve_parent` at `critical_duration_hours`; see the kinds below |
+| `scope` | `annual`: strata of the annual non-exceedance, `events_per_stratum` synthetic years in each stratum of `magnitude` (`generate_sst_fixed_quota`, weight scope `fixed-quota-annual`); `poisson`: `synthetic_years` Poisson years of the parent's events, `magnitude` optional (`generate_sst_poisson_years`, weight scope `iid-event`) |
+| `depth_units` | `in` or `mm`: the catalog's depth units, the parent's |
+| `band_ends`, `scaling_mode`, `pattern_depth_exponent`, `minimum_pattern_depth` | the `ParametricTranspositionDesign` of the parent; `minimum_pattern_depth` defaults to the pooled parent's threshold, else 0 |
+| `rainfall_curves_aeps` | the AEP grid of the optional `rainfall_curves` output |
+
+The parent kinds:
+
+| `parent.kind` | Keys | What it is |
+|---|---|---|
+| `user` | `user`: `{form: annual, family, parameters}` (a family of `pynumerics.distributions.FAMILIES` with named parameters, KappaFour included) or `{form: pot-gpd, threshold, scale, shape, rate}` | a stated annual law, or a GPD over a threshold at a Poisson rate whose annual law is its Madsen GEV |
+| `catalog-pooled-gpd` | `threshold` (a depth, or `score-test` with `threshold_candidates`), `season` (`pooled` or `seasonal`), `change_points` (`[K1, K2]` water-year block days, `seasonal` only) | `fit_basin_parent` on the catalog's pooled (storm, placement) pairs at the critical duration; the seasonal form's annual law is the `CompetingRisks` maximum of its seasons' GEVs |
+| `regional` | `regional_family` (`auto`, `GLO`, `GEV`, `GNO`, `PE3` or `KappaFour`), `regional_simulation`, `regional_ratios` (`l_cv`, `t3`, `t4`) or the `site_maxima` input, `basin_index`, `homogeneity_simulations`, `homogeneity_seed` | a homogeneous region's growth curve times the basin index; `auto` chooses the family by Hosking and Wallis's Z on `site_maxima`; the index defaults to the exact SST curve's mean annual maximum; recorded `unqualified` |
+
+Every kind takes `below_threshold`: `empirical` (the default: each year also holds the catalog's own pairs below the
+threshold at their catalog rates), `zero-event`, or `scale` (`annual` only). A peaks-over-threshold parent (the pooled
+fit, or a stated `pot-gpd`) is bound to the catalog re-rated to its exceedance rate, with the catalog's own storm
+rate kept for the `empirical` rule, as the Stochastics guide binds it; the kernels bind the watershed as their one
+sub-basin. `site_maxima` is a CSV with a header row naming the years and one row per site, an empty cell for a
+year without a positive maximum. The recipes are `PointEstimate` recipes laid over synthetic years (`year_id`), so
+they take `minimum_basin_depth`, `recipe_slices` and `fragility`; the event-manifest view is refused.
+
+The optional outputs: `rainfall_curves` (JSON, contract `stochastics-plugin.parametric-rainfall-curves` 1.0) holds
+`stochastics.recipe.parametric.parametric_rainfall_curves` on the basin and the watershed at the critical duration
+(`scales`, `aeps`, `level_at_aep`, `levels`, `aep_at_level`, `standard_error`, the `scale_factors` by AEP, the
+deepest pair's depth and the shares of the parent's rate above it, the `recipe_fingerprint` and the parent's
+record), the rainfall check of the recipe before routing; it reads the recipe the run writes and does not change it.
+`parent_record` (JSON) holds the resolved parent's record: its definition and below-threshold rule, and the fit with
+its threshold selection, or the regional family's selection and index.
+
+`payloads/sample-events-parametric.payload.json` (abridged; the compute manifest
+`manifests/compute/sample-events-parametric.json` plans the same run): a stated GPD over 2 mm at 1.5 exceedances a
+year in four annual strata of five synthetic years each, with the curves and the parent's record.
+
+```json
+{
+  "outputs": [
+    {"name": "recipe", "paths": {"default": "{ATTR::scenario}/{ATTR::output_root}/recipes/parametric/recipe"}, "store_name": "FFRD"},
+    {"name": "recipe_slices", "paths": {"default": "{ATTR::scenario}/{ATTR::output_root}/recipes/parametric/slices"}, "store_name": "FFRD"},
+    {"name": "rainfall_curves", "paths": {"default": "{ATTR::scenario}/{ATTR::output_root}/recipes/parametric/rainfall-curves.json"}, "store_name": "FFRD"},
+    {"name": "parent_record", "paths": {"default": "{ATTR::scenario}/{ATTR::output_root}/recipes/parametric/parent.json"}, "store_name": "FFRD"}
+  ],
+  "actions": [
+    {"name": "sample-events", "type": "sample-events", "attributes": {
+      "transposition_generator": "parametric",
+      "parametric": "{\"parent\": {\"kind\": \"user\", \"user\": {\"form\": \"pot-gpd\", \"threshold\": 2.0, \"scale\": 3.0, \"shape\": 0.1, \"rate\": 1.5}}, \"scope\": \"annual\", \"events_per_stratum\": 5, \"depth_units\": \"mm\", \"band_ends\": [0.5, 1.0], \"magnitude\": {\"type\": \"MagnitudeStratification\", \"min_aep\": 0.0001, \"max_aep\": 0.99, \"number_of_bins\": 4, \"scale\": \"normal\", \"rule\": \"uniform_in_probability\", \"skip_event_aep\": null}, \"rainfall_curves_aeps\": [0.5, 0.2, 0.1, 0.04, 0.02, 0.01, 0.002, 0.001]}",
+      "master_seed": "4242", "time_step_hours": "1", "window_steps": "5", "critical_duration_hours": "1",
+      "unit_system": "Metric", "polygon_coordinate_reference_system": "TEST", "first_event_number": "1",
+      "events_per_slice": "4"}}
+  ]
+}
+```
+
+A fitted parent of the catalog's own pairs replaces `parent` with, for example,
+`{"kind": "catalog-pooled-gpd", "threshold": "score-test", "threshold_candidates": [1.0, 1.5, 2.0, 2.5],
+"season": "seasonal"}` and `scope: poisson` with `synthetic_years`. The fit needs at least ten storms with a pair
+above the threshold (per season when seasonal); the six-storm fixture has too few and is refused.
 
 ## Rainfall frequency (Mode 2)
 
@@ -214,6 +281,8 @@ values and an event job reads to select its job; a file in the Go `event_seed`/`
 | `recipe` | the recipe directory (`recipe.json` and its Parquet members) |
 | `recipe_slices` | optional: the slice directory (`index.json` and `slice-<s>.parquet`), see [Cloud compute](#cloud-compute) |
 | `event_manifest` | optional, fixed-quota storm transposition: the event-manifest view of each realization (`realization-<r>.events.parquet` and `.csv`) |
+| `rainfall_curves` | optional, parametric storm transposition: the recipe's rainfall-frequency curves by scale (JSON) |
+| `parent_record` | optional, parametric storm transposition: the resolved parent's record (JSON) |
 
 ## Refusals
 
@@ -225,6 +294,11 @@ All before any input is fetched, exit 2 unless noted:
   a job size or slice size the recipe cannot be cut into, or a single-pass plan above the row limit unchunked;
 - the event-sampler generators with `FullUncertainty`, `Predictive` or `catalog_uncertainty` (a [stub](../stubs.md));
 - `event_manifest` with an event-sampler generator (the view lists fixed-quota events only);
+- the parametric generator outside a `PointEstimate` recipe without catalog uncertainty, with an attribute of
+  another generator, with the other scope's count, with a regional key under another parent kind, or with a
+  parent the study options refuse; at run time a regional parent with both or neither of `regional_ratios` and
+  `site_maxima` (or `auto` without `site_maxima`), a malformed `site_maxima`, the event-manifest view, and any
+  refusal of the resolution, the fit (for example too few storms above the threshold), the design or the generator;
 - `fragility` in `FullUncertainty`, a structure with both or neither of `curves` and `source`, a `source` key its
   format does not take or a required key it lacks; at run time a recipe without synthetic years, a
   `fragility_curves` path, location or failure mode that is missing, a `fragility_curves` input without
