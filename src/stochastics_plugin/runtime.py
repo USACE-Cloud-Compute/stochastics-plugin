@@ -505,6 +505,18 @@ def _kinds(schema: Mapping[str, Any], section: str) -> tuple[dict[str, dict[str,
     return kinds, list(block.get("required", []))
 
 
+def _open_kinds(schema: Mapping[str, Any], section: str) -> dict[str, str]:
+    """Return data source name to the kind of every path key it takes beyond its listed ones.
+
+    A data source whose schema gives ``additionalProperties`` a schema (with ``x-kind``) takes path keys the payload
+    chooses, one per file (the ``fragility_curves`` input of ``sample-events``: one curve file per path key).
+    """
+    block = schema.get("properties", {}).get(section, {})
+    return {name: source["additionalProperties"].get("x-kind", "file")
+            for name, source in block.get("properties", {}).items()
+            if isinstance(source.get("additionalProperties"), Mapping)}
+
+
 def _merged_attributes(payload: Any, action: Any, schema: Mapping[str, Any]) -> dict[str, Any]:
     """Return the action's attributes, filled from the payload's attributes for any declared one it omits."""
     declared = schema.get("properties", {}).get("attributes", {}).get("properties", {})
@@ -617,6 +629,9 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
     output_kinds, _ = _kinds(schema, "outputs")
     document = validate_action(spec, payload, action, resolver)
     declared_inputs, declared_outputs = document["inputs"], document["outputs"]
+    for name, kind in _open_kinds(schema, "inputs").items():
+        for path_key in declared_inputs.get(name, {}):
+            input_kinds[name].setdefault(path_key, kind)
     attributes = document["attributes"]
     workers = resolve_workers(attributes, env, cgroup_root)
     threads = limit_numba_threads(compute_threads(workers.limits), env)

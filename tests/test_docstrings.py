@@ -38,6 +38,7 @@ MODULES = (
     "stochastics_plugin.actions._engine",
     "stochastics_plugin.actions._chain_export",
     "stochastics_plugin.actions._chains",
+    "stochastics_plugin.actions._fragility",
     "stochastics_plugin.actions._mode1",
     "stochastics_plugin.actions._mode2",
     "stochastics_plugin.actions._rainfall_export",

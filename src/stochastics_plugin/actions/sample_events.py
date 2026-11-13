@@ -21,8 +21,11 @@ The families (``recipe_design_family``), one entry each of ``FAMILIES``:
 
 Both frequency families take secondary sources (``secondaries``; ``stochastics_plugin.actions._secondaries``,
 ``docs/design/secondaries-input-contract.md``): their decisions join the primary recipe through
-``stochastics.recipe.secondaries.add_secondaries``. A further family is one more ``FAMILIES`` entry with its
-precheck and generator, and one more value of the schema's ``recipe_design_family``.
+``stochastics.recipe.secondaries.add_secondaries``. A recipe laid over synthetic years takes fragility structures
+(``fragility``, the optional ``fragility_curves`` input; ``stochastics_plugin.actions._fragility``): each
+structure's per-year capacity uniforms join the recipe through ``stochastics.recipe.fragility.add_fragility``. A
+further family is one more ``FAMILIES`` entry with its precheck and generator, and one more value of the schema's
+``recipe_design_family``.
 
 The recipe is written with ``stochastics.recipe.parquet.write_recipe``.
 
@@ -42,7 +45,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from stochastics_plugin.actions import _chains, _mode1, _mode2, _secondaries, _sst_events
+from stochastics_plugin.actions import _chains, _fragility, _mode1, _mode2, _secondaries, _sst_events
 from stochastics_plugin.actions._engine import bind_geometry, design_sub_basins, storm_dates
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
@@ -100,6 +103,7 @@ def precheck(attributes: dict[str, Any]) -> None:
                                  f"{family!r}.")
     FAMILIES[family].precheck(attributes)
     _secondaries.precheck(attributes)
+    _fragility.precheck(attributes)
 
 
 def _precheck_storm_transposition(attributes: dict[str, Any]) -> None:
@@ -242,6 +246,7 @@ def run(context: ActionContext) -> None:
     recipe, binding = FAMILIES[a["recipe_design_family"]].generate(context)
     if a["recipe_design_family"] in _FREQUENCY_FAMILIES:
         recipe = _secondaries.apply(context, recipe)
+    recipe = _fragility.apply(context, recipe)
     recipe = _check_plan(a, recipe)
     with refusals("writing the recipe"):
         manifest = write_recipe(context.output("recipe"), recipe)

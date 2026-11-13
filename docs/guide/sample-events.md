@@ -109,6 +109,54 @@ chain method is `block` (`block_steps`), `stationary` (`mean_block_steps`) or `k
 year-block record variants. `payloads/chain.payload.json` and `payloads/chain-continuous.payload.json` are worked
 examples.
 
+## Fragility capacities
+
+Structures that can fail (dams, levees, breach sites) are declared in the optional `fragility` attribute. After the
+generator has written the recipe, `stochastics.recipe.fragility.add_fragility` decides one capacity uniform per
+structure and synthetic year and repeats it on every event of the year, so a year fails when any of its events
+reaches the year's capacity. The recipe must be a single pass laid over synthetic years (`year_id`), for example
+`iid-events` or `parent-events` with `synthetic_years`, or `annual-maxima`; any other recipe is refused (exit 2).
+
+| Key | Content |
+|---|---|
+| `design` | `independent` (default: one uniform per structure for its failure modes combined by De Morgan's rule), `competing-risks` (one uniform per failure mode), `segment-pick-one` (one breach site of each levee segment per year, at the full segment curve), `segment-downscale` (every site at the downscaled segment curve) |
+| `master_seed` | optional; the run's `master_seed` by default |
+| `structures` | each with its content `token` (for a Hydrologics reservoir, the reservoir's own content token), and either `curves` (inline `stochastics.fragility.response-curve` 1.0 records) or `source` (a file of the `fragility_curves` input); `segment` and `sites` for the segment designs |
+
+A `source` names the file's `format`, its `path_key` in `fragility_curves` (default `default`) and a `location`:
+
+| `format` | Reader | Keys |
+|---|---|---|
+| `plugin` | `read_plugin_curves`: the fragility-curve plugin's model JSON or location CSV; the curves of `location` | `load_units` (`ft`, `m` or `percent-height`); optional `modes`, a subset of the location's failure modes |
+| `system-response` | `read_system_response`: the mean curves of a System-Response analysis | `modes` (the curve names, for example `systemResponseCurve`); optional `load_units` (read from `unitSystem` otherwise) |
+| `hydrologics-srf` | `read_hydrologics_srf`: a `SystemResponseFunction` XML element, or an element holding one such as a `ReservoirModel` | `load_units` (`ft` or `m`) |
+
+`fragility_curves` takes one file per path key, named by the payload. The recipe gains the columns
+`u__Fragility:<token>` (`u__Fragility:<token>.<mode>` under `competing-risks`) and `fragility_location__<segment>`
+(`segment-pick-one`), Stochastics contracts Section 30.13. The Hydrologics recipe replay reads the combined
+`u__Fragility:<token>` column of a reservoir with a fragility curve; the segment columns are for external consumers.
+Slices carry the columns unchanged, so every event job reads its year's uniform. The uniforms live in the recipe and
+its slices only: `export-event`'s HEC-HMS products (`storms.csv`, the `.met` file, DSS) do not carry them, because
+HEC-HMS has no fragility input; a consumer that triggers breaches reads them from the recipe.
+
+`payloads/sample-events-fragility.payload.json` (abridged; the compute manifest
+`manifests/compute/sample-events-fragility.json` plans the same run): ten Poisson synthetic years of the IID event
+sampler, a dam with an inline curve and a levee location with two failure modes read from the fragility-curve
+plugin model.
+
+```json
+{
+  "inputs": [
+    {"name": "fragility_curves", "paths": {"levees": "{ATTR::scenario}/data/fragility/fragility-curves.json"}, "store_name": "FFRD"}
+  ],
+  "actions": [
+    {"name": "sample-events", "type": "sample-events", "attributes": {
+      "transposition_generator": "iid-events", "synthetic_years": "10", "master_seed": "12345",
+      "fragility": "{\"design\": \"independent\", \"structures\": [{\"token\": \"133277878bd6be85ba410b8b7ff7a3ce6bf9c71ff2d0fa0a3e41d8949a1ba945#0\", \"curves\": [{\"contract\": \"stochastics.fragility.response-curve\", \"version\": \"1.0\", \"kind\": \"system-response\", \"load_units\": \"m\", \"structure\": \"Dam\", \"mode\": null, \"toe\": null, \"top\": null, \"loads\": [300.0, 304.0, 308.0], \"probabilities\": [0.0, 0.3, 1.0]}]}, {\"token\": \"81f37a6b9784c5ef5993c8673f5eb510419b46bd720d2347dd036e2064d2dd54#0\", \"source\": {\"format\": \"plugin\", \"path_key\": \"levees\", \"location\": \"Levee A\", \"load_units\": \"ft\"}}]}"}}
+  ]
+}
+```
+
 ## Modes and seeds
 
 | Attribute | Values |
@@ -177,6 +225,10 @@ All before any input is fetched, exit 2 unless noted:
   a job size or slice size the recipe cannot be cut into, or a single-pass plan above the row limit unchunked;
 - the event-sampler generators with `FullUncertainty`, `Predictive` or `catalog_uncertainty` (a [stub](../stubs.md));
 - `event_manifest` with an event-sampler generator (the view lists fixed-quota events only);
+- `fragility` in `FullUncertainty`, a structure with both or neither of `curves` and `source`, a `source` key its
+  format does not take or a required key it lacks; at run time a recipe without synthetic years, a
+  `fragility_curves` path, location or failure mode that is missing, a `fragility_curves` input without
+  `fragility`, and any refusal of a curve reader or of `add_fragility`;
 - the contract refusals: see each input contract's refusal section. A value the rainfall- or volume-frequency
   generator cannot represent (an unrepresentable quantile or scale factor) exits 6; an unreadable or inconsistent input exits 3.
 

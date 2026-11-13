@@ -29,6 +29,8 @@ def seed_store(store_root: Path) -> Path:
     shutil.copyfile(FIXTURE / "synthetic-six-storm.pyhcatlg", data / "catalog" / "synthetic-six-storm.pyhcatlg")
     for name in ("watershed.geojson", "transposition-domain.geojson"):
         shutil.copyfile(FIXTURE / name, data / "geometry" / name)
+    (data / "fragility").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(FIXTURE / "fragility-curves.json", data / "fragility" / "fragility-curves.json")
     (store / OUTPUT).mkdir(parents=True, exist_ok=True)
     shutil.copyfile(FIXTURE / "seeds.json", store / OUTPUT / "seeds.json")
     return store
