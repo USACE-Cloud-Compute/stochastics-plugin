@@ -21,8 +21,9 @@ basin-average depth from a parent distribution (Stochastics guide *Parametric st
 
   and ``below_threshold`` (``empirical``, ``zero-event`` or ``scale``).
 - the design: ``stochastics.transposition.designs.ParametricTranspositionDesign`` of the parent's definition
-  (``depth_units``, ``band_ends``, ``scaling_mode``, ``magnitude``, ``pattern_depth_exponent`` and
-  ``minimum_pattern_depth``, by default the pooled parent's threshold and 0 otherwise);
+  (``depth_units``, ``band_ends``, ``scaling_mode``, ``magnitude``, ``pattern_depth_exponent``,
+  ``minimum_pattern_depth``, by default the pooled parent's threshold and 0 otherwise, ``pattern_pairing``, ``knn``
+  by default or ``rank-band``, and ``pattern_neighbours``, 50 by default);
 - the layout ``scope``: ``annual``, ``generate_sst_fixed_quota(..., weight_scope="fixed-quota-annual")`` over the
   strata of ``magnitude`` with ``events_per_stratum`` synthetic years each, or ``poisson``,
   ``generate_sst_poisson_years`` over ``synthetic_years`` Poisson years.
@@ -321,7 +322,9 @@ def _design(block: dict[str, Any], resolved: ResolvedParent) -> Any:
             resolved.parent.definition, block["depth_units"], [float(x) for x in block["band_ends"]],
             scaling_mode=block.get("scaling_mode", "entire_pattern"), magnitude=magnitude,
             pattern_depth_exponent=float(block.get("pattern_depth_exponent", 0.0)),
-            minimum_pattern_depth=float(block.get("minimum_pattern_depth", resolved.minimum_pattern_depth)))
+            minimum_pattern_depth=float(block.get("minimum_pattern_depth", resolved.minimum_pattern_depth)),
+            pattern_pairing=block.get("pattern_pairing", "knn"),
+            pattern_neighbours=int(block.get("pattern_neighbours", 50)))
 
 
 def _plain(value: Any) -> Any:

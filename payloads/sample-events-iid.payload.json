@@ -57,7 +57,7 @@
       "description": "Generate the point-estimate recipe of 12 IID storm occurrences of the parametric event sampler.",
       "attributes": {
         "transposition_generator": "iid-events",
-        "event_sampler": "{\"depth_units\": \"mm\", \"band_ends\": [0.5, 1.0], \"parent\": {\"type\": \"RainfallParentDefinition\", \"version\": 1, \"interpretation\": \"pot_gpd\", \"critical_duration_hours\": 1.0, \"depth_units\": \"mm\", \"reference_arrival_rate\": 7.25, \"distribution\": {\"family\": \"GeneralizedPareto\", \"parameters\": [1.0, 5.0, -0.1]}}}",
+        "event_sampler": "{\"depth_units\": \"mm\", \"band_ends\": [0.5, 1.0], \"pattern_neighbours\": 3, \"parent\": {\"type\": \"RainfallParentDefinition\", \"version\": 1, \"interpretation\": \"pot_gpd\", \"critical_duration_hours\": 1.0, \"depth_units\": \"mm\", \"reference_arrival_rate\": 7.25, \"distribution\": {\"family\": \"GeneralizedPareto\", \"parameters\": [1.0, 5.0, -0.1]}}}",
         "event_count": "12",
         "master_seed": "12345",
         "time_step_hours": "1",

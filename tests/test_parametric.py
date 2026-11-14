@@ -43,8 +43,13 @@ REGIONAL = {"kind": "regional", "regional_family": "GEV", "regional_ratios": {"l
 """A stated regional growth curve times a stated index."""
 
 
+NEIGHBOURS = 3
+"""``pattern_neighbours`` of the tests' kNN designs: the six-storm fixture holds fewer than the default 50 storms."""
+
+
 def _block(parent: dict[str, Any], scope: str = "annual", **extra: Any) -> dict[str, Any]:
-    block: dict[str, Any] = {"parent": parent, "scope": scope, "depth_units": "mm", "band_ends": [0.5, 1.0], **extra}
+    block: dict[str, Any] = {"parent": parent, "scope": scope, "depth_units": "mm", "band_ends": [0.5, 1.0],
+                             "pattern_neighbours": NEIGHBOURS, **extra}
     if scope == "annual":
         block.setdefault("magnitude", MAGNITUDE)
         block.setdefault("events_per_stratum", 3)
@@ -130,7 +135,9 @@ def _engine(block: dict[str, Any], catalog: Any, kernels: Any, *, domain: Any = 
     magnitude = MagnitudeStratification.from_dict(block["magnitude"]) if "magnitude" in block else None
     minimum = parent.fit.minimum_pattern_depth if parent.fit is not None else 0.0
     design = ParametricTranspositionDesign(parent.definition, "mm", block["band_ends"], magnitude=magnitude,
-                                           minimum_pattern_depth=minimum)
+                                           minimum_pattern_depth=minimum,
+                                           pattern_pairing=block.get("pattern_pairing", "knn"),
+                                           pattern_neighbours=block.get("pattern_neighbours", 50))
     grid = GridDeclaration(*GRID, unit_system="Metric")
     rule = block["parent"].get("below_threshold", "empirical")
     if block["scope"] == "annual":
@@ -175,6 +182,27 @@ def test_a_stated_parent_writes_the_engines_recipe(store, tmp_path: Path, parent
     assert ours.manifest.fingerprint == engine.manifest.fingerprint
     assert ours.manifest.weight_scope == ("fixed-quota-annual" if scope == "annual" else "iid-event")
     assert outcome.summary["parametric_parent"]["kind"] == parent["kind"]
+
+
+@pytest.mark.parametrize("pairing", ["knn", "rank-band"])
+def test_the_pattern_pairing_reaches_the_design_and_its_recipe(store, tmp_path: Path, pairing: str) -> None:
+    # Arrange
+    store_root, seeded = store
+    block = _block(ANNUAL_GEV, pattern_pairing=pairing)
+
+    # Act
+    _run(_payload(block), store_root, tmp_path / "work")
+
+    # Assert: the engine's recipe under the same pairing; a kNN design records it, a rank-band design does not
+    catalog, kernels = _six_storm()
+    ours = _recipe(seeded)
+    assert ours.manifest.fingerprint == _engine(block, catalog, kernels).manifest.fingerprint
+    design = ours.manifest.configuration["design"]
+    if pairing == "knn":
+        assert (design["pattern_pairing"], design["pattern_neighbours"]) == ("knn", NEIGHBOURS)
+        assert "diag__donor_storm_count" in ours.events().columns
+    else:
+        assert "pattern_pairing" not in design and "diag__donor_storm_count" not in ours.events().columns
 
 
 def test_a_regional_parent_chooses_its_family_from_the_site_maxima(store, tmp_path: Path) -> None:
@@ -242,7 +270,8 @@ def test_the_rainfall_curves_read_the_recipe_without_changing_it(store, tmp_path
     options = SstOptions.from_dict({"critical_duration_hours": GRID[2], "parent": ANNUAL_GEV})
     parent = resolve_parent(options, catalog=catalog, domain=None, depth_units="mm")
     design = ParametricTranspositionDesign(parent.definition, "mm", [0.5, 1.0],
-                                           magnitude=MagnitudeStratification.from_dict(MAGNITUDE))
+                                           magnitude=MagnitudeStratification.from_dict(MAGNITUDE),
+                                           pattern_neighbours=NEIGHBOURS)
     engine = parametric_rainfall_curves(design, catalog, kernels, grid=GridDeclaration(*GRID, unit_system="Metric"),
                                         scope="annual", master_seed=4242, events_per_stratum=3, aeps=[0.5, 0.1, 0.01],
                                         sub_basin_names=["watershed"])
@@ -318,7 +347,8 @@ def test_the_pooled_catalog_parent_is_fitted_and_binds_the_rerated_catalog(store
     resolved = resolve_parent(options, catalog=catalog, domain=None, depth_units="mm", kernels=kernels)
     rated = resolved.fit.rated_catalog(catalog)
     design = ParametricTranspositionDesign(resolved.definition, "mm", [0.5, 1.0],
-                                           minimum_pattern_depth=resolved.fit.minimum_pattern_depth)
+                                           minimum_pattern_depth=resolved.fit.minimum_pattern_depth,
+                                           pattern_neighbours=NEIGHBOURS)
     engine = generate_sst_poisson_years(
         design, rated,
         ResponseKernels(rated, kernels.watershed, kernels.placement_region, [kernels.watershed]).prepare(),
@@ -382,6 +412,7 @@ def test_the_sample_payload_writes_the_engines_recipe(store, tmp_path: Path) -> 
     (_block(ANNUAL_GEV), {"events_per_stratum": "3"}, "belong to the other storm-transposition generators"),
     (_block(ANNUAL_GEV), {"basin_hit_probability": "0.5"}, "basin_hit_probability"),
     (_block(ANNUAL_GEV, synthetic_years=10), {}, "belongs to scope poisson"),
+    (_block(ANNUAL_GEV, pattern_neighbours=7), {}, "pattern_neighbours"),
     (_block({**ANNUAL_GEV, "season": "seasonal"}), {}, "parent.season"),
     (_block({**ANNUAL_GEV, "basin_index": 3.0}), {}, "belongs to a regional parent"),
     (_block({"kind": "user", "user": {"form": "annual", "family": "GeneralizedExtremeValue", "parameters": [1.0]}}),
@@ -393,7 +424,7 @@ def test_the_sample_payload_writes_the_engines_recipe(store, tmp_path: Path) -> 
     (_block({**POT_GPD, "below_threshold": "scale"}, "poisson"), {}, "scale"),
 ], ids=["pooled-too-few-storms", "full-uncertainty", "fixed-quota-count", "hit-probability", "other-scope-count",
         "season-of-user", "index-of-user", "parameter-count", "change-points-pooled", "regional-without-region",
-        "regional-auto-without-sites", "scale-under-poisson"])
+        "regional-auto-without-sites", "scale-under-poisson", "neighbours-above-storms"])
 def test_parametric_refusals_exit_2(store, tmp_path: Path, block: dict, attributes: dict, match: str) -> None:
     store_root, seeded = store
     with pytest.raises(ConfigurationError, match=match) as raised:
@@ -426,8 +457,10 @@ def test_the_parametric_generator_refuses_the_event_manifest_view(store, tmp_pat
     (_block({**ANNUAL_GEV, "threshold_count": 3}), "threshold_count"),
     ({**_block(ANNUAL_GEV), "scope": "monthly"}, "scope"),
     (_block({**ANNUAL_GEV, "change_points": [0, 400]}), "change_points"),
+    (_block(ANNUAL_GEV, pattern_pairing="nearest"), "pattern_pairing"),
+    (_block(ANNUAL_GEV, pattern_neighbours=0), "pattern_neighbours"),
 ], ids=["null-magnitude", "missing-magnitude", "kind-none", "unknown-parent-key", "unknown-scope",
-        "change-points-range"])
+        "change-points-range", "unknown-pairing", "no-neighbours"])
 def test_the_schema_refuses_a_malformed_block(tmp_path: Path, block: dict, path: str) -> None:
     payload = write_payload(_payload(block), tmp_path)
     with pytest.raises(ConfigurationError, match="/attributes/parametric") as caught:

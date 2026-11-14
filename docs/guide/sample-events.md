@@ -70,7 +70,7 @@ basin-average depth from a parent distribution (Stochastics guide *Parametric st
 | `parent` | the study options' `parent` block (`stochastics.recipe.options.ParentSettings`), resolved by `stochastics.recipe.study.resolve_parent` at `critical_duration_hours`; see the kinds below |
 | `scope` | `annual`: strata of the annual non-exceedance, `events_per_stratum` synthetic years in each stratum of `magnitude` (`generate_sst_fixed_quota`, weight scope `fixed-quota-annual`); `poisson`: `synthetic_years` Poisson years of the parent's events, `magnitude` optional (`generate_sst_poisson_years`, weight scope `iid-event`) |
 | `depth_units` | `in` or `mm`: the catalog's depth units, the parent's |
-| `band_ends`, `scaling_mode`, `pattern_depth_exponent`, `minimum_pattern_depth` | the `ParametricTranspositionDesign` of the parent; `minimum_pattern_depth` defaults to the pooled parent's threshold, else 0 |
+| `band_ends`, `scaling_mode`, `pattern_depth_exponent`, `minimum_pattern_depth`, `pattern_pairing`, `pattern_neighbours` | the `ParametricTranspositionDesign` of the parent; `minimum_pattern_depth` defaults to the pooled parent's threshold, else 0; `pattern_pairing` is `knn` by default (each magnitude's pattern comes from the storms nearest it in critical-duration basin depth, at least `pattern_neighbours` of them, default 50, at most the catalog's storms with an eligible pair) or `rank-band` (the alignment bands; the rule of recipes recorded without the option) |
 | `rainfall_curves_aeps` | the AEP grid of the optional `rainfall_curves` output |
 
 The parent kinds:

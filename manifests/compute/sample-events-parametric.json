@@ -89,7 +89,7 @@
       "description": "Plan a parametric run: a stated GPD over 2 mm at 1.5 exceedances a year, its annual law in four strata of five synthetic years each on the six-storm fixture's patterns (the catalog re-rated to the parent's rate), with the recipe's rainfall-frequency curves and the parent's record, cut into slices of four event jobs, job 0 numbered 1. Later CC events find its marker and skip.",
       "attributes": {
         "transposition_generator": "parametric",
-        "parametric": "{\"parent\": {\"kind\": \"user\", \"user\": {\"form\": \"pot-gpd\", \"threshold\": 2.0, \"scale\": 3.0, \"shape\": 0.1, \"rate\": 1.5}}, \"scope\": \"annual\", \"events_per_stratum\": 5, \"depth_units\": \"mm\", \"band_ends\": [0.5, 1.0], \"magnitude\": {\"type\": \"MagnitudeStratification\", \"min_aep\": 0.0001, \"max_aep\": 0.99, \"number_of_bins\": 4, \"scale\": \"normal\", \"rule\": \"uniform_in_probability\", \"skip_event_aep\": null}, \"rainfall_curves_aeps\": [0.5, 0.2, 0.1, 0.04, 0.02, 0.01, 0.002, 0.001]}",
+        "parametric": "{\"parent\": {\"kind\": \"user\", \"user\": {\"form\": \"pot-gpd\", \"threshold\": 2.0, \"scale\": 3.0, \"shape\": 0.1, \"rate\": 1.5}}, \"scope\": \"annual\", \"events_per_stratum\": 5, \"depth_units\": \"mm\", \"band_ends\": [0.5, 1.0], \"pattern_neighbours\": 3, \"magnitude\": {\"type\": \"MagnitudeStratification\", \"min_aep\": 0.0001, \"max_aep\": 0.99, \"number_of_bins\": 4, \"scale\": \"normal\", \"rule\": \"uniform_in_probability\", \"skip_event_aep\": null}, \"rainfall_curves_aeps\": [0.5, 0.2, 0.1, 0.04, 0.02, 0.01, 0.002, 0.001]}",
         "master_seed": "4242",
         "time_step_hours": "1",
         "window_steps": "5",

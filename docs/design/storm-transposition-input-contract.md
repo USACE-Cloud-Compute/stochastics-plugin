@@ -38,7 +38,7 @@ minimum `window_steps` is 2.
 |---|---|---|
 | `UniformTranspositionDesign` | `strata_count` | exposure-weighted storms and uniform placements in depth-rank strata; `strata_count: 1` is plain SST |
 | `EnumeratedDepthDesign` | `strata_count`, `shallow_tail_mass`, `deep_tail_mass` | every storm-placement pair enumerated and cut into depth bands at log-spaced tail masses |
-| `ParametricTranspositionDesign` | `parent`, `depth_units`, `band_ends`, `scaling_mode`, `magnitude`, `pattern_depth_exponent`, `minimum_pattern_depth` | the parametric design with band strata, or parent strata when `magnitude` is given |
+| `ParametricTranspositionDesign` | `parent`, `depth_units`, `band_ends`, `scaling_mode`, `magnitude`, `pattern_depth_exponent`, `minimum_pattern_depth`, `pattern_pairing` (`knn` or `rank-band`; a dictionary without it is `rank-band`), `pattern_neighbours` | the parametric design with band strata, or parent strata when `magnitude` is given |
 
 The parametric design scales each transposed storm into sub-basin hyetographs, which needs kernels prepared with a
 complete sub-basin partition. The plugin has no sub-basin input, so the kernels of this design bind the watershed
@@ -49,7 +49,7 @@ as their one sub-basin (`_engine.design_sub_basins`); `prepare` applies the same
 
 | Attribute | Content |
 |---|---|
-| `event_sampler` | `depth_units` (the catalog's, matched to the parent's), `band_ends` (strictly increasing, ending at 1), optional `parent` (`RainfallParentDefinition.to_dict`: annual GEV or POT GPD), `proposal_probabilities` (IID band proposals), `minimum_pattern_depth` |
+| `event_sampler` | `depth_units` (the catalog's, matched to the parent's), `band_ends` (strictly increasing, ending at 1), optional `parent` (`RainfallParentDefinition.to_dict`: annual GEV or POT GPD), `proposal_probabilities` (IID band proposals), `minimum_pattern_depth`, `pattern_pairing` (`knn`, the default with a parent, or `rank-band`), `pattern_neighbours` (default 50) |
 | `event_count` | the run's events (synthetic years for `annual-maxima`); exactly one of it and `synthetic_years` |
 | `synthetic_years` | the run's synthetic years: the IID scopes (`iid-events`, `parent-events` under `iid-event`) lay their events over Poisson years Stochastics draws (`generate_sst_iid` / `generate_sst_parent_events` with `years`, streams `IndependentEvents:YearCounts` / `ParentEvents:YearCounts`; the recipe carries `year_id` and `counts.synthetic_years`), the annual scopes draw one row per year; not with a fixed-quota parent scope |
 | `below_threshold` | `zero-event` or `scale`: required for `annual-maxima`; optional for `parent-events` (default `zero-event`) |
@@ -66,7 +66,7 @@ weights, and the fixed-quota parent scopes are stratified quadrature.
 |---|---|
 | `parametric.parent` | the study options' `parent` block (`ParentSettings`): `kind` `user` (`user`: `annual` family and parameters, or `pot-gpd` threshold, scale, shape and rate), `catalog-pooled-gpd` (`threshold` or `score-test` with `threshold_candidates`, `season`, `change_points`) or `regional` (`regional_family`, `regional_simulation`, and beside the block `regional_ratios`, `basin_index`, `homogeneity_simulations`, `homogeneity_seed`); `below_threshold` |
 | `parametric.scope` | `annual` with `magnitude` and `events_per_stratum`, or `poisson` with `synthetic_years` (`magnitude` optional) |
-| `parametric.depth_units`, `band_ends`, `scaling_mode`, `pattern_depth_exponent`, `minimum_pattern_depth` | the design (`minimum_pattern_depth` defaults to the pooled parent's threshold, else 0) |
+| `parametric.depth_units`, `band_ends`, `scaling_mode`, `pattern_depth_exponent`, `minimum_pattern_depth`, `pattern_pairing`, `pattern_neighbours` | the design (`minimum_pattern_depth` defaults to the pooled parent's threshold, else 0; `pattern_pairing` defaults to `knn`, the storms nearest each magnitude on the critical-duration severity axis, at least `pattern_neighbours` of them, default 50; `rank-band` keeps the alignment bands) |
 | `parametric.rainfall_curves_aeps` | the AEP grid of the `rainfall_curves` output |
 | input `site_maxima` | regional parents: the sites' annual maxima (CSV, a header row of years, one row per site, empty for a year without a positive maximum); the region's ratios come from them (`stochastics.region.homogeneity`) and `auto` chooses the family by Z on them |
 | outputs `rainfall_curves`, `parent_record` | `parametric_rainfall_curves` on the basin and the watershed (`stochastics-plugin.parametric-rainfall-curves` 1.0), and the parent's record |

@@ -25,6 +25,11 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Added
 
+- **Pattern pairing for parametric storm transposition.** The `parametric` block and `event_sampler` take
+  `pattern_pairing` (`knn`, the default, or `rank-band`) and `pattern_neighbours` (default 50), passed to the
+  Stochastics `ParametricTranspositionDesign` and `create_event_sampler`: under `knn` each magnitude's pattern comes from
+  the storms nearest it in critical-duration basin depth. A `transposition_design` dictionary without `pattern_pairing`
+  stays `rank-band`. The sample payloads set `pattern_neighbours` 3 for the six-storm fixture.
 - **Parametric storm transposition in `sample-events`.** `transposition_generator: parametric` reads a `parametric`
   block: the parent (`user`: an annual family and its parameters, or a GPD over a threshold at a rate;
   `catalog-pooled-gpd`: `fit_basin_parent` on the catalog's pooled pairs, pooled or seasonal, at a stated or
