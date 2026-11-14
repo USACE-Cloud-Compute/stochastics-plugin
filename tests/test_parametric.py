@@ -330,6 +330,36 @@ def test_the_pooled_catalog_parent_is_fitted_and_binds_the_rerated_catalog(store
     assert record["basin_parent"]["change_points"] == parent.get("change_points")
 
 
+def test_the_rerated_catalog_shares_the_bound_kernels_preparation(store, tmp_path: Path, monkeypatch) -> None:
+    # Arrange: the pooled parent re-rates the catalog; count every kernel preparation of the run
+    from stochastics.transposition.kernels import ResponseKernels
+
+    store_root, seeded = store
+    _sixty_storm(seeded / DATA / "sixty")
+    document = _payload(_block({"kind": "catalog-pooled-gpd", "threshold": 1.0}, "poisson", synthetic_years=30),
+                        time_step_hours="1", window_steps="8", critical_duration_hours="2")
+    for source in document["inputs"]:
+        source["paths"]["default"] = {"catalog": "{ATTR::scenario}/data/sixty/sixty-storm.pyhcatlg",
+                                      "watershed": "{ATTR::scenario}/data/sixty/watershed.geojson",
+                                      "transposition_domain": "{ATTR::scenario}/data/sixty/domain.geojson"}[
+                                          source["name"]]
+    prepared = []
+    prepare = ResponseKernels.prepare
+
+    def counted(self: ResponseKernels) -> ResponseKernels:
+        if not self.is_prepared:
+            prepared.append(self.catalog.content_fingerprint)
+        return prepare(self)
+
+    monkeypatch.setattr(ResponseKernels, "prepare", counted)
+
+    # Act
+    _run(document, store_root, tmp_path / "work")
+
+    # Assert: the binding's kernels are prepared once; the re-rated catalog reuses that preparation
+    assert len(prepared) == 1, prepared
+
+
 def test_the_sample_payload_writes_the_engines_recipe(store, tmp_path: Path) -> None:
     store_root, seeded = store
     document = payload_document("sample-events-parametric")

@@ -384,7 +384,6 @@ def generate(context: ActionContext, binding: Any, kernels: Any, grid: Any) -> A
     """
     from stochastics.recipe.parametric import parametric_rainfall_curves
     from stochastics.recipe.sst import generate_sst_fixed_quota, generate_sst_poisson_years
-    from stochastics.transposition.kernels import ResponseKernels
 
     a = context.attributes
     if context.has_output("event_manifest"):
@@ -398,9 +397,9 @@ def generate(context: ActionContext, binding: Any, kernels: Any, grid: Any) -> A
                               catalog=binding.catalog, kernels=kernels, site_maxima=site_maxima)
     design = _design(block, resolved)
     if resolved.catalog is not binding.catalog:
+        # The re-rated catalog holds the same storms: its kernels share the binding's preparation.
         with refusals("the kernels of the re-rated catalog"):
-            kernels = ResponseKernels(resolved.catalog, binding.watershed, binding.region,
-                                      [binding.watershed]).prepare()
+            kernels = kernels.with_catalog(resolved.catalog)
     scope = block["scope"]
     count = int(block[_SCOPE_COUNTS[scope]])
     seed = int(a["master_seed"])
