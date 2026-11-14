@@ -25,6 +25,21 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Added
 
+- **Pattern pairing for parametric storm transposition.** The `parametric` block and `event_sampler` take
+  `pattern_pairing` (`knn`, the default, or `rank-band`) and `pattern_neighbours` (default 50), passed to the
+  Stochastics `ParametricTranspositionDesign` and `create_event_sampler`: under `knn` each magnitude's pattern comes from
+  the storms nearest it in critical-duration basin depth. A `transposition_design` dictionary without `pattern_pairing`
+  stays `rank-band`. The sample payloads set `pattern_neighbours` 3 for the six-storm fixture.
+- **Parametric storm transposition in `sample-events`.** `transposition_generator: parametric` reads a `parametric`
+  block: the parent (`user`: an annual family and its parameters, or a GPD over a threshold at a rate;
+  `catalog-pooled-gpd`: `fit_basin_parent` on the catalog's pooled pairs, pooled or seasonal, at a stated or
+  score-tested threshold, with optional stated change points; `regional`: a growth curve from stated ratios or the new
+  `site_maxima` input, its family stated or chosen by Z, times a stated index or the exact SST curve's), the
+  `ParametricTranspositionDesign` and the layout (`annual` strata through `generate_sst_fixed_quota` with
+  `fixed-quota-annual`, or `poisson` years through `generate_sst_poisson_years`), with `below_threshold`
+  `empirical` by default. Optional outputs `rainfall_curves` (`parametric_rainfall_curves` on the basin and the
+  watershed) and `parent_record`. Sample payload `sample-events-parametric` and its compute manifest. Needs the
+  Stochastics commit that adds `parent.change_points` to the study options.
 - **Fragility capacities in `sample-events`.** The optional `fragility` attribute declares structures that can fail
   (token, inline response curves or a curve file of the new `fragility_curves` input, failure modes, segment and
   sites) and a design; `stochastics.recipe.fragility.add_fragility` then writes one capacity uniform per structure
@@ -36,14 +51,15 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Changed
 
-- The image, CI and local environment stage Stochastics commit `5878542a1c0b3ef5ca4b9c611ab3584cdb1c8150`
+- The image, CI and local environment stage Stochastics commit `c93730748c885dd82ead8b9f26b0863d30e8f252`
   (previously `0a1244b`). Through `c6a38d3` it brings the engine's period-ending frame (step 0 dry; a critical
   duration and an SST offset plus storm at most `window_steps - 1`), the complete-year catalog bootstrap, the
   cell-local rasterizer and the post-processor fixes for negative responses. `5878542` adds the release close-out:
   the smaller-sample, circular-jackknife and fitted-parent intervals refused unless `experimental=True`, the
   `stratified_in_probability` within-bin rule as the default for new stratifications, the single-quantile rainfall
   design, the record analyses, lapse-rate temperature, regional screening, the study resolvers and fragility
-  sampling (see the Stochastics changelog).
+  sampling (see the Stochastics changelog). `c937307` adds parametric storm transposition: the parent resolvers,
+  `ParametricTranspositionDesign` with kNN pattern pairing, and `generate_sst_poisson_years`.
 - An engine `TypeError` is a refusal of the configuration (exit 2) only when an explicit `raise` statement of
   Stochastics, pynumerics or the plugin raised it, decided from the bytecode of the innermost frame of those
   packages; any other `TypeError` inside an engine call is a defect (exit 1). Where the plugin reads a free-form

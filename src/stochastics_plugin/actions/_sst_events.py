@@ -212,7 +212,8 @@ def _sampler(attributes: dict[str, Any], kernels: Any) -> Any:
             critical_duration_hours=None if parent is None else parent.critical_duration_hours,
             band_probability_ends=[float(x) for x in spec["band_ends"]], parent=parent,
             proposal_probabilities=None if proposal is None else [float(p) for p in proposal],
-            minimum_pattern_depth=float(spec.get("minimum_pattern_depth", 0.0)))
+            minimum_pattern_depth=float(spec.get("minimum_pattern_depth", 0.0)),
+            pattern_pairing=spec.get("pattern_pairing"), pattern_neighbours=int(spec.get("pattern_neighbours", 50)))
 
 
 def prepared_sampler(attributes: dict[str, Any], kernels: Any) -> Any:

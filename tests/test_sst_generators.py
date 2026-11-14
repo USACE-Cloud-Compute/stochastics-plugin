@@ -48,8 +48,8 @@ band strata and with parent strata under a conditional pattern tilt."""
 SAMPLER = {"depth_units": "mm", "band_ends": [0.5, 1.0]}
 """The plain IID event sampler (whole-block depths, no parent)."""
 
-PARAMETRIC_SAMPLER = {"depth_units": "mm", "band_ends": [0.5, 1.0], "parent": PARENT}
-"""The parametric IID event sampler (peak depths at the parent's duration)."""
+PARAMETRIC_SAMPLER = {"depth_units": "mm", "band_ends": [0.5, 1.0], "parent": PARENT, "pattern_neighbours": 3}
+"""The parametric IID event sampler (peak depths at the parent's duration; kNN pairing over three storms)."""
 
 GRID = (1.0, 5, 1.0)
 
@@ -179,7 +179,9 @@ def _event_sampler(spec: dict[str, Any]) -> Any:
     return create_event_sampler(kernels, depth_units=spec["depth_units"],
                                 critical_duration_hours=None if parent is None else parent.critical_duration_hours,
                                 band_probability_ends=spec["band_ends"], parent=parent,
-                                proposal_probabilities=spec.get("proposal_probabilities"))
+                                proposal_probabilities=spec.get("proposal_probabilities"),
+                                pattern_pairing=spec.get("pattern_pairing"),
+                                pattern_neighbours=spec.get("pattern_neighbours", 50))
 
 
 def _parent_sampler(exponent: float = 0.0) -> Any:

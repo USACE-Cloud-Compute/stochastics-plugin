@@ -66,7 +66,7 @@ def _sampler(proposal: list[float] | None = None) -> Any:
     _, kernels = _binding()
     return create_event_sampler(kernels, depth_units="mm", critical_duration_hours=1.0,
                                 band_probability_ends=[0.5, 1.0], parent=RainfallParentDefinition.from_dict(PARENT),
-                                proposal_probabilities=proposal)
+                                proposal_probabilities=proposal, pattern_neighbours=3)
 
 
 def _fixed_quota(mode: str = "PointEstimate", realizations: int = 1) -> Any:
