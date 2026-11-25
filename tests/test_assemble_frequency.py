@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -480,3 +481,19 @@ def test_sample_payload_runs_on_the_fixture(store, tmp_path: Path) -> None:
     written = sorted(p.name for p in (seeded / OUTPUT / "frequency-curves").iterdir())
     assert "frequency.curves.parquet" in written and "frequency.diagnostics.json" in written
     shutil.rmtree(seeded / OUTPUT / "frequency-curves")
+
+
+def test_documented_results_contract_is_the_engine_version() -> None:
+    """The schema, guide and contract docs name the results contract version the engine writes."""
+    from stochastics.postprocess.results import RESULTS_VERSION
+
+    root = Path(__file__).resolve().parent.parent
+    texts = {
+        "schema": (root / "src/stochastics_plugin/schemas/assemble-frequency.schema.json").read_text(encoding="utf-8"),
+        "guide": (root / "docs/guide/assemble-frequency.md").read_text(encoding="utf-8"),
+        "contract": (root / "docs/design/assemble-frequency-input-contract.md").read_text(encoding="utf-8"),
+        "runtime": (root / "docs/runtime-reference.md").read_text(encoding="utf-8"),
+    }
+    for name, text in texts.items():
+        versions = set(re.findall(r"results contract (\d+\.\d+)", text))
+        assert versions == {RESULTS_VERSION}, (name, versions)

@@ -6,7 +6,10 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Breaking
 
-- **`assemble-frequency` Beta limits are annual-scale.** Stochastics `3485226` reads the Beta limits as one annual
+- **`assemble-frequency` curves are results contract 1.5.** The staged Stochastics (`ab5979e`) writes the frequency
+  curves in results contract 1.5 (previously 1.3). A reader pinned to an older Stochastics refuses them, because
+  `read_frequency_curves` checks the version exactly.
+- **`assemble-frequency` Beta limits are annual-scale.** The staged Stochastics reads the Beta limits as one annual
   Beta at the input ERL through each measure's own annual read. `beta_rate`, `beta_hit_fraction` and
   `beta_saturation` are removed from the schema, and a payload that sets them is refused (exit 2). The diagnostics
   document moves to version 2.0: `beta_erl` records `beta_method` and no longer `hit_fraction`, and its targets no

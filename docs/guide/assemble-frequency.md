@@ -76,7 +76,7 @@ example `summary-data/hydrology/72h_peaks_{event_number}.csv`) with `first_event
 
 `frequency_curves` (directory), stem `output_prefix`:
 
-- `<stem>.curves.parquet` and `.csv`: every target in the frequency-curve results contract 1.3, with the event and
+- `<stem>.curves.parquet` and `.csv`: every target in the frequency-curve results contract 1.5, with the event and
   tail effective sample sizes and the estimator identity;
 - `<stem>.target-<i>.beta-erl.curves.parquet` and `.csv` (with `beta-erl`): target `i` with its Beta limits;
 - `<stem>.diagnostics.json`: the measure, mode, design and weight scope, the Kish effective sample size of every

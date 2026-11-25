@@ -24,7 +24,7 @@ The action is a thin layer over ``stochastics.postprocess`` (``docs/design/assem
   ``auto`` follows the recipe's weight scope), with the ordinary or self-normalized importance-sampling estimator,
   the plotting positions and the inversion of the annual reads;
 - the curves: ``stochastics.postprocess.assemble.assemble``, written in the
-  frequency-curve results contract 1.3 (``curves_table``, ``metadata_for``, ``write_frequency_curves``);
+  frequency-curve results contract 1.5 (``curves_table``, ``metadata_for``, ``write_frequency_curves``);
 - the optional Beta limits at an equivalent record length given as an input
   (``stochastics.postprocess.uncertainty.beta.beta_limits_at_erl``), one artifact per target;
 - a diagnostics document: the measure, the Kish effective sample size of every realization's event weights

@@ -77,7 +77,7 @@ A `FullUncertainty` run is refused: the limits read a single pass and are never 
 
 The directory output `frequency_curves` holds, with stem `output_prefix` (default `frequency`):
 
-- `<stem>.curves.parquet` and `.csv`: every target in the results contract 1.3 (`curves_table`, `metadata_for`,
+- `<stem>.curves.parquet` and `.csv`: every target in the results contract 1.5 (`curves_table`, `metadata_for`,
   `write_frequency_curves`), with the event and tail effective sample sizes and the estimator identity;
 - `<stem>.target-<i>.beta-erl.curves.parquet` and `.csv` (beta-erl): target `i` with its Beta limits;
 - `<stem>.diagnostics.json` (`stochastics-plugin.assemble-frequency.diagnostics` 2.0): the measure, mode, design and
