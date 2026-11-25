@@ -116,13 +116,15 @@ def test_storms_csv_equals_the_engine_tables(chain) -> None:
     )
 
     engine = _engine(chain)
+    # The chain payload leaves storm_center_unit at the schema default, which export-event passes to the engine.
+    unit = "us-survey-foot"
     rows = storms_rows_from_recipe(engine["recipe"], grid=engine["catalog"].grid, storm_paths=engine["names"],
                                    basin_path=TEMPLATE, realization=0, watershed_anchor=engine["anchor"],
-                                   source_placements=engine["sources"])
+                                   source_placements=engine["sources"], storm_center_unit=unit)
     folder = chain["products"] / "storms-csv"
     assert (folder / "storms.csv").read_bytes() == format_storms_csv(rows).encode("utf-8")
     assert (folder / "storms.weights.csv").read_bytes() == format_weights_csv(rows).encode("utf-8")
-    sidecar = crs_sidecar(source_crs="EPSG:5070", recipe=engine["recipe"])
+    sidecar = crs_sidecar(source_crs="EPSG:5070", storm_center_unit=unit, recipe=engine["recipe"])
     import json
 
     assert json.loads((folder / "storms.crs.json").read_text(encoding="utf-8")) == sidecar
