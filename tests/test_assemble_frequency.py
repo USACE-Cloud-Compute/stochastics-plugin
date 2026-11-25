@@ -563,7 +563,8 @@ def test_the_comparison_against_a_reference_run_is_written_with_its_summary(stor
     _whole_run(store_root, seeded, tmp_path, recipe, dict(GRID), name="naive")
     reference = f"{RUNS}/naive/frequency.curves.parquet"
     _with_reference(store_root, seeded, tmp_path, recipe,
-                    {**GRID, "comparison_max_reference_relative_se": "0.4", "comparison_z_limit": "2.5"}, reference,
+                    {**GRID, "comparison_reference_relative_error_limit": "0.4", "comparison_z_limit": "2.5"},
+                    reference,
                     "importance")
     out = seeded / RUNS / "importance"
     written = read_curve_comparison(out / "frequency.comparison.parquet")

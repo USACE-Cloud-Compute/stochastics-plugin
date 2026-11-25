@@ -404,7 +404,7 @@ def _grids(attributes: dict[str, Any]) -> dict[str, Any]:
     return options
 
 
-_COMPARISON_SETTINGS = ("comparison_max_reference_relative_se", "comparison_z_limit")
+_COMPARISON_SETTINGS = ("comparison_reference_relative_error_limit", "comparison_z_limit")
 """The comparison's settings (``compare_curves``' ``max_reference_relative_se`` and ``z_limit``)."""
 
 
@@ -426,7 +426,7 @@ def _comparison(context: ActionContext, best: Any, directory: Path, stem: str, m
     path = context.input("reference_curves")
     with reading_input("reference_curves"):
         read_frequency_curves(path)  # a file that is no curves artifact is an input error (exit 3)
-    settings = {"max_reference_relative_se": float(a.get("comparison_max_reference_relative_se", 0.5)),
+    settings = {"max_reference_relative_se": float(a.get("comparison_reference_relative_error_limit", 0.5)),
                 "z_limit": float(a.get("comparison_z_limit", 3.0))}
     with refusals("the comparison against the reference run"):
         comparison = compare_curves(best, path, **settings)

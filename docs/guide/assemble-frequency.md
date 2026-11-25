@@ -98,7 +98,7 @@ An importance-sampling run is checked against a naive Monte Carlo run of the sam
 - **Rows:** every row holds both runs' values and Monte Carlo standard errors, the difference, its standard error
   and `z`, on the AEP axis (the AEP at each of the reference's levels) and the level axis.
 - **Supported nodes:** a node is compared only where the naive run supports it, its relative standard error being at
-  most `comparison_max_reference_relative_se` (default 0.5).
+  most `comparison_reference_relative_error_limit` (default 0.5).
 - **Summary:** the diagnostics' `comparison` block gives, per target, the supported nodes and AEP range, the largest
   `|z|`, the root-mean-square `z` and the share within `comparison_z_limit` (default 3).
 - **A report, not a verdict:** the comparison never fails a run. Neighbouring nodes share events, so their `z`
