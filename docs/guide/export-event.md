@@ -137,7 +137,8 @@ Manager name. For hms-runner, set:
   optional `model_grid` input adds the HEC-HMS project's other grids, such as the snow states.
 - the `basin_file_index` input (the index `sample-events` decided the recipe's `basin_file` column on): each row's
   `basin_path` is its event's indexed basin file. hms-runner reads `<basin_path>.basin` and the control named
-  before the first `_` of its last part.
+  before the first `_` of its last part. `basin_path_template`'s `{storm_date}` is the recipe's month anchor, not
+  the storm's date, so it cannot pick a dated basin file; use the index.
 - `numbering: exported` numbers the routed events 1, 2, ..., the numbering of the FFRD files; the default
   `event-index` is `event_index + event_number_offset`.
 
@@ -148,7 +149,8 @@ Refused:
   temperature;
 - `grid_scope: event` under the storm-cloud naming;
 - `basin_path_template` together with `basin_file_index`;
-- `numbering: exported` with an `event_number_offset`.
+- `numbering: exported` with an `event_number_offset`, or in a `recipe_slices` run (one job's slice cannot rank the
+  run's routed events).
 
 ## Next: hms-runner
 

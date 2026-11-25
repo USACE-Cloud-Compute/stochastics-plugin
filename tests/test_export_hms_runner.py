@@ -89,7 +89,10 @@ def test_the_model_grids_snow_states_pass_through(chain, tmp_path: Path) -> None
     model.parent.mkdir(parents=True, exist_ok=True)
     model.write_bytes(b"Grid Manager: Duwamish_SST\r\n     Version: 4.13\r\nEnd:\r\n\r\n"
                        b"Grid: AORC 2015-12-07 T001\r\n     Grid Type: Precipitation\r\nEnd:\r\n\r\n"
-                       b"Grid: POR SWE Init\r\n     Grid Type: SWE\r\n     Filename: data\\POR_Init_SWE.dss\r\nEnd:\r\n"
+                       b"Grid: POR SWE Init\r\n     Grid Type: SWE\r\n"
+                       b"     Filename: data\\POR_Init_SWE.dss\r\nEnd:\r\n\r\n"
+                       b"Grid: AORC_TEMP\r\n     Grid Type: Temperature\r\nEnd:\r\n\r\n"
+                       b"Grid: A2 100yr 24hr fill\r\n     Grid Type: Precipitation-Normal\r\nEnd:\r\n"
                        )
     document = _runner_document(export_formats='["hms-grid"]')
     action = document["actions"][0]
@@ -100,10 +103,12 @@ def test_the_model_grids_snow_states_pass_through(chain, tmp_path: Path) -> None
     # Act
     _run(document, chain["store_root"], tmp_path / "work")
 
-    # Assert: the event's two grids, then the snow grid; the model's own storm grid is not carried.
+    # Assert: the event's two grids, then the snow grid and the -Normal grid; the model's own storm and
+    # temperature grids are not carried.
     grid = (chain["store"] / SHG_OUTPUT / "events" / "model" / "hms-grid" / "shg.grid").read_bytes().decode("utf-8")
     names = [line for line in grid.split("\r\n") if line.startswith("Grid: ")]
-    assert names[2:] == ["Grid: POR SWE Init"] and "AORC 2015-12-07" not in grid
+    assert names[2:] == ["Grid: POR SWE Init", "Grid: A2 100yr 24hr fill"]
+    assert "AORC 2015-12-07" not in grid and "AORC_TEMP" not in grid
 
 
 def test_basin_paths_come_from_the_basin_file_index(chain, tmp_path: Path) -> None:
@@ -157,3 +162,41 @@ def test_basin_paths_come_from_the_basin_file_index(chain, tmp_path: Path) -> No
 def test_refusals(chain, tmp_path: Path, attributes: dict[str, Any], match: str) -> None:
     with pytest.raises(ConfigurationError, match=match):
         _run(_runner_document(**attributes), chain["store_root"], tmp_path / "work")
+
+
+@pytest.fixture(scope="module")
+def planned_chain(tmp_path_factory) -> dict[str, Any]:
+    """The HEC chain planned in slices of two jobs, job 0 numbered 1, as tests/test_fan_out.py plans it."""
+    from tests.conftest import payload_document
+    from tests.test_fan_out import _plan_outputs
+
+    root = tmp_path_factory.mktemp("hec-runner-plan")
+    store_root = root / "stores"
+    store = seed_shg_store(store_root)
+    document = payload_document("hec-exports")
+    sample = document["actions"][0]
+    sample["attributes"].update({"events_per_slice": "2", "first_event_number": "1"})
+    _plan_outputs(sample, "plan")
+    document["actions"] = [sample]
+    _run(document, store_root, root / "work")
+    return {"store_root": store_root, "out": store / SHG_OUTPUT}
+
+
+def test_a_slice_job_names_its_storm_as_the_whole_run_does(planned_chain, tmp_path: Path) -> None:
+    from tests.test_fan_out import _hec_export, _slices_input, _whole_input
+
+    formats = ["dss-precipitation", "hms-grid", "hms-met"]
+    for number in (2, 4):
+        planned = _hec_export(_slices_input("plan"), number, f"p-{number}", formats, **RUNNER,
+                              dss_include_temperature="true")
+        whole = _hec_export(_whole_input("plan"), number, f"w-{number}", formats, first_event_number="1", **RUNNER,
+                            dss_include_temperature="true")
+        _run(planned, planned_chain["store_root"], tmp_path / f"a-{number}")
+        _run(whole, planned_chain["store_root"], tmp_path / f"b-{number}")
+        names = [sorted(p.name for p in (planned_chain["out"] / "events" / f"{side}-{number}").rglob("*.dss"))
+                 for side in "pw"]
+        assert names[0] == names[1] and names[0][0].startswith(f"e{number:06d}_")
+    exported = _hec_export(_slices_input("plan"), 2, "x-2", formats, **RUNNER, dss_include_temperature="true",
+                           numbering="exported")
+    with pytest.raises(ConfigurationError, match="recipe_slices"):
+        _run(exported, planned_chain["store_root"], tmp_path / "x")

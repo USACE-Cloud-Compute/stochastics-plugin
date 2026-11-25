@@ -785,7 +785,7 @@ def _model_grid_blocks(text: str) -> list[str]:
     """
     blocks: list[list[str]] = []
     current: list[str] = []
-    for line in text.replace("\r\n", "\n").split("\n"):
+    for line in text.lstrip("\ufeff").replace("\r\n", "\n").split("\n"):
         if not current and not line.strip():
             continue
         current.append(line)
@@ -1056,12 +1056,13 @@ def _dss(study: _Study, target: Path, event: _Event) -> list[str]:
     grids = _precipitation(study, storm_index, event)
     temperature = _temperature(study, storm_index) if a["dss_include_temperature"] else None
     numbers = {"rank": int(rank), "duration_hours": study.duration_hours} if layout == "storm-cloud" else {}
+    runner_name = study.runner_storm_name(event) if a["storm_naming"] == "hms-runner" else None
     with refusals("the SHG grids of the storm"):
         path = dss.export_storm(target, area_name=a["dss_area_name"], precipitation=grids, temperature=temperature,
                                 layout=layout, version=a["dss_version"], **numbers)
-    if a["storm_naming"] == "hms-runner":
+    if runner_name is not None:
         # hms-runner copies the file storms.csv names and filters the grids on that name.
-        renamed = path.with_name(f"{study.runner_storm_name(event)}.dss")
+        renamed = path.with_name(f"{runner_name}.dss")
         path.replace(renamed)
         path = renamed
     written = [path.name]
@@ -1298,6 +1299,10 @@ def run(context: ActionContext) -> None:
         return
     formats = list(a["export_formats"])
     recipe = plan.recipe
+    if plan.rows is not None and a["numbering"] == "exported":
+        raise ConfigurationError("numbering 'exported' ranks the routed events of the whole run, which one event job's "
+                                 "slice does not hold; use numbering 'event-index' with recipe_slices.",
+                                 data_source="recipe_slices")
     if plan.rows is not None:
         realization = [f for f in formats if f in ("event-manifest", "event-manifest-row", "storms-csv")]
         if realization:
