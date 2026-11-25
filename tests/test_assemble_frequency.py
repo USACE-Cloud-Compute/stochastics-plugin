@@ -541,3 +541,66 @@ def test_two_names_for_one_column_must_agree() -> None:
     with pytest.raises(ConfigurationError, match="names no peak column"):
         _peaks.target_units(DUWAMISH, {"S_LOC09/PRECIP-INC": "IN", "S_LOC10/PRECIP-INC": "MM",
                                        "S_LOC11/PRECIP-INC": "IN", "S_LOC99/PRECIP-INC": "IN"})
+
+
+# -- the comparison against a reference run -------------------------------------------------------------------------
+
+def _with_reference(store_root: Path, seeded: Path, tmp_path: Path, recipe: Any, attributes: dict[str, Any],
+                    reference_key: str, name: str):
+    _put_recipe(seeded, f"{RUNS}/recipe-{name}", recipe)
+    _put_responses(seeded, f"{RUNS}/responses-{name}.parquet", _responses(recipe))
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe-{name}")},
+              "responses": {"default": _relative(f"{RUNS}/responses-{name}.parquet")},
+              "reference_curves": {"default": _relative(reference_key)}}
+    return _run(_payload(inputs, attributes, name), store_root, tmp_path / f"work-{name}")
+
+
+def test_the_comparison_against_a_reference_run_is_written_with_its_summary(store, tmp_path: Path) -> None:
+    from stochastics.postprocess.compare import compare_curves, read_curve_comparison
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _whole_run(store_root, seeded, tmp_path, recipe, dict(GRID), name="naive")
+    reference = f"{RUNS}/naive/frequency.curves.parquet"
+    _with_reference(store_root, seeded, tmp_path, recipe,
+                    {**GRID, "comparison_max_reference_relative_se": "0.4", "comparison_z_limit": "2.5"}, reference,
+                    "importance")
+    out = seeded / RUNS / "importance"
+    written = read_curve_comparison(out / "frequency.comparison.parquet")
+    expected = compare_curves(out / "frequency.curves.parquet", seeded / reference, max_reference_relative_se=0.4,
+                              z_limit=2.5)
+    for column in written.table.schema.names:
+        assert np.asarray(written.table[column].to_pylist()).tobytes() == np.asarray(
+            expected.table[column].to_pylist()).tobytes(), column
+    assert (out / "frequency.comparison.csv").exists()
+    diagnostics = json.loads((out / "frequency.diagnostics.json").read_text(encoding="utf-8"))
+    comparison = diagnostics["comparison"]
+    assert comparison["artifact"] == "frequency.comparison.parquet"
+    assert comparison["max_reference_relative_se"] == 0.4 and comparison["z_limit"] == 2.5
+    assert set(comparison["summary"]) == set(expected.summary())
+
+
+def test_comparison_settings_without_a_reference_are_refused(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="reference_curves") as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), {**GRID, "comparison_z_limit": "2"})
+    assert raised.value.exit_code == 2
+
+
+def test_a_full_uncertainty_run_cannot_be_compared(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    _whole_run(store_root, seeded, tmp_path, _fixed_quota(), dict(GRID), name="naive")
+    with pytest.raises(ConfigurationError, match="FullUncertainty") as raised:
+        _with_reference(store_root, seeded, tmp_path, _fixed_quota("FullUncertainty", 3), dict(GRID),
+                        f"{RUNS}/naive/frequency.curves.parquet", "full")
+    assert raised.value.exit_code == 2
+
+
+def test_an_unreadable_reference_is_an_input_error(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    (seeded / RUNS).mkdir(parents=True, exist_ok=True)
+    (seeded / RUNS / "garbage.curves.parquet").write_bytes(b"not parquet")
+    with pytest.raises(InputError, match="reference_curves") as raised:
+        _with_reference(store_root, seeded, tmp_path, _fixed_quota(), dict(GRID), f"{RUNS}/garbage.curves.parquet",
+                        "bad")
+    assert raised.value.exit_code == 3
