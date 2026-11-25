@@ -67,10 +67,11 @@ the absent and failed job numbers, the missing events and, with `slice_index`, t
 best-estimate curve of every target, read on the curve's AEP grid, one artifact per target. The equivalent record
 length is an input, never estimated: `erl_years` with its `erl_provenance` (both or neither). Without them the
 placeholder 45 years with provenance `placeholder-2026-12` is used, logged and recorded in the artifact's metadata
-(`erl_years_input`, `erl_provenance`) and in the diagnostics (`placeholder: true`). `beta_level` (0.9),
-`beta_hit_fraction` (1), `beta_saturation` (50) and `beta_rate` (default the curve's rate; required for
-`poisson-events`, `annual-maximum` and identity-link stratified curves) are passed through. A `FullUncertainty` run
-is refused: the limits read a single pass and are never stacked on an ensemble.
+(`erl_years_input`, `erl_provenance`) and in the diagnostics (`placeholder: true`). `beta_level` (0.9) is passed
+through. The limits are one annual-scale Beta, read through each measure's own annual read (Stochastics'
+`beta_method` `annual-order-statistic-beta`, recorded in the diagnostics), so there is no rate, hit fraction or
+saturation to give: a payload that sets `beta_rate`, `beta_hit_fraction` or `beta_saturation` is refused (exit 2).
+A `FullUncertainty` run is refused: the limits read a single pass and are never stacked on an ensemble.
 
 ## 5. Outputs
 
@@ -79,7 +80,7 @@ The directory output `frequency_curves` holds, with stem `output_prefix` (defaul
 - `<stem>.curves.parquet` and `.csv`: every target in the results contract 1.3 (`curves_table`, `metadata_for`,
   `write_frequency_curves`), with the event and tail effective sample sizes and the estimator identity;
 - `<stem>.target-<i>.beta-erl.curves.parquet` and `.csv` (beta-erl): target `i` with its Beta limits;
-- `<stem>.diagnostics.json` (`stochastics-plugin.assemble-frequency.diagnostics` 1.0): the measure, mode, design and
+- `<stem>.diagnostics.json` (`stochastics-plugin.assemble-frequency.diagnostics` 2.0): the measure, mode, design and
   weight scope, the Kish effective sample size of every realization's event weights (log weights for IID events,
   `kish_effective_sample_size`), the smallest tail effective sample size per target, the layout with its missing
   events and its absent and failed jobs, and the Beta inputs with their provenance and statuses.

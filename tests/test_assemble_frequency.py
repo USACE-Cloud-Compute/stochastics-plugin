@@ -330,7 +330,8 @@ def test_beta_limits_at_a_supplied_erl_are_the_direct_product(store, tmp_path: P
     _same_files(out, _expected(tmp_path, "frequency.target-000.beta-erl", curve, table, sha, limits))
     beta = json.loads((out / "frequency.diagnostics.json").read_text())["beta_erl"]
     assert (beta["erl_years"], beta["erl_provenance"], beta["placeholder"]) == (30.0, "study input", False)
-    assert beta["targets"][0]["n_eff_events"] == limits.n_eff_events
+    assert beta["beta_method"] == limits.provenance["beta_method"] == "annual-order-statistic-beta"
+    assert set(beta["targets"][0]) == {"target", "artifact", "statuses"}
 
 
 def test_beta_without_erl_years_records_the_placeholder(store, tmp_path: Path) -> None:
@@ -344,7 +345,7 @@ def test_beta_without_erl_years_records_the_placeholder(store, tmp_path: Path) -
     assert metadata["erl_provenance"] == "placeholder-2026-12" and float(metadata["erl_years_input"]) == 45.0
 
 
-def test_beta_on_poisson_events_takes_the_declared_rate(store, tmp_path: Path) -> None:
+def test_beta_on_poisson_events_reads_the_annual_scale(store, tmp_path: Path) -> None:
     from stochastics.postprocess import measures
     from stochastics.postprocess.assemble import assemble
     from stochastics.postprocess.uncertainty.beta import beta_limits_at_erl
@@ -354,11 +355,11 @@ def test_beta_on_poisson_events_takes_the_declared_rate(store, tmp_path: Path) -
     counts = _counts(recipe.events().rows, 40)
     _, out, sha = _whole_run(store_root, seeded, tmp_path, recipe,
                              {**GRID, "uncertainty_method": "beta-erl", "erl_years": "25",
-                              "erl_provenance": "study input", "beta_rate": "7.25"}, counts=counts)
+                              "erl_provenance": "study input"}, counts=counts)
     table = _table(recipe, counts)
     curve = assemble(table, measures.PoissonEvents(), targets=[TARGET], level_nodes=12, aep_nodes=10)
     limits = beta_limits_at_erl(curve.realizations[0][0], measures.PoissonEvents(), erl_years=25.0, aeps=curve.aeps,
-                                rate=7.25, erl_provenance="study input")
+                                erl_provenance="study input")
     _same_files(out, _expected(tmp_path, "frequency.target-000.beta-erl", curve, table, sha, limits))
 
 
@@ -425,6 +426,9 @@ def test_a_peak_column_that_is_no_dss_pathname_is_refused() -> None:
     ({"erl_years": "30", "erl_provenance": "x"}, "beta-erl"),
     ({"uncertainty_method": "beta-erl", "erl_years": "30"}, "erl_provenance"),
     ({"uncertainty_method": "beta-erl", "erl_provenance": "x"}, "give erl_years"),
+    ({"uncertainty_method": "beta-erl", "beta_rate": "7.25"}, "'beta_rate' was unexpected"),
+    ({"uncertainty_method": "beta-erl", "beta_hit_fraction": "0.5"}, "'beta_hit_fraction' was unexpected"),
+    ({"uncertainty_method": "beta-erl", "beta_saturation": "50"}, "'beta_saturation' was unexpected"),
 ])
 def test_precheck_refusals_exit_2(store, tmp_path: Path, attributes: dict, match: str) -> None:
     store_root, seeded = store

@@ -39,7 +39,6 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
-import math
 from pathlib import Path
 from typing import Any
 
@@ -61,8 +60,9 @@ ERL_PLACEHOLDER: tuple[float, str] = (45.0, "placeholder-2026-12")
 """The equivalent record length and its provenance a ``beta-erl`` request takes when ``erl_years`` is not given:
 the program's placeholder input, recorded as such in the curves' metadata and the diagnostics."""
 
-DIAGNOSTICS_CONTRACT = ("stochastics-plugin.assemble-frequency.diagnostics", "1.0")
-"""The identifier and version of the diagnostics document."""
+DIAGNOSTICS_CONTRACT = ("stochastics-plugin.assemble-frequency.diagnostics", "2.0")
+"""The identifier and version of the diagnostics document (2.0: ``beta_erl`` records ``beta_method`` and no
+longer ``hit_fraction`` or the per-target ``n_eff_events`` and ``basin_hit_rate``)."""
 
 _RESPONSE_SOURCES = ("responses", "peaks", "event_responses", "event_peaks")
 _PER_JOB = ("event_responses", "event_peaks")
@@ -108,8 +108,7 @@ def precheck(attributes: dict[str, Any]) -> None:
     if annual_options and measure not in ("auto", "annual-maximum"):
         raise ConfigurationError(f"{', '.join(annual_options)} belong to the annual-maximum measure; measure is "
                                  f"{measure!r}.")
-    beta = _given(a, ("erl_years", "erl_provenance", "beta_level", "beta_hit_fraction", "beta_rate",
-                      "beta_saturation"))
+    beta = _given(a, ("erl_years", "erl_provenance", "beta_level"))
     if a["uncertainty_method"] == "none" and beta:
         raise ConfigurationError(f"{', '.join(beta)} belong to uncertainty_method 'beta-erl'.")
     if "erl_years" in a and "erl_provenance" not in a:
@@ -452,27 +451,25 @@ def run(context: ActionContext) -> None:
         if "erl_years" not in a:
             log.warning("beta-erl without erl_years: the placeholder %s years (%s) is used and recorded", erl,
                         provenance)
-        rate = float(a["beta_rate"]) if "beta_rate" in a else math.nan
         products = []
+        method = None
         for index, target in enumerate(targets):
             single = curves([target])
             with refusals("the Beta limits"):
                 limits = beta_limits_at_erl(single.realizations[0][0], measure, erl_years=erl,
                                             aeps=np.asarray(single.aeps, dtype=np.float64),
-                                            level=float(a["beta_level"]), hit_fraction=float(a["beta_hit_fraction"]),
-                                            rate=rate, saturation=float(a["beta_saturation"]),
-                                            erl_provenance=provenance)
+                                            level=float(a["beta_level"]), erl_provenance=provenance)
                 write_frequency_curves(directory / f"{stem}.target-{index:03d}.beta-erl",
                                        curves_table(single, limits),
                                        metadata_for(single, table, uncertainty=limits,
                                                     responses_sha256=responses_sha256,
                                                     generator="stochastics-plugin", generator_version=__version__))
             products.append({"target": target, "artifact": f"{stem}.target-{index:03d}.beta-erl.curves.parquet",
-                             "statuses": list(limits.statuses), "n_eff_events": float(limits.n_eff_events),
-                             "basin_hit_rate": float(limits.basin_hit_rate)})
+                             "statuses": list(limits.statuses)})
+            method = str(limits.provenance["beta_method"])
         diagnostics["beta_erl"] = {"erl_years": erl, "erl_provenance": provenance,
                                    "placeholder": "erl_years" not in a, "level": float(a["beta_level"]),
-                                   "hit_fraction": float(a["beta_hit_fraction"]), "targets": products}
+                                   "beta_method": method, "targets": products}
     (directory / f"{stem}.diagnostics.json").write_text(
         json.dumps(diagnostics, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
     context.summary.update({"measure": best.measure, "targets": len(best.targets), "mode": table.mode,

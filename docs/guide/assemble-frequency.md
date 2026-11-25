@@ -47,7 +47,7 @@ duration D is `B/C@D`; set `peak_duration_steps` to the table's duration (one du
 | `plotting_positions`, `inversion` | annual maxima: Weibull, Hazen or Gringorten; interpolated or order-statistic read | Weibull, interpolated |
 | `missing_event_policy` | `renormalize_within_bin` or `treat_as_non_exceeding` | `renormalize_within_bin` |
 | `targets`, `levels`, `aeps`, `level_nodes`, `aep_nodes`, `log_levels` | targets and grids | every target; 100 and 100 nodes |
-| `uncertainty_method`, `erl_years`, `erl_provenance`, `beta_*` | Beta limits; `erl_years` is an input, never estimated (without it a placeholder of 45 years is used and recorded as such) | `none` |
+| `uncertainty_method`, `erl_years`, `erl_provenance`, `beta_level` | Beta limits; `erl_years` is an input, never estimated (without it a placeholder of 45 years is used and recorded as such) | `none` |
 | `output_prefix` | file stem | `frequency` |
 
 ## Worked payload

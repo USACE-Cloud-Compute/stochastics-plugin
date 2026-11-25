@@ -6,6 +6,12 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Breaking
 
+- **`assemble-frequency` Beta limits are annual-scale.** Stochastics `3485226` reads the Beta limits as one annual
+  Beta at the input ERL through each measure's own annual read. `beta_rate`, `beta_hit_fraction` and
+  `beta_saturation` are removed from the schema, and a payload that sets them is refused (exit 2). The diagnostics
+  document moves to version 2.0: `beta_erl` records `beta_method` and no longer `hit_fraction`, and its targets no
+  longer carry `n_eff_events` or `basin_hit_rate`.
+
 - **An absent declared optional input is refused.** A data source the payload declares must exist and read,
   whether the action's schema requires it, requires it conditionally or leaves it optional: an absent object, or a
   directory whose index is malformed or whose files differ from it, is an input error (exit 3). This replaces the
