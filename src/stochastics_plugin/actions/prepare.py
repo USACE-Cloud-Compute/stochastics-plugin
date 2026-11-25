@@ -17,6 +17,13 @@ source blob's provenance, source ranks and validity grid) together with its reco
 it travels beside the blob. ``sample-events`` samples the normalized blob, and ``export-event`` reads the record
 to normalize the exported storms exactly once. A catalog that already carries a climatology adjustment is refused
 (the ratio would be applied twice).
+
+A study bundle (optional, in place of the catalog and polygons): with a ``study_bundle`` input, the folder the
+Stochastics study runner writes (``stochastics.recipe.study.read_study_bundle``), ``prepare`` reads and verifies the
+bundle and writes the ``bundle_receipt`` output: the arm, the rate and how it was set, the storm law, every bundle
+file's SHA-256 and the normalization record. No kernel cache is written; ``sample-events`` (``study-recipe``) composes
+from the bundle itself. A bundle whose catalog Stochastics normalized (``applied_by: stochastics``) reaches HEC-HMS with
+no bias grid, unlike a model's own normalized met file, because its storms are already scaled.
 """
 
 from __future__ import annotations
@@ -28,7 +35,7 @@ from stochastics_plugin.actions._engine import bind_geometry, design_sub_basins,
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
-__all__ = ["SPEC", "normalization_record_text", "run"]
+__all__ = ["BUNDLE_INPUT", "RECEIPT_FORMAT", "RECEIPT_OUTPUT", "SPEC", "normalization_record_text", "run"]
 
 
 def normalization_record_text(record: Any) -> str:
@@ -98,8 +105,52 @@ def _floats(values: Any) -> list[float]:
     return [float(v) for v in values]
 
 
+BUNDLE_INPUT = "study_bundle"
+"""The study-bundle input (kind ``study-bundle``)."""
+
+RECEIPT_OUTPUT = "bundle_receipt"
+"""The bundle receipt output."""
+
+RECEIPT_FORMAT = "stochastics-plugin.bundle-receipt"
+"""The bundle receipt's format identifier (version ``1.0``)."""
+
+
+def _bundle_receipt(context: ActionContext) -> None:
+    """Read and verify a study bundle and write its receipt."""
+    from stochastics.recipe.study import read_study_bundle
+
+    foreign = [name for name in ("catalog", "watershed", "transposition_domain", "normal_grid") if name in context.inputs]
+    if foreign or context.has_output("prepared") or context.has_output("normalized_catalog"):
+        names = foreign or [n for n in ("prepared", "normalized_catalog") if context.has_output(n)]
+        raise ConfigurationError(f"{', '.join(names)} belong to a catalog binding; with {BUNDLE_INPUT} prepare reads the "
+                                 "bundle alone.", data_source=names[0])
+    with reading_input(BUNDLE_INPUT), refusals("the study bundle"):
+        bundle = read_study_bundle(context.input(BUNDLE_INPUT))
+    options = bundle.options
+    record = bundle.normalization
+    receipt: dict[str, Any] = {
+        "format": RECEIPT_FORMAT, "version": "1.0", "arm": bundle.arm, "arrival_rate": bundle.arrival_rate,
+        "arrival_rate_kind": options.arrivals.rate, "storm_law": options.storm_sampling.law,
+        "critical_duration_hours": float(options.critical_duration_hours), "storms": len(bundle.catalog.storms),
+        "catalog_content_fingerprint": bundle.catalog.content_fingerprint,
+        "temperature": bundle.temperature is not None, "lapse_rate": bundle.lapse_rate is not None,
+        "sub_basins": list(bundle.geometry.names), "normal_grid": bundle.normal_grid_name,
+        "normalization": None if record is None else {
+            "applied_by": record.applied_by, "ratio_direction": record.ratio_direction,
+            "normal_grid_fingerprint": record.normal_grid_fingerprint,
+            "normal_grid_file_sha256": record.normal_grid_file_sha256,
+            "source_catalog_fingerprint": record.source_catalog_fingerprint,
+            "hms_bias_grid": record.applied_by == "hec_hms"},
+        "files": dict(bundle.files)}
+    with refusals("writing the bundle receipt"):
+        context.output(RECEIPT_OUTPUT).write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n",
+                                                  encoding="utf-8", newline="\n")
+    context.summary.update({key: receipt[key] for key in ("arm", "arrival_rate", "arrival_rate_kind", "storm_law",
+                                                          "storms", "normal_grid", "normalization")})
+
+
 def run(context: ActionContext) -> None:
-    """Compute the prepared-kernels cache and its summary.
+    """Compute the prepared-kernels cache and its summary, or a study bundle's receipt.
 
     Parameters
     ----------
@@ -112,6 +163,9 @@ def run(context: ActionContext) -> None:
     from stochastics.transposition.kernels import ResponseKernels
     from stochastics.transposition.prepared import binding_fingerprint, save_prepared
 
+    if BUNDLE_INPUT in context.inputs:
+        _bundle_receipt(context)
+        return
     binding = bind_geometry(context, _normalize(context))
     design = None
     design_document = context.attributes.get("transposition_design")

@@ -236,6 +236,51 @@ def test_storm_dates_choose_the_storms_own_basin_files(bundles, tmp_path):
     assert np.all(np.asarray(events["basin_file"]) >= 0)
 
 
+# -- prepare -------------------------------------------------------------------------------------------------------
+
+def _prepare_payload(arm: str, **inputs: str) -> dict[str, Any]:
+    document = payload_document("prepare")
+    action = document["actions"][0]
+    action["attributes"] = {}
+
+    def source(name: str, key: str) -> dict[str, Any]:
+        return {"name": name, "paths": {"default": key}, "data_paths": {}, "store_name": "FFRD"}
+
+    action["inputs"] = [source("study_bundle", f"{{ATTR::scenario}}/data/bundles/{arm}")]
+    action["inputs"] += [source(name, key) for name, key in inputs.items()]
+    action["outputs"] = [source("bundle_receipt", "{ATTR::scenario}/{ATTR::output_root}/study/bundle-receipt.json")]
+    document["inputs"], document["outputs"] = [], []
+    return document
+
+
+def test_prepare_writes_the_bundles_receipt(bundles, tmp_path):
+    # Arrange
+    store = _store(tmp_path, bundles, "sop-v2")
+    # Act
+    outcome, = _run(_prepare_payload("sop-v2"), store, tmp_path / "work")
+    # Assert
+    from stochastics.recipe.study import read_study_bundle
+
+    assert outcome.status, outcome
+    receipt = json.loads((store / "FFRD" / OUTPUT / "study" / "bundle-receipt.json").read_text("utf-8"))
+    bundle = read_study_bundle(bundles["sop-v2"])
+    assert receipt["arm"] == "sop-v2" and receipt["arrival_rate"] == bundle.arrival_rate
+    assert receipt["files"] == dict(bundle.files)
+    assert receipt["normalization"]["applied_by"] == "stochastics"
+    assert receipt["normalization"]["hms_bias_grid"] is False
+    assert receipt["normalization"]["normal_grid_fingerprint"] == bundle.normal_grid.fingerprint
+
+
+def test_prepare_refuses_a_bundle_beside_a_catalog_binding(bundles, tmp_path):
+    # Arrange
+    store = _store(tmp_path, bundles, "sop-v2")
+    document = _prepare_payload("sop-v2", catalog="{ATTR::scenario}/data/basin-index.csv")
+    # Act / Assert
+    with pytest.raises(PluginError) as raised:
+        _run(document, store, tmp_path / "work")
+    assert raised.value.exit_code == 2, raised.value
+
+
 # -- refusals ------------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("arm, kwargs, attributes", [

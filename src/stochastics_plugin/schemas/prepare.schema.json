@@ -51,8 +51,9 @@
     },
     "inputs": {
       "type": "object",
-      "required": ["catalog", "watershed", "transposition_domain"],
+      "required": [],
       "properties": {
+        "study_bundle": {"type": "object", "description": "A study arm's folder (stochastics.recipe.study.read_study_bundle), kind study-bundle: prepare reads and verifies it and writes bundle_receipt, in place of the catalog, polygons and kernels.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "study-bundle"}}},
         "catalog": {"type": "object", "description": "The catalog blob.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "watershed": {"type": "object", "description": "GeoJSON polygon of the watershed.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "transposition_domain": {"type": "object", "description": "GeoJSON polygon of the transposition domain.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
@@ -61,8 +62,9 @@
     },
     "outputs": {
       "type": "object",
-      "required": ["prepared"],
+      "required": [],
       "properties": {
+        "bundle_receipt": {"type": "object", "description": "With study_bundle: the bundle receipt (JSON): the arm, the rate and how it was set, the storm law, every bundle file's SHA-256, the normalization record (applied_by, ratio_direction, the normal grid's name and fingerprint, the source catalog's fingerprint). A bundle whose catalog Stochastics normalized (applied_by stochastics) reaches HEC-HMS with no bias grid.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "prepared": {
           "type": "object",
           "description": "default: the prepared-kernels cache (.npz); summary: a JSON summary of the binding, placements and design weights.",
@@ -85,6 +87,16 @@
     }
   },
   "allOf": [
+    {
+      "if": {"properties": {"inputs": {"required": ["study_bundle"]}}, "required": ["inputs"]},
+      "then": {"properties": {"outputs": {"required": ["bundle_receipt"]}}},
+      "else": {
+        "properties": {
+          "inputs": {"required": ["catalog", "watershed", "transposition_domain"]},
+          "outputs": {"required": ["prepared"]}
+        }
+      }
+    },
     {
       "if": {"properties": {"inputs": {"required": ["normal_grid"]}}},
       "then": {
