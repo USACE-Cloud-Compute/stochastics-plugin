@@ -51,6 +51,11 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Changed
 
+- The image, CI and local environment stage Stochastics commit `3485226ed6240d2b1ab7721fcc01d43c608eb09e`
+  (previously `c937307`; still `hydrostochastics` 0.2.0 on `pynumerics` 2.3.0 with the same dependencies). It
+  brings importance-sampled storm transposition with its within-bin default, credible ranges, tabular curve
+  generation, knowledge uncertainty for storm transposition, the six-basin studies, golden replays that no longer
+  load the Hydrologics engine, and the GROW fixes (see the Stochastics changelog).
 - The image, CI and local environment stage Stochastics commit `c93730748c885dd82ead8b9f26b0863d30e8f252`
   (previously `0a1244b`). Through `c6a38d3` it brings the engine's period-ending frame (step 0 dry; a critical
   duration and an SST offset plus storm at most `window_steps - 1`), the complete-year catalog bootstrap, the
