@@ -113,9 +113,9 @@ def target_units(pathnames: Any, peak_units: Any) -> dict[str, str]:
         (exit 2).
     """
     if not isinstance(peak_units, Mapping):
-        raise ConfigurationError("peak_units must map each peak column (its DSS pathname, or its B/C part) to its unit: "
-                                 "the peak table carries no units and one table can mix them, so none is assumed for "
-                                 f"a whole table; got {peak_units!r}.")
+        raise ConfigurationError("peak_units must map each peak column (its DSS pathname, or its B/C part) to its "
+                                 "unit: the peak table carries no units and one table can mix them, so none is "
+                                 f"assumed for a whole table; got {peak_units!r}.")
     for key, unit in peak_units.items():
         if not isinstance(unit, str) or not unit.strip():
             raise ConfigurationError(f"peak_units[{key!r}] must be a nonempty unit; got {unit!r}.")
