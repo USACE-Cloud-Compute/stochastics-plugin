@@ -159,9 +159,11 @@ def _event_numbers_of(recipe: Any, offset: int) -> np.ndarray:
 
 
 def _converted(recipe: Any, tables: dict[str, Any], numbers: np.ndarray, attributes: dict[str, Any]) -> Any:
-    """Lay peak tables over a recipe (``_peaks.responses_from_peak_tables``)."""
+    """Lay peak tables over a recipe (``_peaks.responses_from_peak_tables``), each column in its declared unit."""
+    units = _peaks.target_units([name for table in tables.values() for name in table.pathnames],
+                                attributes.get("peak_units"))
     with reading_input("peaks"):
-        return _peaks.responses_from_peak_tables(recipe, tables, numbers, units=attributes["peak_units"],
+        return _peaks.responses_from_peak_tables(recipe, tables, numbers, units=units,
                                                  model_identity=attributes["model_identity"],
                                                  generator_version=__version__)
 

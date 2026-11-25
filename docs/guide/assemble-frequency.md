@@ -38,7 +38,11 @@ count).
 
 hms-runner peak tables are converted to `stochastics.responses`: the target of pathname `/A/B/C/D/E/F/` at
 duration D is `B/C@D`; set `peak_duration_steps` to the table's duration (one duration per job), and
-`peak_units`. A recipe row `e` is peak row `e + event_number_offset` (default 1, the `storms.csv` numbering; with
+`peak_units`: each column's unit, keyed by its pathname or by its `B/C` part, for example
+`{"S_LOC10/PRECIP-INC": "MM", "S_LOC09/PRECIP-INC": "IN"}`. hms-runner's peak table carries no units and one table
+can mix them (on the Duwamish model one sub-basin's PRECIP-INC is in MM and the others in IN), so a single unit for
+the table, a column without a unit, or two names of one column that disagree is refused (exit 2); each target records
+its own unit. A recipe row `e` is peak row `e + event_number_offset` (default 1, the `storms.csv` numbering; with
 `slice_index`, its `first_job_number`).
 
 | Attribute | Meaning | Default |

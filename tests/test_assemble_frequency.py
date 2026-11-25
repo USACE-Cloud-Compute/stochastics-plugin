@@ -378,7 +378,8 @@ def test_peak_tables_route_like_their_parquet_twin(store, tmp_path: Path) -> Non
     (seeded / RUNS / "72h_peaks.csv").write_text(_peak_text(rows), encoding="utf-8")
     inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe")},
               "peaks": {"default": _relative(f"{RUNS}/72h_peaks.csv")}}
-    _run(_payload(inputs, {**GRID, "targets": ["J1/FLOW@72"], "peak_duration_steps": "72"}, "peaks"), store_root,
+    _run(_payload(inputs, {**GRID, "targets": ["J1/FLOW@72"], "peak_duration_steps": "72",
+                           "peak_units": {"J1/FLOW": "cfs"}}, "peaks"), store_root,
          tmp_path / "work-peaks")
     ours, _ = read_frequency_curves(seeded / RUNS / "peaks" / "frequency.curves.parquet")
     theirs, _ = read_frequency_curves(parquet_out / "frequency.curves.parquet")
@@ -393,7 +394,8 @@ def test_a_peak_row_that_is_absent_is_a_failed_event() -> None:
     routed = np.flatnonzero(np.asarray(recipe.events()["status"]) == 0)
     rows = {int(numbers[i]): 2.0 for i in routed[1:]}
     table = _peaks.PeakTable(("//J1/FLOW//1Hour/RUN:SST/",), {n: np.array([v]) for n, v in rows.items()})
-    responses = _peaks.responses_from_peak_tables(recipe, {"24": table}, numbers, units="cfs", model_identity="hms",
+    responses = _peaks.responses_from_peak_tables(recipe, {"24": table}, numbers,
+                                                  units={"//J1/FLOW//1Hour/RUN:SST/": "cfs"}, model_identity="hms",
                                                   generator_version=__version__)
     status = np.asarray(responses.table.columns["status"])
     assert status[routed[0]] == 2 and bool(np.all(status[routed[1:]] == 0))
@@ -497,3 +499,45 @@ def test_documented_results_contract_is_the_engine_version() -> None:
     for name, text in texts.items():
         versions = set(re.findall(r"results contract (\d+\.\d+)", text))
         assert versions == {RESULTS_VERSION}, (name, versions)
+
+
+
+# -- per-target peak units ------------------------------------------------------------------------------------------
+
+DUWAMISH = ("//S_LOC09/PRECIP-INC//1Hour/RUN:SST/", "//S_LOC10/PRECIP-INC//1Hour/RUN:SST/",
+            "//S_LOC11/PRECIP-INC//1Hour/RUN:SST/")
+"""Three Duwamish sub-basin columns: HEC-HMS returns S_LOC10 in MM and the others in IN."""
+
+
+def test_each_peak_column_takes_its_own_unit() -> None:
+    units = _peaks.target_units(DUWAMISH, {"S_LOC10/PRECIP-INC": "MM", "//S_LOC09/PRECIP-INC//1Hour/RUN:SST/": "IN",
+                                           "S_LOC11/PRECIP-INC": "IN"})
+    assert units == {DUWAMISH[0]: "IN", DUWAMISH[1]: "MM", DUWAMISH[2]: "IN"}
+    recipe = _fixed_quota()
+    numbers = np.asarray(recipe.events()["event_index"]) + 1
+    table = _peaks.PeakTable(DUWAMISH, {int(n): np.array([1.0, 25.4, 1.0]) for n in numbers})
+    responses = _peaks.responses_from_peak_tables(recipe, {"72": table}, numbers, units=units, model_identity="hms",
+                                                  generator_version=__version__)
+    assert responses.metadata.targets["S_LOC10/PRECIP-INC@72"]["units"] == "MM"
+    assert responses.metadata.targets["S_LOC09/PRECIP-INC@72"]["units"] == "IN"
+
+
+def test_a_peak_column_without_a_unit_is_refused() -> None:
+    with pytest.raises(ConfigurationError, match="S_LOC10"):
+        _peaks.target_units(DUWAMISH, {"S_LOC09/PRECIP-INC": "IN", "S_LOC11/PRECIP-INC": "IN"})
+
+
+@pytest.mark.parametrize("units", ["IN", "", {"S_LOC09/PRECIP-INC": ""}, {"S_LOC09/PRECIP-INC": 3}])
+def test_a_table_wide_or_empty_unit_is_refused(units) -> None:
+    # hms-runner's peak table carries no units and one table can mix them, so no unit is assumed for a whole table.
+    with pytest.raises(ConfigurationError, match="peak_units"):
+        _peaks.target_units(DUWAMISH, units)
+
+
+def test_two_names_for_one_column_must_agree() -> None:
+    with pytest.raises(ConfigurationError, match="S_LOC10"):
+        _peaks.target_units(DUWAMISH, {"S_LOC10/PRECIP-INC": "MM", DUWAMISH[1]: "IN", "S_LOC09/PRECIP-INC": "IN",
+                                       "S_LOC11/PRECIP-INC": "IN"})
+    with pytest.raises(ConfigurationError, match="names no peak column"):
+        _peaks.target_units(DUWAMISH, {"S_LOC09/PRECIP-INC": "IN", "S_LOC10/PRECIP-INC": "MM",
+                                       "S_LOC11/PRECIP-INC": "IN", "S_LOC99/PRECIP-INC": "IN"})
