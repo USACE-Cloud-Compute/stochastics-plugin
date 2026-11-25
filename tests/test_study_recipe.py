@@ -137,6 +137,14 @@ def test_the_bundle_index_lists_the_bundle_alone(bundles):
             "catalog/fixture-sop-v2.normalized.catalog", "normal-grid/atlas14-100.npz"} <= set(paths)
 
 
+def test_the_cli_writes_the_bundle_index_where_asked(bundles, tmp_path):
+    # Act
+    code = cli.main(["index-bundle", str(bundles["sop-v1"]), "--output", str(tmp_path / "index.json")])
+    # Assert
+    assert code == 0
+    assert json.loads((tmp_path / "index.json").read_text("utf-8")) == bundle_index(bundles["sop-v1"])
+
+
 def test_a_folder_without_a_recipe_is_not_a_bundle(tmp_path):
     with pytest.raises(FileNotFoundError, match="recipe.json"):
         bundle_index(tmp_path)
