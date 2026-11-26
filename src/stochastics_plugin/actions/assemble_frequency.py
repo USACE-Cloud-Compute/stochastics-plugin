@@ -99,6 +99,25 @@ def _peak_durations(context: ActionContext, name: str) -> dict[str, str]:
     return {str(int(key)): key for key in keys}
 
 
+_RESAMPLING = ("bootstrap", "jackknife")
+"""The experimental uncertainty methods (``experimental: true``): they resample the catalog's years."""
+
+
+def _catalog_years(context: ActionContext) -> Any:
+    """The ``catalog_years`` input of the resampling methods (``CatalogYears.from_storm_years``)."""
+    from stochastics.postprocess.table import CatalogYears
+
+    if "catalog_years" not in context.inputs:
+        raise ConfigurationError(f"uncertainty_method {context.attributes['uncertainty_method']!r} resamples the "
+                                 "catalog's complete years; give the catalog_years input.")
+    with reading_input("catalog_years"):
+        document = json.loads(context.input("catalog_years").read_text(encoding="utf-8"))
+        if not isinstance(document, dict) or not {"complete_years", "storm_years"} <= set(document):
+            raise ValueError("catalog_years must be an object with complete_years and storm_years.")
+        return CatalogYears.from_storm_years(document["complete_years"], document["storm_years"],
+                                             document.get("storm_weights"))
+
+
 def _write_events(table: Any, directory: Path, stem: str) -> str:
     """Write the joined event table (``events_table``) as Parquet and CSV; return the Parquet file name."""
     import pyarrow as pa
@@ -164,6 +183,16 @@ def precheck(attributes: dict[str, Any]) -> None:
     rate = _given(a, ("rate_c", "rate_c_provenance"))
     if a["uncertainty_method"] != "storm-rate" and rate:
         raise ConfigurationError(f"{', '.join(rate)} belong to uncertainty_method 'storm-rate'.")
+    method = a["uncertainty_method"]
+    if method in _RESAMPLING and not a.get("experimental"):
+        raise ConfigurationError(f"uncertainty_method {method!r} is experimental (the package labels its limits "
+                                 "unqualified, RG-01): set experimental to true to run it.")
+    for name, owner in (("bootstrap_seed", "bootstrap"), ("bootstrap_replicates", "bootstrap"),
+                        ("jackknife_d", "jackknife")):
+        if _given(a, (name,)) and method != owner:
+            raise ConfigurationError(f"{name} belongs to uncertainty_method {owner!r}.")
+    if method == "bootstrap" and "bootstrap_seed" not in a:
+        raise ConfigurationError("bootstrap needs bootstrap_seed, so a rerun draws the same years.")
     if a["uncertainty_method"] == "storm-rate":
         for name in ("erl_years", "rate_c"):
             if name not in a:
@@ -563,17 +592,33 @@ def run(context: ActionContext) -> None:
             float(np.nanmin(row)) if bool(np.any(np.isfinite(row))) else None for row in best.ess_event],
         "events": record}
     uncertainty = a["uncertainty_method"]
-    if uncertainty in ("beta-erl", "storm-rate"):
+    if uncertainty in ("beta-erl", "storm-rate", *_RESAMPLING):
         if table.mode == "FullUncertainty":
             raise ConfigurationError(f"The {uncertainty} limits read the single best-estimate curve of a single pass; "
                                      "a FullUncertainty run carries an ensemble, and products are never stacked.")
         erl, provenance = (float(a["erl_years"]), str(a["erl_provenance"])) if "erl_years" in a else ERL_PLACEHOLDER
-        if "erl_years" not in a:
+        if uncertainty == "beta-erl" and "erl_years" not in a:
             log.warning("beta-erl without erl_years: the placeholder %s years (%s) is used and recorded", erl,
                         provenance)
 
+        years = _catalog_years(context) if uncertainty in _RESAMPLING else None
+
         def limits_of(single: Any) -> Any:
             aeps = np.asarray(single.aeps, dtype=np.float64)
+            level = float(a["beta_level"])
+            target = single.targets[0]
+            if uncertainty == "bootstrap":
+                from stochastics.postprocess.uncertainty.bootstrap import year_block_bootstrap
+
+                return year_block_bootstrap(table, measure, years, levels=single.levels[0], aeps=aeps,
+                                            seed=int(a["bootstrap_seed"]), n_replicates=int(a["bootstrap_replicates"]),
+                                            target=target, level=level)
+            if uncertainty == "jackknife":
+                from stochastics.postprocess.uncertainty.jackknife import circular_jackknife
+
+                # The jackknife reads its AEPs common to rare; the curves' grid runs rare to common.
+                return circular_jackknife(table, measure, years, aeps=aeps[::-1].copy(), d=int(a["jackknife_d"]),
+                                          level=level, target=target, experimental=True)
             if uncertainty == "storm-rate":
                 from stochastics.postprocess.uncertainty.rate import storm_rate_limits
 
@@ -595,12 +640,17 @@ def run(context: ActionContext) -> None:
                                                     responses_sha256=responses_sha256,
                                                     generator="stochastics-plugin", generator_version=__version__))
             products.append({"target": target, "artifact": f"{stem}.target-{index:03d}.{uncertainty}.curves.parquet",
-                             "statuses": list(limits.statuses)})
+                             "statuses": list(getattr(limits, "statuses", ()))})
             method = limits.provenance.get("beta_method")
         if uncertainty == "beta-erl":
             diagnostics["beta_erl"] = {"erl_years": erl, "erl_provenance": provenance,
                                        "placeholder": "erl_years" not in a, "level": float(a["beta_level"]),
                                        "beta_method": None if method is None else str(method), "targets": products}
+        elif uncertainty in _RESAMPLING:
+            settings = ({"seed": int(a["bootstrap_seed"]), "replicates": int(a["bootstrap_replicates"])}
+                        if uncertainty == "bootstrap" else {"d": int(a["jackknife_d"])})
+            diagnostics[uncertainty] = {"experimental": True, "level": float(a["beta_level"]), **settings,
+                                        "targets": products}
         else:
             from stochastics.postprocess.uncertainty.rate import RATE_QUALIFICATION_STATUS
 

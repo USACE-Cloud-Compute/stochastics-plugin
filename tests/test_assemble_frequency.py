@@ -379,6 +379,80 @@ def test_rate_settings_belong_to_storm_rate(store, tmp_path: Path) -> None:
     assert raised.value.exit_code == 2
 
 
+def _catalog_years(seeded: Path, table: Any) -> dict[str, Any]:
+    """A catalog_years document over the table's storms (twelve complete years) and its input."""
+    storms = int(np.max(table.storm_id)) + 1
+    document = {"complete_years": list(range(2000, 2012)), "storm_years": [2000 + i % 12 for i in range(storms)]}
+    (seeded / RUNS).mkdir(parents=True, exist_ok=True)
+    (seeded / RUNS / "catalog-years.json").write_text(json.dumps(document), encoding="utf-8")
+    return document
+
+
+def _with_catalog_years(store_root: Path, seeded: Path, tmp_path: Path, recipe: Any, attributes: dict[str, Any],
+                        name: str):
+    _put_recipe(seeded, f"{RUNS}/recipe-{name}", recipe)
+    _put_responses(seeded, f"{RUNS}/responses-{name}.parquet", _responses(recipe))
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe-{name}")},
+              "responses": {"default": _relative(f"{RUNS}/responses-{name}.parquet")},
+              "catalog_years": {"default": _relative(f"{RUNS}/catalog-years.json")}}
+    return _run(_payload(inputs, attributes, name), store_root, tmp_path / f"work-{name}")
+
+
+@pytest.mark.parametrize("method", ["bootstrap", "jackknife"])
+def test_experimental_resampling_limits_are_the_direct_product(store, tmp_path: Path, method: str) -> None:
+    from stochastics.postprocess import measures
+    from stochastics.postprocess.assemble import assemble
+    from stochastics.postprocess.table import CatalogYears
+    from stochastics.postprocess.uncertainty.bootstrap import year_block_bootstrap
+    from stochastics.postprocess.uncertainty.jackknife import circular_jackknife
+    from stochastics.results import file_sha256
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    table = _table(recipe)
+    document = _catalog_years(seeded, table)
+    settings = {"bootstrap_seed": "7", "bootstrap_replicates": "50"} if method == "bootstrap" else {"jackknife_d": "3"}
+    _with_catalog_years(store_root, seeded, tmp_path, recipe,
+                        {**GRID, "uncertainty_method": method, "experimental": "true", **settings}, method)
+    out = seeded / RUNS / method
+    years = CatalogYears.from_storm_years(document["complete_years"], document["storm_years"])
+    curve = assemble(table, measures.StratifiedAnnual(), targets=[TARGET], level_nodes=12, aep_nodes=10)
+    if method == "bootstrap":
+        product = year_block_bootstrap(table, measures.StratifiedAnnual(), years, levels=curve.levels[0],
+                                       aeps=curve.aeps, seed=7, n_replicates=50, target=TARGET, level=0.9)
+    else:
+        common_to_rare = np.asarray(curve.aeps)[::-1].copy()
+        product = circular_jackknife(table, measures.StratifiedAnnual(), years, aeps=common_to_rare, d=3, level=0.9,
+                                     target=TARGET, experimental=True)
+    sha = file_sha256(seeded / RUNS / f"responses-{method}.parquet")
+    _same_files(out, _expected(tmp_path, f"frequency.target-000.{method}", curve, table, sha, product))
+    block = json.loads((out / "frequency.diagnostics.json").read_text())[method]
+    assert block["experimental"] is True and set(block["targets"][0]) == {"target", "artifact", "statuses"}
+
+
+@pytest.mark.parametrize(("attributes", "match"), [
+    ({"uncertainty_method": "bootstrap", "bootstrap_seed": "7"}, "experimental"),
+    ({"uncertainty_method": "jackknife"}, "experimental"),
+    ({"uncertainty_method": "bootstrap", "experimental": "true"}, "bootstrap_seed"),
+    ({"uncertainty_method": "beta-erl", "jackknife_d": "3"}, "jackknife"),
+])
+def test_resampling_limits_are_experimental_and_seeded(store, tmp_path: Path, attributes, match) -> None:
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _catalog_years(seeded, _table(recipe))
+    with pytest.raises(ConfigurationError, match=match) as raised:
+        _with_catalog_years(store_root, seeded, tmp_path, recipe, {**GRID, **attributes}, "refused")
+    assert raised.value.exit_code == 2
+
+
+def test_resampling_limits_need_the_catalog_years(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="catalog_years") as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), {**GRID, "uncertainty_method": "jackknife",
+                                                                  "experimental": "true"})
+    assert raised.value.exit_code == 2
+
+
 def test_beta_without_erl_years_records_the_placeholder(store, tmp_path: Path) -> None:
     from stochastics.postprocess.results import read_frequency_curves
 
