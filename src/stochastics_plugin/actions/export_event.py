@@ -178,7 +178,8 @@ CONFIRMED_QUALIFICATION = "hms-runner-confirmed"
 """The qualification of an export a live run confirmed: hms-runner 6ebfd39 with HEC-HMS 4.13 on the Duwamish model
 (25 November 2026) ran these files and every sub-basin's precipitation matched the storm moved by the recorded shift.
 It covers ``CONFIRMED_FORMATS`` under ``storm_naming: hms-runner`` (which requires ``grid_scope: event`` and
-``grid_schema: hms-4.13``): the storm-centre keys in metres, the shift convention, ``NORMALIZE`` on the temperature
+``grid_schema: hms-4.13``) with ``storm_center_unit: metre``, and ``dss-precipitation`` only with
+``dss_include_temperature``: the storm-centre keys in metres, the shift convention, ``NORMALIZE`` on the temperature
 block, the basin and control names and their fixed lines, the grid file's line 1, and the per-event storm DSS with
 its own temperature. A run that adds any other HEC-HMS format is ``QUALIFICATION`` and lists those formats."""
 
@@ -802,7 +803,17 @@ def _ffrd(study: _Study, target: Path, export_format: str) -> list[str]:
         return [path.name]
     from stochastics.apply.fragility import failure_elevations
 
-    rule = a.get("no_failure_values") or a["no_failure"]
+    if "no_failure_values" in a:
+        values = dict(a["no_failure_values"])
+        if a["no_failure"] == "refuse":
+            raise ConfigurationError("no_failure_values gives each structure's no-failure elevation, which "
+                                     "no_failure 'refuse' forbids; give one or the other.")
+        unknown = sorted(set(values) - set(a["fragility_locations"]))
+        if unknown:
+            raise ConfigurationError(f"no_failure_values names structures {unknown} not in fragility_locations.")
+        rule = values
+    else:
+        rule = a["no_failure"]
     with refusals("the failure elevations"):
         table = failure_elevations(recipe, dict(a["fragility_locations"]), no_failure=rule)
         files = ffrd.write_failure_elevations(target, recipe, table, numbering=numbering)
@@ -1389,8 +1400,10 @@ def run(context: ActionContext) -> None:
         context.summary["job"] = {"job": plan.job, "rows": plan.rows, "first_job_number": plan.first_job_number}
     hms = [f for f in formats if f in HMS_FORMATS]
     if hms:
-        confirmed = a["storm_naming"] == "hms-runner"
-        provisional = [f for f in hms if not (confirmed and f in CONFIRMED_FORMATS)]
+        # The live run had the hms-runner names, storm centres in metres and each storm's temperature in its DSS.
+        confirmed = a["storm_naming"] == "hms-runner" and a.get("storm_center_unit") == "metre"
+        provisional = [f for f in hms if not (confirmed and f in CONFIRMED_FORMATS)
+                       or (f == "dss-precipitation" and not a["dss_include_temperature"])]
         context.summary["qualification"] = QUALIFICATION if provisional else CONFIRMED_QUALIFICATION
         if provisional:
             context.summary["provisional_formats"] = provisional

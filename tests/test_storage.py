@@ -352,8 +352,36 @@ def test_a_permanent_failure_is_not_retried(tmp_path: Path, no_wait: list[float]
     with pytest.raises(ClientError):
         SdkObjectStore(data_store).write_bytes("k/a.bin", b"abc")
     assert session.put.calls == 1 and no_wait == []
-    session.get = _Flaky(session.get, 99, _transient())
-    absent = SdkObjectStore(_data_store())
-    with pytest.raises(InputError, match="absent"):
-        absent.download("k/none.bin", tmp_path / "n.bin")  # an absent object is not retried either
-    assert no_wait == []
+
+
+@pytest.mark.parametrize(("code", "status", "error"), [("NoSuchKey", 404, InputError),
+                                                       ("AccessDenied", 403, ConfigurationError)])
+@pytest.mark.parametrize("operation", ["download", "read", "exists"])
+def test_an_absent_or_denied_object_is_not_retried(tmp_path: Path, no_wait: list[float], code: str, status: int,
+                                                   error: type, operation: str) -> None:
+    data_store = _data_store()
+    session = data_store._session
+    failure = ClientError({"Error": {"Code": code}, "ResponseMetadata": {"HTTPStatusCode": status}}, "GetObject")
+    session.get = _Flaky(session.get, 99, failure)
+    session.filestore.get_object_info = _Flaky(session.filestore.get_object_info, 99, failure)
+    store = SdkObjectStore(data_store)
+    flaky = session.filestore.get_object_info if operation == "exists" else session.get
+    call = {"download": lambda: store.download("k/a.bin", tmp_path / "a.bin"),
+            "read": lambda: store.read_bytes("k/a.bin"), "exists": lambda: store.exists("k/a.bin")}[operation]
+    if code == "NoSuchKey" and operation != "download":
+        assert call() in (None, False)
+    else:
+        with pytest.raises(error):
+            call()
+    assert flaky.calls == 1 and no_wait == []
+
+
+def test_a_termination_is_not_retried(tmp_path: Path, no_wait: list[float]) -> None:
+    from stochastics_plugin.errors import TerminationRequested
+
+    data_store = _data_store()
+    session = data_store._session
+    session.put = _Flaky(session.put, 1, TerminationRequested("SIGTERM"))
+    with pytest.raises(TerminationRequested):
+        SdkObjectStore(data_store).write_bytes("k/a.bin", b"abc")
+    assert session.put.calls == 1 and no_wait == [] and session.filestore.objects == {}

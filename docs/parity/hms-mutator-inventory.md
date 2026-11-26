@@ -39,7 +39,8 @@ every row it names. A row not named here is unchanged. Each row is now checked i
 - **read from source**: read from the cited code only.
 
 The run reports of `export-event` record the same distinction: `"qualification": "hms-runner-confirmed"` for
-`storms-csv`, `hms-grid`, `hms-met` and `dss-precipitation` under `storm_naming: hms-runner`, and
+`storms-csv`, `hms-grid`, `hms-met` and `dss-precipitation` under `storm_naming: hms-runner` with metre centres
+(the DSS with its temperature), and
 `provisional-hms-contract` for every other HEC-HMS export ([export-event](../guide/export-event.md)).
 
 | # | Now | Status | Checked |
@@ -47,7 +48,7 @@ The run reports of `export-event` record the same distinction: `"qualification":
 | A1 | the actions `build-domain`, `build-catalog`, `prepare`, `sample-events`, `export-event`, `resample-catalog` and `assemble-frequency` | equal | layout-verified |
 | A2 | inputs named exactly, refused when absent (exit 3) | exceeds | layout-verified |
 | A3 | a store that is not connected S3 is refused (`SdkObjectStore`, exit 2); S3 operations retry transient failures | exceeds | layout-verified (`tests/test_storage.py`) |
-| A4, A5 | `export-event` `ffrd-seeds` writes the seed generator's `seeds.json` from the recipe's master seed. `sample-events` event jobs read their seeds from `seeds_json` | equal (layout and cadence; the values are Stochastics') | layout-verified ([seed-generator parity](seed-generator-parity.md)) |
+| A4, A5 | `export-event` `ffrd-seeds` writes the seed generator's `seeds.json` from the recipe's master seed. `sample-events` draws every event from the recipe's own streams and does not read that file | equal (layout and cadence; the values are Stochastics') | layout-verified ([seed-generator parity](seed-generator-parity.md)) |
 | A6 | `export-event` `ffrd-blocks` writes `blocks.json`, one block per synthetic year | equal | layout-verified |
 | A7, A8 | the exit-code registry 0 to 7 (`exit_codes.classify`), and the run report as the terminal record | exceeds | layout-verified |
 | B1 | `hms-met`: the precipitation and temperature grid names, the storm centre in the unit given (`storm_center_unit` has no default), and `Time Shift Method: NORMALIZE` on the precipitation block. hms-runner forces `NORMALIZE` on the temperature block itself | equal | confirmed live (metres; HEC-HMS accepts the runner's rewrite of the centre keys and the forced `NORMALIZE`) |

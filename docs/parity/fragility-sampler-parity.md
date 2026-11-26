@@ -36,6 +36,6 @@ source, layout-verified, confirmed live.
 | # | Reader (evidence) | What it needs | Checked |
 |---|---|---|---|
 | F8 | ras-runner's breach update reads each event's `failure_elevations.json` and matches `location` to the HEC-RAS structure's connection name exactly (RAS `actions/link/update-breach-data.go:81`, RAS `ras/bFile.go:169-182`) | `fragility_locations` maps each structure token to that exact name | layout-verified (the JSON decodes into the reader's fields) |
-| F9 | ressim-runner reads `{ENV::CC_EVENT_IDENTIFIER}/<system_response_directory>/failure_elevations.json` (input path `fragility-samples`; ressim-runner b947f91 `src/main/java/usace/cc/plugin/ressimrunner/ComputeAction.md:108`) | the same per-event layout, the event folder named by the event number | read from source |
+| F9 | ressim-runner's example payload names an input path `fragility-samples` at `{ATTR::outputroot}/{ENV::CC_EVENT_IDENTIFIER}/{ATTR::system_response_directory}/failure_elevations.json` (ressim-runner b947f91 `src/main/java/usace/cc/plugin/ressimrunner/ComputeAction.md:108`). No Java code of that commit reads it | the per-event files, when `outputroot` points at the export's `failure-elevations/event-data` folder | read from source (example payload only) |
 
 No live run has used these files yet: the Duwamish smoke run has no fragility structures.

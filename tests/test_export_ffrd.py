@@ -124,6 +124,12 @@ def test_a_no_failure_value_per_structure(fragile, tmp_path: Path) -> None:
     (["failure-elevations"], {}, "fragility_locations"),
     (["failure-elevations"], {"fragility_locations": json.dumps({"0" * 64 + "#0": "X"})}, "does not carry"),
     (["ffrd-blocks"], {"numbering": "event-index", "event_number_offset": "5"}, "numbering 'exported'"),
+    (["failure-elevations"], {"fragility_locations": json.dumps({DAM: "Dam1"}), "no_failure": "refuse",
+                              "no_failure_values": json.dumps({DAM: 1.0})}, "no_failure 'refuse'"),
+    (["failure-elevations"], {"fragility_locations": json.dumps({DAM: "Dam1"}),
+                              "no_failure_values": json.dumps({DAM: 1.0, LEVEE: 2.0})}, "not in fragility_locations"),
+    (["failure-elevations"], {"fragility_locations": json.dumps({DAM: "Dam1"}), "no_failure_values": "{}"},
+     "no_failure_values"),
 ])
 def test_refusals(fragile, tmp_path: Path, formats: list[str], attributes: dict[str, str], match: str) -> None:
     with pytest.raises(ConfigurationError, match=match):

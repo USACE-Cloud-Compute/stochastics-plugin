@@ -15,6 +15,7 @@ throttle, whatever ``stochastics_plugin.exit_codes.classify`` finds retryable (e
 ``STORE_ATTEMPTS`` times, with a jittered exponential backoff from ``STORE_BACKOFF_SECONDS``. Any other failure
 (an absent object, a denied request, a configuration error) is raised at once, and a failure still transient after
 the last attempt is raised as it is, so the run exits with code 4 and the platform may retry it. Each retry is logged.
+A termination request (SIGTERM or SIGINT) is never retried.
 """
 
 from __future__ import annotations
@@ -64,13 +65,14 @@ _sleep = time.sleep
 
 def _retrying(operation: Callable[[], Any], store: str, what: str) -> Any:
     """Run a store operation, retrying a transient failure with a jittered exponential backoff."""
+    from stochastics_plugin.errors import TerminationRequested
     from stochastics_plugin.exit_codes import ExitCode, classify
 
     for attempt in range(1, STORE_ATTEMPTS + 1):
         try:
             return operation()
-        except KeyboardInterrupt:
-            raise
+        except (KeyboardInterrupt, TerminationRequested):
+            raise  # the platform asked the run to stop: never retried
         except Exception as error:
             if attempt == STORE_ATTEMPTS or classify(error).code != ExitCode.TRANSIENT:
                 raise

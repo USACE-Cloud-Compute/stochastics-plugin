@@ -96,7 +96,7 @@ exports events of a normalized catalog.
 Every run that writes a file HEC-HMS reads records a `qualification` in its run report:
 
 - `"hms-runner-confirmed"`: `storms-csv`, `hms-grid`, `hms-met` and `dss-precipitation` under
-  `storm_naming: hms-runner`. A live run confirmed these files: hms-runner 6ebfd39 with HEC-HMS 4.13 on the Duwamish
+  `storm_naming: hms-runner` with `storm_center_unit: metre`, the DSS only with `dss_include_temperature`. A live run confirmed these files: hms-runner 6ebfd39 with HEC-HMS 4.13 on the Duwamish
   model, 25 November 2026. Every sub-basin's precipitation equalled the storm moved by the recorded shift, and the
   reversed shift missed by inches. The run confirmed the storm-centre keys in metres, the shift convention,
   `NORMALIZE` on the temperature block, the basin and control names, the grid file's line 1 (`hms-4.13`) and the

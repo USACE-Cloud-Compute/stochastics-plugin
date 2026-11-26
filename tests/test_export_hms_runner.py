@@ -218,3 +218,20 @@ def test_the_route_run_live_is_qualified_confirmed(chain, tmp_path: Path) -> Non
     (outcome,) = _run(document, chain["store_root"], tmp_path / "w2")
     assert outcome.summary["qualification"] == QUALIFICATION
     assert outcome.summary["provisional_formats"] == ["storms-csv", "dss-precipitation"]
+
+
+@pytest.mark.parametrize(("attributes", "provisional"), [
+    ({"storm_center_unit": "us-survey-foot"}, ["storms-csv", "hms-met", "dss-precipitation"]),
+    ({"dss_include_temperature": "false"}, ["dss-precipitation"]),
+])
+def test_the_confirmed_qualification_needs_what_the_live_run_had(chain, tmp_path: Path, attributes: dict[str, str],
+                                                                provisional: list[str]) -> None:
+    from stochastics_plugin.actions.export_event import QUALIFICATION
+
+    # The live run had storm centres in metres and each event's temperature in its storm DSS.
+    document = _export_document(export_formats='["storms-csv", "hms-met", "dss-precipitation"]',
+                                **{**RUNNER, "dss_include_temperature": "true", **attributes})
+    _set_output(document, "unconfirmed")
+    (outcome,) = _run(document, chain["store_root"], tmp_path / "work")
+    assert outcome.summary["qualification"] == QUALIFICATION
+    assert outcome.summary["provisional_formats"] == provisional
