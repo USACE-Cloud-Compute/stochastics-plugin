@@ -13,6 +13,7 @@ from stochastics_plugin.actions import (
     export_event,
     prepare,
     resample_catalog,
+    run_study,
     sample_events,
 )
 from stochastics_plugin.runtime import ActionSpec
@@ -21,8 +22,9 @@ __all__ = ["ACTIONS", "action_name", "get"]
 
 ACTIONS: dict[str, ActionSpec] = {spec.name: spec for spec in (
     build_domain.SPEC, build_catalog.SPEC, prepare.SPEC, sample_events.SPEC, export_event.SPEC,
-    resample_catalog.SPEC, assemble_frequency.SPEC)}
-"""Every action, in pipeline order."""
+    resample_catalog.SPEC, assemble_frequency.SPEC, run_study.SPEC)}
+"""Every action: the pipeline in order, then ``run-study`` (appended; it runs first, writing the bundle that
+``prepare`` and ``sample-events`` read)."""
 
 
 def action_name(action: object) -> str | None:

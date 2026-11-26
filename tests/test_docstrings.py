@@ -56,6 +56,7 @@ MODULES = (
     "stochastics_plugin.actions.export_event",
     "stochastics_plugin.actions.prepare",
     "stochastics_plugin.actions.resample_catalog",
+    "stochastics_plugin.actions.run_study",
     "stochastics_plugin.actions.sample_events",
     "stochastics_plugin.bundle",
     "stochastics_plugin.cc_runs",
