@@ -44,6 +44,17 @@ SOP_V2_RECORD = {"arrival": "poisson", "arrival_rate": None, "critical_duration_
                  "state_pool": "all-days", "storm_law": "seasonal", "temperature": "co-transposed",
                  "uncertainty": "storm-rate"}
 
+PARAMETRIC_THRESHOLD = 0.3
+"""The SOP v2+ fixture's pooled-GPD threshold, inches."""
+
+PARAMETRIC_SAMPLING = {"design": "parametric", "scope": "poisson", "count": 30, "seed": 11, "pattern_neighbours": 5}
+"""The SOP v2+ fixture's sampling: Poisson years, kNN pattern pairing among five donors."""
+
+SOP_V2PLUS_RECORD = SOP_V2_RECORD | {"options": {"arrivals": {"rate": "counted"}, "sampling": PARAMETRIC_SAMPLING,
+                                                 "parent": {"kind": "catalog-pooled-gpd",
+                                                            "threshold": PARAMETRIC_THRESHOLD}}}
+"""SOP v2+: SOP v2 under the parametric design (Stochastics' fixture ``sop-v2plus``)."""
+
 STATE_GUID = "6f1c2a5e-0000-4000-8000-000000000009"
 STATE_COLUMN = StateColumn("ic__" + "d" * 64 + "#0.InitialDeficit", "initial-condition", STATE_GUID, "d" * 64 + "#0",
                            "InitialDeficit", "in", "SB1")
@@ -89,7 +100,7 @@ def _storms(seed: int, footprint_rows: int = ROWS, lattice: bool = False) -> lis
     return out
 
 
-def _masks(whole_basin: bool = False) -> dict[str, tuple[np.ndarray, np.ndarray, float]]:
+def _masks(whole_basin: bool = False, fractions: bool = False) -> dict[str, tuple[np.ndarray, np.ndarray, float]]:
     """The geometry members: cells, weights and area of each mask (two sub-basins, a row each, or the basin whole)."""
     def cells(pairs):
         return np.array([r * COLUMNS + c for r, c in pairs], dtype=np.int32)
@@ -98,7 +109,8 @@ def _masks(whole_basin: bool = False) -> dict[str, tuple[np.ndarray, np.ndarray,
     watershed = [(4, 4), (4, 5), (5, 4), (5, 5)]
     out = {"watershed": watershed, "domain": whole, "region_watershed": watershed}
     out |= {"sub0": watershed} if whole_basin else {"sub0": [(5, 4), (5, 5)], "sub1": [(4, 4), (4, 5)]}
-    return {k: (cells(v), np.full(len(v), 1e6), 1e6 * len(v)) for k, v in out.items()}
+    # fractions: each cell's weight the fraction of it inside, as a study's geometry step writes (the SOP v2+ arm's)
+    return {k: (cells(v), np.full(len(v), 1.0 if fractions else 1e6), 1e6 * len(v)) for k, v in out.items()}
 
 
 def write_bundle(root: Path, *, arm: str = "sop-v2", seed: int = 3, lapse: bool = True, codec: str = "float32",
@@ -149,8 +161,8 @@ def write_bundle(root: Path, *, arm: str = "sop-v2", seed: int = 3, lapse: bool 
         header = read_blob_header(warm)
     if codec != "float32":  # the study step's compressed blob: temperature added to the float32 form, then recoded
         header = recode_blob(warm, folder / "catalog" / blob_name, codec=codec)
-    v2 = arm == "sop-v2"
-    record = SOP_V2_RECORD if v2 else SOP_V1_RECORD
+    v2 = arm in ("sop-v2", "sop-v2plus")
+    record = {"sop-v2": SOP_V2_RECORD, "sop-v2plus": SOP_V2PLUS_RECORD}.get(arm, SOP_V1_RECORD)
     rate = 3.25 if v2 else 10.0
     weights_name = "storm_weights_atlas14-100.csv" if v2 else ""
     resolved = {"arrival_rate": rate, "catalog": f"fixture-{arm}-isopercentile.catalog", "normal_grid": "atlas14-100",
@@ -184,10 +196,36 @@ def write_bundle(root: Path, *, arm: str = "sop-v2", seed: int = 3, lapse: bool 
         (folder / "elevation" / "lapse-0123456789abcdef01234567.json").write_text(json.dumps(exact.to_dict()),
                                                                                    encoding="utf-8")
     arrays = {"names": np.array(["Whole basin"] if whole_basin else ["South", "North"])}
-    for key, (cells, weights, area) in _masks(whole_basin).items():
+    for key, (cells, weights, area) in _masks(whole_basin, fractions=arm == "sop-v2plus").items():
         arrays[f"{key}_cells"], arrays[f"{key}_weights"], arrays[f"{key}_area"] = cells, weights, np.array([area])
     np.savez(folder / "geometry.npz", **arrays)
+    if arm == "sop-v2plus":
+        write_parametric(folder)
     return folder
+
+
+def write_parametric(folder: Path) -> None:
+    """Write the SOP v2+ bundle's ``parametric.json`` as the study's own step does (``sst_steps.parametric``)."""
+    from types import SimpleNamespace
+
+    from stochastics.catalog.blob import load_blob
+    from stochastics.recipe.options import SstOptions
+    from stochastics.recipe.study import _storm_weights, read_bundle_geometry
+    from stochastics.study.sst_steps import parametric
+
+    tables = folder / "out" / "rainfall"
+    resolved = json.loads((tables / "recipe.json").read_text("utf-8"))
+    options = SstOptions.from_record(resolved["recipe"])
+    blob = folder / "catalog" / json.loads((tables / "normalized_catalog.json").read_text("utf-8"))["catalog"]
+    catalog = load_blob(blob, mapped=True)[0]
+    catalog = catalog.with_selection_weights(_storm_weights(tables / resolved["storm_weights"], catalog),
+                                             "study storm_weights: the seasonal storm law")
+    catalog = catalog.with_arrival_rate(float(resolved["arrival_rate"]), "calibrated")
+    result = parametric.parametric_curves(options, catalog, read_bundle_geometry(folder / "geometry.npz", catalog.grid),
+                                          aeps=(0.5, 0.1, 0.02))
+    study = SimpleNamespace(tables=tables, recipe=SimpleNamespace(sampling=SimpleNamespace(
+        count=options.sampling.count, seed=options.sampling.seed)))
+    parametric.write(study, result)
 
 
 def state_record() -> StateRecord:

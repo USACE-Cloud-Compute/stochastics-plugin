@@ -2,7 +2,8 @@
 
 ``transposition_generator: study-recipe`` takes the bundle the Stochastics study runner writes (input
 ``study_bundle``, kind ``study-bundle``: the arm's folder, fetched without its working files) and composes it with
-``stochastics.recipe.study.compose_study_recipe``. The arm is SOP v1 or SOP v2 as the bundle's recipe says, in one of
+``stochastics.recipe.study.compose_study_recipe``. The arm is SOP v1, SOP v2 or SOP v2+ (a parametric study, its
+``parametric.json`` restored by the composer, naive layout only) as the bundle's recipe says, in one of
 two layouts over the same law (``study_layout``):
 
 - ``naive``: Monte Carlo over ``synthetic_years`` Poisson years, or ``event_count`` events;
@@ -240,5 +241,7 @@ def generate(context: ActionContext) -> tuple[Any, None]:
     context.summary["study_recipe"] = {key: composed.record[key] for key in
                                        ("arm", "layout", "arrival_rate", "arrival_rate_kind", "storm_law",
                                         "synthetic_years", "events", "normalization", "starting_states")}
+    if "parametric" in composed.record:  # SOP v2+: the generator, the parent's rate the events were drawn at, masks
+        context.summary["study_recipe"]["parametric"] = composed.record["parametric"]
     context.summary["study_bundle_files"] = dict(bundle.files)
     return recipe, None
