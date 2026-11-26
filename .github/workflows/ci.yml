@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install pytest==9.1.1 ruff==0.17.1
-      - run: python -m pytest tests/test_public_labels.py -q
+      - run: python -m pytest tests/test_public_labels.py tests/test_public_tree.py -q
       - run: python -m ruff check src tests scripts
 
   stochastics-access:
