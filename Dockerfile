@@ -4,7 +4,7 @@
 #   .            this repository
 #   stochastics  the Stochastics source of one recorded commit, staged by scripts/stage_stochastics.py
 #
-#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit d4473b8813d406f9869dc1b44d0f6dc27eb7928c
+#   python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit cb7109e07276b12cbc20ccaeec2c781f89dfef2e
 #   docker build --build-context stochastics=build/stochastics-src -t stochastics-plugin .
 #   docker run --rm stochastics-plugin --self-check                      # the smoke test
 #   docker build ... --target test -t stochastics-plugin-test . && docker run --rm stochastics-plugin-test

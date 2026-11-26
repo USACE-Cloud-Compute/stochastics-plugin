@@ -99,14 +99,21 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Changed
 
+- **`assemble-frequency` refuses a routing view as its recipe** (exit 2). An importance run's `routed_recipe` holds
+  its events under uniform weights, the view the model routes; read as the recipe, its curves weigh the importance
+  run as a uniform one (session 2's stage-2 smoke: 70 to 80 % high, |z| up to 28). The message names the recipe to
+  give, whose fingerprint the view records.
+- The pin moves to Stochastics `cb7109e` (#43): `storm_rate_limits` keeps the AEPs it is given, so the plugin no
+  longer replaces them on the storm-rate product; `write_rainfall_event` materializes single-quantile recipes.
+
 - **`export-event` reads a study bundle's catalog on demand.** With a `study_bundle`, the bundle's and the source
   catalog's storms are decoded only when an event places them (the blob loaded `mapped` with its known
   fingerprint), the recipe's catalog carries the fingerprint the recipe records instead of hashing every storm, and
   a process that exports many events of one study keeps the bundle, the recipe's catalog and the kernels between
   events. A SOP v2 Duwamish event took 384 s and up to 28.9 GB; in one process the first now takes 90 s and each
   later one 8 to 9 s, at a peak of 2.2 GB. The outputs are unchanged.
-- The image, CI and local environment stage Stochastics commit `d4473b8813d406f9869dc1b44d0f6dc27eb7928c`
-  (previously `c937307`; still `hydrostochastics` 0.2.0 on `pynumerics` 2.3.0 with the same dependencies). It
+- The image, CI and local environment stage Stochastics commit `cb7109e07276b12cbc20ccaeec2c781f89dfef2e`
+  (previously `c937307`, then `d4473b8`; still `hydrostochastics` 0.2.0 on `pynumerics` 2.3.0 with the same dependencies). It
   brings importance-sampled storm transposition with its within-bin default, credible ranges, tabular curve
   generation, knowledge uncertainty for storm transposition, the six-basin studies, golden replays that no longer
   load the Hydrologics engine, the GROW fixes, the annual-scale Beta limits with unresolved rows reported instead of
