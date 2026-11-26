@@ -125,6 +125,45 @@ A fitted parent of the catalog's own pairs replaces `parent` with, for example,
 "season": "seasonal"}` and `scope: poisson` with `synthetic_years`. The fit needs at least ten storms with a pair
 above the threshold (per season when seasonal); the six-storm fixture has too few and is refused.
 
+### Study recipes (a finished study arm)
+
+`transposition_generator: study-recipe` takes the bundle the Stochastics study runner writes, one SOP arm's folder, and
+composes it into the routed recipe with `stochastics.recipe.study.compose_study_recipe`. The arm (SOP v1 or SOP v2), its
+rate, its storm law, its temperature and its lapse rate all come from the bundle, so the payload makes no sampling
+choice of its own. Two layouts sample the same law, and an importance curve is compared only with its own naive curve:
+
+| `study_layout` | Recipe | Count |
+|---|---|---|
+| `naive` | the uniform design's events laid over Poisson synthetic years | `synthetic_years` (or `event_count`) |
+| `importance` | site-mixture draws weighted by their likelihood ratios, plus `routed_recipe`, the same events under the uniform design's weights, which the holder routes | `event_count` |
+
+| Input | Content |
+|---|---|
+| `study_bundle` | the study arm's folder, kind `study-bundle`: only its bundle files are fetched (the recipe and catalog records, the normalized and source catalogs, the seasonal weights, the lapse rate and elevation grid, the normal grid, the geometry). Publish a study's folder with `stochastics-plugin index-bundle <folder>`, which writes `.files.json` listing those files alone |
+| `basin_file_index` | the HEC-HMS basin-file index (`stochastics.recipe.basin_files`: `date, base, basin_path, control_path`, and `base_order` where the package records it) |
+| `state_record` | optional, with `starting_state: none`: a state-record CSV the composer draws each event's states from |
+
+Each event's basin file, `starting_state`:
+
+- `resampled-date`: the event's date is drawn over the index's dates (`basin_state_record`), in its storm's calendar
+  month, one record water year per synthetic year where the dates cover complete water years;
+- `storm-date`: the file of the catalog storm's own date (`basin_day_tolerance` days around it);
+- `none`: no basin file.
+
+With an index, each event also draws one of the model's calibrated parameter sets, uniformly (`add_parameter_sets`,
+stream `ParameterSet.Event`). The sets are `parameter_sets` in the order the model staged them, or the index's own
+`base_order`; the two must agree. `add_basin_files` then maps (date, set) to the file. One `master_seed` decides
+everything, and the same payload writes the same bytes.
+
+A bundle whose catalog Stochastics normalized (`applied_by: stochastics`, every SOP bundle) reaches HEC-HMS with no
+bias grid, unlike the model's own `SST_normalized.met`, because its storms are already scaled for each placement:
+every event is its own scaled storm DSS and its own HEC-HMS run (about 35 s per runner invocation, hms-smoke stage 1).
+
+`payloads/duwamish-sop-v1-naive.payload.json`, `-v1-importance`, `-v2-naive` and `-v2-importance` are the Duwamish
+smoke presets, at 100 synthetic years (1,000 v1 events at 10 a year; 4,081 v2 events at the counted rate 40.81). The
+FFRD full size is 2,000 years: about 20,000 v1 events and 81,600 v2 events, roughly 75 hours of HEC-HMS for v2 on six
+containers. The v2 window is 144 one-hour steps (143-hour storm groups); v1's is 73.
+
 ## Rainfall frequency (Mode 2)
 
 A precipitation-frequency curve, a magnitude stratification and prepared storm patterns. Each event draws a

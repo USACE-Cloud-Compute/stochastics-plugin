@@ -21,6 +21,11 @@ technical reference page "Storm-transposition designs".
 | `catalog` | the catalog blob |
 | `watershed`, `transposition_domain` | GeoJSON polygons |
 | `normal_grid` | optional: the normal grid raster of the isopercentile normalization |
+| `study_bundle` | in place of the catalog and polygons: a study arm's folder (kind `study-bundle`), read and verified with `read_study_bundle`; the output is `bundle_receipt`, not a kernel cache |
+
+With `study_bundle`, `prepare` writes `bundle_receipt`: the arm, the rate and how it was set, the storm law, every
+bundle file's SHA-256 and the normalization record. A bundle whose catalog Stochastics normalized
+(`applied_by: stochastics`) reaches HEC-HMS with no bias grid, because its storms are already scaled.
 
 Key attributes:
 

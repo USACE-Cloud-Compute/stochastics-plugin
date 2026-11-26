@@ -36,6 +36,20 @@ before any action runs. Set each action's `type` to its name (see the SDK note b
 | `resample-catalog` | `StormCatalogSource`, `draw_knowledge`, `realization_table`, `chain_table` | `catalog` | `catalog_realizations` (directory) |
 | `assemble-frequency` | `read_recipe`, `read_responses`, `EventTable.from_recipe`; `measures` (`StratifiedAnnual`, `PoissonEvents`, `AnnualMaximum`), `assemble`, `curves_table`, `metadata_for`, `write_frequency_curves`; optional `beta_limits_at_erl`; `kish_effective_sample_size` | `recipe` (the whole run, or the planner's recipe of a cloud-compute run); `responses` / `event_responses` (`stochastics.responses` 1.0) or hms-runner's `peaks` / `event_peaks` (one duration, `peak_duration_steps`), the `event_*` inputs per event job (key templates); optional `slice_index`, `job_statuses`, `poisson_year_counts` | `frequency_curves` (directory: curves in results contract 1.5, Beta artifacts, diagnostics 2.0) |
 
+`sample-events` with `transposition_generator: study-recipe` calls `read_study_bundle`, `compose_study_recipe`,
+`basin_state_record`, `add_parameter_sets`, `add_basin_files` and `routing_recipe`. Its inputs are `study_bundle`
+(kind `study-bundle`), `basin_file_index` and `state_record`; its outputs `recipe` and `routed_recipe`. `prepare`
+with `study_bundle` writes `bundle_receipt`. Measured composition on the Duwamish bundles (pkg-perf run 1, D:
+SSD, Windows, one process, Stochastics `47d7082` with the lapse-file fix), a 5-year naive recipe:
+
+| Bundle | Storms | Read | Compose | Peak memory |
+|---|---|---|---|---|
+| SOP v1 (rate 10, no temperature) | 459 | 0.2 s | 12 s (50 events) | 1.2 GB |
+| SOP v2 (rate 40.81, temperature and lapse rate) | 2,186 | 3 s | 189 s (204 events) | 3.2 GB |
+
+The time is the kernel preparation and the temperature binding; the events themselves are a small part of it. These
+are not yet plugin action timings: those come from the smoke runs.
+
 HEC-HMS runs each event at its storm's own date with no time shift (`control_start_rule: storm-start`); the `.grid`
 time is the required `grid_modified_time`. Isopercentile normalization, forced storm dates and the cached-chunk DSS
 route, STAC metadata and the signed AORC mirror are described in [docs/stubs.md](stubs.md);
