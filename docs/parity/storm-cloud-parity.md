@@ -17,6 +17,23 @@ replaces it through the `build-catalog` action plus export actions. Read-only an
 | CS | `cc-standards` `standards.md` | cc50e8b |
 | M | `hms-mutator-plugin` | bfd7459 |
 
+## Status on 25 November 2026
+
+This section adds to the tables below, which record the commits above. Checks are named as on the
+[hms-mutator inventory](hms-mutator-inventory.md#status-on-25-november-2026): confirmed live, layout-verified, read
+from source.
+
+| # | Now | Status | Checked |
+|---|---|---|---|
+| B1, B2 | `dss-precipitation`: under `storm_naming: hms-runner`, one DSS per event, `e<NNNNNN>_<YYYYMMDD>`, holding the storm's precipitation and temperature | equal | confirmed live (hms-runner 6ebfd39, HEC-HMS 4.13, Duwamish) |
+| B3 | storm-cloud's `<YYYYMMDD>_<D>hr_st1_r<rank>` names lose their grids in hms-runner, which upper-cases "st" in its DSS copy and grid filter but not in the met. `storm_naming: storm-cloud` keeps them for storm-cloud's own readers; `hms-runner` names hold no "st" | equal (storm-cloud naming); exceeds (hms-runner naming) | confirmed live |
+| B4 | `hms-grid` `grid_schema: hms-4.13` puts a second `Grid Manager` line on line 1, which survives hms-runner's rewrite of lines 0 and 1. `hms-4.11` keeps storm-cloud's header | equal | confirmed live (`hms-4.13`) |
+| B5 | the storm-centre unit is required (`storm_center_unit`: `us-survey-foot` for storm-cloud catalogs, `metre` for SHG models) | equal | confirmed live (metres) |
+| D7 | upload: every S3 operation retries transient failures, up to 4 tries with jittered exponential backoff from 1 s; other failures are raised at once. Outputs are published through temporary keys and a completion marker, so a run killed before its marker resumes without recomputing | exceeds | layout-verified (`tests/test_storage.py`, `tests/test_checkpoint.py`) |
+
+Decision D1 is taken: the unit is the payload's, with no default. Decision D2 is taken: `storm_naming` chooses
+between storm-cloud's names and the hms-runner names.
+
 ## Licences
 
 | Repository | Licence fact |

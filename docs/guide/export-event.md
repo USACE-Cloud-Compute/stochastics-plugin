@@ -93,11 +93,19 @@ exports events of a normalized catalog.
 `event_products` (directory): one subdirectory per format (`storms-csv/`, `hms-grid/`, `hms-met/`,
 `dss-precipitation/`, `netcdf/`, `hms-bias-grid/`, `stac-item/`, ...), with the `.files.json` index.
 
-The HEC-HMS export contract (the `.met` time-shift sign, the storm-centre units, the bias-grid key and the event
-numbering) awaits confirmation by HEC, so every export HEC-HMS reads is provisional: `storms-csv`, `hms-grid`,
-`hms-met`, `hms-bias-grid`, `dss-precipitation` and `hms-gage-dss`, and `chain-gages` or `volume-hydrograph` whenever
-they write a `.gage` file. The run report records `"qualification": "provisional-hms-contract"`, and so does every
-`hms-gage-dss` `delivery.json`.
+Every run that writes a file HEC-HMS reads records a `qualification` in its run report:
+
+- `"hms-runner-confirmed"`: `storms-csv`, `hms-grid`, `hms-met` and `dss-precipitation` under
+  `storm_naming: hms-runner` with `storm_center_unit: metre`, the DSS only with `dss_include_temperature`. A live run confirmed these files: hms-runner 6ebfd39 with HEC-HMS 4.13 on the Duwamish
+  model, 25 November 2026. Every sub-basin's precipitation equalled the storm moved by the recorded shift, and the
+  reversed shift missed by inches. The run confirmed the storm-centre keys in metres, the shift convention,
+  `NORMALIZE` on the temperature block, the basin and control names, the grid file's line 1 (`hms-4.13`) and the
+  per-event storm DSS with its own temperature.
+- `"provisional-hms-contract"`: everything else that HEC-HMS reads. That covers the storm-cloud naming, `hms-bias-grid`
+  (the bias-grid rule was confirmed live, but HEC-HMS needs the normal grid as a GeoTIFF, which this format does not
+  write) and `hms-gage-dss`. It also covers `chain-gages` or `volume-hydrograph` whenever they write a `.gage` file.
+  The run report lists the formats as `provisional_formats`, and every `hms-gage-dss` `delivery.json` records the same
+  qualification.
 
 ## Refusals
 
@@ -151,6 +159,24 @@ Refused:
 - `basin_path_template` together with `basin_file_index`;
 - `numbering: exported` with an `event_number_offset`, or in a `recipe_slices` run (one job's slice cannot rank the
   run's routed events).
+
+## Files other FFRD plugins read
+
+Stochastics replaces the seed generator and the fragility sampler, but not their readers. These three formats write
+the replaced plugins' files over every routed event of the whole recipe (refused in a `recipe_slices` job). They
+number events as `numbering` numbers `storms.csv`; with `event-index` the run must be numbered from 1.
+
+- `ffrd-blocks`: `ffrd-blocks/blocks.json`, one block per synthetic year of each realization (empty years included),
+  which consequences-runner reads.
+- `ffrd-seeds`: `ffrd-seeds/seeds.json`, each plugin of `ffrd_plugins` with its event, block and realization
+  seeds, derived from the recipe's master seed (not the Go generator's values).
+- `failure-elevations`: `failure-elevations/system-response/failure_elevations.csv`, one
+  `event-data/<n>/system-response/failure_elevations.json` per event (ras-runner and ressim-runner read these), and
+  the no-failure sidecar. The recipe must carry the fragility capacities `sample-events` decided.
+  - `fragility_locations` maps each structure's content token to the model's location name; ras-runner matches the
+    HEC-RAS connection name exactly.
+  - A year in which a structure cannot fail writes its highest curve load (`no_failure: highest-load`), or a value per
+    structure (`no_failure_values`), or is refused (`no_failure: refuse`).
 
 ## Next: hms-runner
 

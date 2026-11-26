@@ -110,6 +110,8 @@ ALLOWED: dict[tuple[str, str], str] = {
         "ENGINE_EXPORTERS carries the issue the stub message names (stub rule).",
     ("src/stochastics_plugin/actions/export_event.py", "HYDRO-2367"):
         "ENGINE_EXPORTERS carries the issue the stub message names (stub rule).",
+    ("src/stochastics_plugin/actions/export_event.py", "HYDRO-4004"):
+        "ENGINE_EXPORTERS carries the issue the stub message names (stub rule).",
     ("src/stochastics_plugin/actions/export_event.py", "HYDRO-5551"):
         "GAGE_EXPORTERS carries the issue the stub message names (stub rule).",
     ("src/stochastics_plugin/errors.py", "HYDRO-2362"):
