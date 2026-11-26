@@ -311,3 +311,31 @@ def test_a_v2plus_events_dss_is_its_scaled_storm_times_its_multiplier_with_its_o
         np.testing.assert_array_equal(ours[pathname], values, err_msg=pathname)
     assert outcome.summary["dss"]["multiplier"] == multiplier
     assert outcome.summary["qualification"] == "hms-runner-confirmed"
+
+
+def test_a_process_builds_a_studys_catalog_once_and_never_for_another_bundle(study, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import stochastics_plugin.actions.export_event as export_event
+
+    # The recipe's catalog (hashed in minutes for a real study) is built once per event: the fingerprint check, the
+    # kernels and the temperature export share it.
+    calls = []
+    original = export_event._study_recipe_catalog
+    monkeypatch.setattr(export_event, "_study_recipe_catalog", lambda *a: calls.append(1) or original(*a))
+    export_event._STUDY_CACHE.clear()
+    _run(_document("sop-v2", ["dss-precipitation"], "once", temperature_source="event-lapse"), study,
+         tmp_path / "work")
+    assert len(calls) == 1
+
+    # A batch driver's process reads the bundle in place event after event: the entry is reused for that folder, and
+    # never for another bundle.
+    def context(arm: str) -> SimpleNamespace:
+        folder = study["store"] / "FFRD" / DATA / "bundles" / arm
+        return SimpleNamespace(inputs={"study_bundle": folder}, input=lambda name: folder, summary={})
+
+    v2 = study["arms"]["sop-v2"]["recipe"]
+    first = export_event._read_bundle(context("sop-v2"), v2)
+    assert export_event._read_bundle(context("sop-v2"), v2) is first and len(calls) == 2
+    other = export_event._read_bundle(context("sop-v1"), study["arms"]["sop-v1"]["recipe"])
+    assert other is not first and len(calls) == 3 and len(export_event._STUDY_CACHE) == 1

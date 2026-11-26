@@ -6,6 +6,9 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Breaking
 
+- **`dss-precipitation` applies the event's `multiplier`.** A storm-transposition event whose recipe carries a
+  `multiplier` other than 1 (parametric and enumerated-depth designs) writes its storm multiplied by it, as
+  `stochastics.apply` materializes the event. It was written unscaled before.
 - **A `rainfall-single-quantile` recipe is refused on hms-runner's storms-table route**, as a `rainfall-frequency`
   recipe already was (exit 2).
 - **Stub messages name the missing Stochastics function only.** `UnsupportedRequestError` no longer takes an
@@ -46,7 +49,7 @@ All notable changes to `stochastics-plugin` are recorded here.
 ### Added
 
 - **`export-event` serves the SOP v2+ arm.** A `sop-v2plus` study recipe is checked against the parametric fit's
-  catalog; each event's DSS storm is multiplied by its `multiplier`; `temperature_source: event-lapse` accepts it.
+  catalog, and `temperature_source: event-lapse` accepts it.
 - **`export-event` format `hms-specified-hyetograph`.** The Mode 2 gage delivery with the meteorologic model written
   from the recipe (`hms_met_name`, optional `hms_basin_models`) in place of the `meteorologic_model` input.
 - **The release image.** `.github/workflows/image.yml` builds the runtime image for each published release
@@ -96,6 +99,10 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Changed
 
+- **`export-event` builds a study's catalog once.** With a `study_bundle`, the recipe's catalog is built and hashed
+  once per event (it was three times), and a process that exports many events of one study keeps the bundle's
+  catalog, the recipe's catalog and the kernels between events. A SOP v2 Duwamish event took 384 s; in one process
+  the first now takes 328 s and each later one 12 to 13 s. The outputs are unchanged.
 - The image, CI and local environment stage Stochastics commit `d4473b8813d406f9869dc1b44d0f6dc27eb7928c`
   (previously `c937307`; still `hydrostochastics` 0.2.0 on `pynumerics` 2.3.0 with the same dependencies). It
   brings importance-sampled storm transposition with its within-bin default, credible ranges, tabular curve

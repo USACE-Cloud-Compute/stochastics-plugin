@@ -149,4 +149,5 @@ def test_a_single_quantile_recipe_is_refused_on_the_storms_table_route(tmp_path)
     action["inputs"].append(_input("catalog", _STAND_IN_FILE))
     with pytest.raises(ConfigurationError, match="hms-runner's storms-table route") as caught:
         _run(document, root, tmp_path / "export")
-    assert "rainfall-single-quantile" in str(caught.value)
+    assert "rainfall-single-quantile" in str(caught.value) and "model's own forcing" in str(caught.value)
+    assert "hms-gage-dss" not in str(caught.value)  # the gage formats refuse it too

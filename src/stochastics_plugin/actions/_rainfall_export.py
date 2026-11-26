@@ -21,13 +21,13 @@ from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 __all__ = ["GAGE_ROUTE_FORMATS", "QUALIFICATION", "precheck", "requested", "run", "specified_hyetograph_met"]
 
 QUALIFICATION = "provisional-hms-contract"
+"""The qualification the run report and ``delivery.json`` record: the HEC-HMS export contract awaits confirmation by
+HEC (``export_event.QUALIFICATION``)."""
 
 GAGE_ROUTE_FORMATS = ("hms-gage-dss", "hms-specified-hyetograph")
 """The Mode 2 gage formats: the gage DSS, ``.gage`` file, control and ``delivery.json``, with the meteorologic model
 supplied (``hms-gage-dss``, the ``meteorologic_model`` input) or written (``hms-specified-hyetograph``,
 ``specified_hyetograph_met`` as ``<hms_met_name>.met``)."""
-"""The qualification the run report and ``delivery.json`` record: the HEC-HMS export contract awaits confirmation by
-HEC (``export_event.QUALIFICATION``)."""
 
 
 def specified_hyetograph_met(recipe: Any, rainfall_gages: dict[str, str], *, name: str, modified: datetime,
@@ -165,15 +165,15 @@ def run(context: ActionContext, plan: Any) -> None:
     a, recipe = context.attributes, plan.recipe
     export_format = a["export_formats"][0]
     if not recipe.manifest.grid.time_step_hours.is_integer():
-        raise ConfigurationError("hms-gage-dss requires an integral-hour precipitation interval.")
+        raise ConfigurationError(f"{export_format} requires an integral-hour precipitation interval.")
     if recipe.manifest.design == "rainfall-single-quantile":
-        raise ConfigurationError("hms-gage-dss cannot deliver a rainfall-single-quantile recipe yet: Stochastics "
+        raise ConfigurationError(f"{export_format} cannot deliver a rainfall-single-quantile recipe yet: Stochastics "
                                  "materializes rainfall-frequency events only "
                                  "(stochastics.apply.write_rainfall_event). "
                                  "Route its events with the model's own forcing, and give assemble-frequency the "
                                  "responses.")
     if "catalog" in context.inputs or recipe.manifest.design != "rainfall-frequency":
-        raise ConfigurationError("hms-gage-dss requires a rainfall-frequency recipe and no catalog.")
+        raise ConfigurationError(f"{export_format} requires a rainfall-frequency recipe and no catalog.")
     with reading_input("rainfall_patterns"):
         patterns = PatternsArchive.read(context.input("rainfall_patterns")).prepared
     units = recipe.units

@@ -186,9 +186,13 @@ It replaces `catalog`, `normalization_record`, `normal_grid`, `source_catalog`, 
     `dss_include_temperature`.
 
 - **SOP v2+** (a study under the parametric design, `sop-v2plus`): the recipe is decided on the parametric fit's
-  catalog (the bundle's catalog at its law, re-rated to the parent's arrival rate), which is the catalog checked. Each
-  event's storm is the scaled storm times the event's `multiplier` (the parametric magnitude), computed in binary64
-  and cast to binary32 once on write; the temperature is not scaled. `event-lapse` serves SOP v2 and SOP v2+.
+  catalog (the bundle's catalog at its law, re-rated to the parent's arrival rate), which is the catalog checked.
+  `event-lapse` serves SOP v2 and SOP v2+.
+
+Every storm-transposition event that carries a `multiplier` (a parametric or enumerated-depth design scales the whole
+pattern; the SOP v2+ arm's parametric magnitudes) has its DSS storm multiplied by it, after the isopercentile ratio,
+in binary64 and cast to binary32 once on write. The temperature is never scaled. An event of multiplier 1 is written
+unchanged.
 
 The live Duwamish run confirmed this route: one scaled DSS per event, no bias grid, and a v2 event's own temperature
 read by HEC-HMS. A run of it records `"qualification": "hms-runner-confirmed"`.
