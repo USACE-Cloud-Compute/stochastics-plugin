@@ -47,7 +47,7 @@ CASES: list[tuple[str, BaseException, ExitCode]] = [
     ("PluginError base", errors.PluginError("bug"), ExitCode.INTERNAL),
     # 2 configuration
     ("ConfigurationError", errors.ConfigurationError("bad"), ExitCode.CONFIGURATION),
-    ("stub", errors.UnsupportedRequestError("x", issue="HYDRO-2362", missing="m"), ExitCode.CONFIGURATION),
+    ("stub", errors.UnsupportedRequestError("x", missing="m"), ExitCode.CONFIGURATION),
     ("NotImplementedError", NotImplementedError("x"), ExitCode.CONFIGURATION),
     ("recipe refusal", _engine("stochastics.recipe._columns", "TableError"), ExitCode.CONFIGURATION),
     ("knowledge refusal", _engine("stochastics.knowledge.sources", "KnowledgeError"), ExitCode.CONFIGURATION),
@@ -118,10 +118,10 @@ def _for(code: ExitCode) -> BaseException:
     return next(error for _, error, expected in CASES if expected == code) if code else RuntimeError()
 
 
-def test_stub_message_names_the_issue_and_the_missing_function() -> None:
-    error = errors.UnsupportedRequestError("Format x.", issue="HYDRO-2362", missing="stochastics.exports.storms_csv")
+def test_stub_message_names_the_missing_function() -> None:
+    error = errors.UnsupportedRequestError("Format x.", missing="stochastics.exports.storms_csv")
     assert isinstance(error, NotImplementedError) and error.exit_code == 2
-    assert "HYDRO-2362" in str(error) and "stochastics.exports.storms_csv" in str(error)
+    assert "stochastics.exports.storms_csv" in str(error)
 
 
 def test_real_engine_error_classes_are_matched_by_name() -> None:

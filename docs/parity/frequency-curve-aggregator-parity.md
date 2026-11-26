@@ -39,7 +39,7 @@ source, layout-verified, confirmed live.
 
 | # | consequences-runner behaviour (evidence) | What the plugin supplies | Checked |
 |---|---|---|---|
-| Q8 | `summarize-outputs`, `summarize-outputs-to-blocks` and `summarize-outputs-to-watershed-frequency` read `blocks.json`. For one realization they walk `block_event_start..block_event_end` of each of its blocks and read each event's results by event number (CR `actions/summarize-outputs.go:54-80`, `224-240`, `383-415`) | `export-event` `ffrd-blocks`, numbered as `storms.csv` (see [seed-generator parity](seed-generator-parity.md) G3 and G7) | layout-verified |
+| Q8 | `summarize-outputs`, `summarize-outputs-to-blocks` and `summarize-outputs-to-watershed-frequency` read `blocks.json`. For one realization they walk `block_event_start..block_event_end` of each of its blocks and read each event's results by event number (CR `actions/summarize-outputs.go:54-80`, `224-240`, `383-415`) | `export-event` `ffrd-blocks`, numbered as `storms.csv` (see [seed-generator parity](seed-generator-parity.md) SG3 and SG7) | layout-verified |
 | Q9 | the action name `summarize-outputs-to-frequency` is registered to the watershed-frequency action, so both names run it (CR `actions/summarize-outputs.go:37-38`, `383`). The per-structure 500- to 10-year summary of `SummarizeOutputsToFrequencyAction` (`675-1043`) is never registered | nothing: consequences-runner computes its summaries from the blocks | read from source |
 
 Stochastics does not replace the consequence frequency summaries. A study that wants them weighted by the recipe

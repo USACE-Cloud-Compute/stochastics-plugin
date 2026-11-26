@@ -86,7 +86,7 @@ COPY --chown=stochastics:stochastics local-loop /home/stochastics/plugin/local-l
 COPY --chown=stochastics:stochastics tools /home/stochastics/plugin/tools
 COPY --chown=stochastics:stochastics constraints /home/stochastics/plugin/constraints
 COPY --chown=stochastics:stochastics .github /home/stochastics/plugin/.github
-COPY --chown=stochastics:stochastics README.md LICENSE Dockerfile .gitignore /home/stochastics/plugin/
+COPY --chown=stochastics:stochastics README.md LICENSE Dockerfile .gitignore CHANGELOG.md CITATION.cff /home/stochastics/plugin/
 USER stochastics
 WORKDIR /home/stochastics/plugin
 RUN git init -q && git add -A
@@ -95,9 +95,11 @@ CMD ["python", "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"]
 
 # --- runtime: the registered image (the default target) ------------------------------------------------------
 FROM base AS runtime
+ARG VERSION=unknown
 ARG REVISION=unknown
 ARG CREATED=unknown
 LABEL org.opencontainers.image.title="stochastics-plugin" \
+      org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.description="The cloud-compute plugin around the Stochastics package" \
       org.opencontainers.image.source="https://github.com/USACE-Cloud-Compute/stochastics-plugin" \
       org.opencontainers.image.revision="${REVISION}" \

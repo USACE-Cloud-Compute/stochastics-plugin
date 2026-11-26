@@ -57,24 +57,20 @@ class ConfigurationError(PluginError):
 class UnsupportedRequestError(ConfigurationError, NotImplementedError):
     """A request the Stochastics engine cannot serve yet (exit code 2, configuration: unsupported request).
 
-    The message names the missing engine function and the HYDRO issue that delivers it; ``docs/stubs.md`` lists
-    every such stub.
+    The message names the missing Stochastics function or module; ``docs/stubs.md`` lists every such stub.
 
     Parameters
     ----------
     message : str
         What was requested.
-    issue : str
-        The HYDRO issue that delivers the missing function, for example ``"HYDRO-2362"``.
     missing : str
         The missing engine function or module, for example ``"stochastics.exports.storms_csv"``.
     """
 
     exit_code = 2
 
-    def __init__(self, message: str, *, issue: str, missing: str) -> None:
-        super().__init__(f"{message} Not implemented by the engine yet: {missing} ({issue}).")
-        self.issue = issue
+    def __init__(self, message: str, *, missing: str) -> None:
+        super().__init__(f"{message} Not provided by this Stochastics build: {missing}.")
         self.missing = missing
 
 

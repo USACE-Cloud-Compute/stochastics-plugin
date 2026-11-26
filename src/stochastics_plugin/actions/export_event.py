@@ -95,8 +95,8 @@ each row's (each chain's) files below ``row-<event_index>/``. The realization fo
 ``event-manifest-row``, whose annual exceedance reads the realization's rows, and ``storms-csv``) read every row of a
 realization and take the whole ``recipe`` input.
 
-An engine module or function that this Stochastics build lacks is the
-documented stub of its HYDRO issue (exit code 2), checked for every requested format before anything is fetched.
+An engine module or function that this Stochastics build lacks is the documented stub naming the missing function
+or module (exit code 2), checked for every requested format before anything is fetched.
 The per-event HEC formats of an event the recipe does not route (status other than 0) are not written; the summary
 records them, and a notice file stands in when nothing else was written.
 
@@ -144,42 +144,38 @@ __all__ = ["ENGINE_EXPORTERS", "EVENT_FORMATS", "GAGE_EXPORTERS", "HMS_FORMATS",
 
 log = logging.getLogger("stochastics_plugin.export_event")
 
-ENGINE_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
-    "storms-csv": ("stochastics.exports.storms_csv", ("storms_rows_from_recipe", "crs_sidecar", "write_storms_csv"),
-                   "HYDRO-2362"),
+ENGINE_EXPORTERS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "storms-csv": ("stochastics.exports.storms_csv", ("storms_rows_from_recipe", "crs_sidecar", "write_storms_csv")),
     "hms-grid": ("stochastics.exports.hms_grid", ("GridRecord", "storm_file_name", "write_grid_file",
-                                                  "STORM_CENTER_UNITS"), "HYDRO-2362"),
+                                                  "STORM_CENTER_UNITS")),
     "hms-met": ("stochastics.exports.hms_met", ("rewrite_met", "rewrite_control", "read_control_start",
-                                                "time_shift_minutes", "control_end"), "HYDRO-2363"),
+                                                "time_shift_minutes", "control_end")),
     "dss-precipitation": ("stochastics.exports.dss", ("grids_from_extracted_storm", "grids_from_extracted_temperature",
-                                                      "export_storm", "write_gage_series", "grid_pathname"),
-                          "HYDRO-2361"),
-    "netcdf": ("stochastics.exports.rainyday", ("export_rainyday_archive",), "HYDRO-2364"),
+                                                      "export_storm", "write_gage_series", "grid_pathname")),
+    "netcdf": ("stochastics.exports.rainyday", ("export_rainyday_archive",)),
     "hms-bias-grid": ("stochastics.normalization", ("require_bias_grid_file", "require_single_application",
-                                                    "IsopercentileNormalization"), "HYDRO-2360"),
+                                                    "IsopercentileNormalization")),
     "stac-item": ("stochastics.exports.stac", ("ExportFile", "StormItem", "storm_item_document", "write_storm_item",
-                                               "file_checksum", "storm_collection_id", "EXPORT_MEDIA_TYPES"),
-                  "HYDRO-2367"),
-    "ffrd-blocks": ("stochastics.exports.ffrd", ("write_blocks_json",), "HYDRO-4004"),
-    "ffrd-seeds": ("stochastics.exports.ffrd", ("write_seeds_json",), "HYDRO-4004"),
-    "failure-elevations": ("stochastics.exports.ffrd", ("write_failure_elevations",), "HYDRO-4004"),
+                                               "file_checksum", "storm_collection_id", "EXPORT_MEDIA_TYPES")),
+    "ffrd-blocks": ("stochastics.exports.ffrd", ("write_blocks_json",)),
+    "ffrd-seeds": ("stochastics.exports.ffrd", ("write_seeds_json",)),
+    "failure-elevations": ("stochastics.exports.ffrd", ("write_failure_elevations",)),
 }
-"""Export format to (Stochastics module, the public names the plugin calls, HYDRO issue)."""
+"""Export format to (Stochastics module, the public names the plugin calls)."""
 
-NORMALIZATION_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
+NORMALIZATION_EXPORTERS: dict[str, tuple[str, tuple[str, ...]]] = {
     "normalized-dss": ("stochastics.normalization", ("IsopercentileNormalization", "NormalizedCatalog",
                                                      "require_single_application", "read_normal_grid",
-                                                     "storm_displacement", "normalized_shg_grids"), "HYDRO-2360"),
+                                                     "storm_displacement", "normalized_shg_grids")),
 }
 """The normalization functions a normalized catalog's DSS export calls (checked when a record is declared)."""
 
-GAGE_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
+GAGE_EXPORTERS: dict[str, tuple[str, tuple[str, ...]]] = {
     "flow-series": ("stochastics.exports.dss", ("write_gage_series", "write_flow_series", "GAGE_VARIABLES",
-                                              "flow_series_window", "flow_pathname"),
-                    "HYDRO-5551"),
-    "hms-gage": ("stochastics.exports.hms_gage", ("GageRecord", "write_gage_file"), "HYDRO-5551"),
+                                              "flow_series_window", "flow_pathname")),
+    "hms-gage": ("stochastics.exports.hms_gage", ("GageRecord", "write_gage_file")),
     "secondary-apply": ("stochastics.apply.secondaries", ("secondary_sources", "write_copula_secondary_event",
-                                                          "write_seasonal_secondary_event"), "HYDRO-5551"),
+                                                          "write_seasonal_secondary_event")),
 }
 """The writers of the flow series and the HEC-HMS gage file (``volume-hydrograph``, the flows of ``chain-gages``) and
 the secondary-source apply kernels (``volume-hydrograph``)."""
@@ -240,25 +236,25 @@ def engine_module(export_format: str) -> ModuleType:
     Raises
     ------
     UnsupportedRequestError
-        When the module, or one of the public names the plugin calls, is absent, naming the HYDRO issue.
+        When the module, or one of the public names the plugin calls, is absent, naming it.
     """
-    module_name, names, issue = {**ENGINE_EXPORTERS, **NORMALIZATION_EXPORTERS, **GAGE_EXPORTERS}[export_format]
+    module_name, names = {**ENGINE_EXPORTERS, **NORMALIZATION_EXPORTERS, **GAGE_EXPORTERS}[export_format]
     try:
         module = importlib.import_module(module_name)
     except ModuleNotFoundError as error:
         if error.name not in (module_name, "stochastics.exports"):
             raise
         raise UnsupportedRequestError(f"export-event format {export_format!r} is written by {module_name}, which "
-                                      "this Stochastics build does not provide.", issue=issue,
+                                      "this Stochastics build does not provide.",
                                       missing=module_name) from None
     absent = [name for name in names if not hasattr(module, name)]
     if absent:
         raise UnsupportedRequestError(f"export-event format {export_format!r}: {module_name} has no "
-                                      f"{', '.join(absent)}.", issue=issue,
+                                      f"{', '.join(absent)}.",
                                       missing=", ".join(f"{module_name}.{name}" for name in absent))
     if export_format == "flow-series" and "flow" not in module.GAGE_VARIABLES:
         raise UnsupportedRequestError("export-event flow-series requires flow support in write_gage_series; "
-                                      "this Stochastics build does not provide it.", issue=issue,
+                                      "this Stochastics build does not provide it.",
                                       missing="stochastics.exports.dss.write_gage_series(variable=flow)")
     return module
 

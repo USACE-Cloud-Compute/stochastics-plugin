@@ -9,9 +9,9 @@ Stochastics Python package to declared input/output stores, reproducible event
 recipes, checkpoints and model-runner products. Scientific calculations live in
 [Stochastics](https://github.com/USACE-RMC/Stochastics).
 
-**Status: alpha, source installation.** Implemented actions are `build-domain`,
-`build-catalog`, `prepare`, `sample-events`, `export-event`, `resample-catalog` and
-`assemble-frequency`. Supported routes and refusals are listed in the
+**Status: alpha (0.1.0).** Implemented actions are `build-domain`,
+`build-catalog`, `prepare`, `sample-events`, `export-event`, `resample-catalog`,
+`assemble-frequency` and `run-study`. Supported routes and refusals are listed in the
 [user guide](docs/guide/index.md) and [capability limits](docs/stubs.md).
 These capabilities do not establish general scientific applicability, complete
 HEC consumer acceptance, simultaneous plugin execution or cloud-scale qualification.
@@ -19,7 +19,7 @@ HEC consumer acceptance, simultaneous plugin execution or cloud-scale qualificat
 ## Install
 
 Use Python 3.12 and the .NET 10 runtime. The current packages are
-`stochastics-plugin` 0.1.0.dev1, `hydrostochastics` 0.2.0 and
+`stochastics-plugin` 0.1.0, `hydrostochastics` 0.2.0 and
 `pynumerics` 2.3.0. The SDK is pinned to
 `05aa719457a2cc7fd489578ac9edd2dcb2fa6b4b` in `pyproject.toml`.
 `pynumerics` installs from PyPI; until `hydrostochastics` is published, install it from a recorded
@@ -41,6 +41,20 @@ The staging script records the exact Stochastics commit in
 `build/stochastics-src/STOCHASTICS_COMMIT`; its default is
 `b67c818309c59360b74b01924f7f9b40817ef4f0`. See the [runtime reference](docs/runtime-reference.md)
 for Docker build contexts, dependency constraints and environment variables.
+
+## Container image
+
+Each published release builds `ghcr.io/usace-cloud-compute/stochastics-plugin:<version>` (and `:sha-<commit>`) with
+the [image workflow](.github/workflows/image.yml): the runtime image, its `--self-check`, and the test suite in the
+image's `test` target, before the push. The plugin manifest
+[`manifests/plugin/stochastics-plugin.json`](manifests/plugin/stochastics-plugin.json) names that image. To build it
+locally from a staged Stochastics source:
+
+```sh
+docker build --target runtime --build-context stochastics=build/stochastics-src \
+  --build-arg VERSION=0.1.0 -t stochastics-plugin:local .
+docker run --rm stochastics-plugin:local --self-check
+```
 
 ## Quick start
 

@@ -2,10 +2,14 @@
 
 All notable changes to `stochastics-plugin` are recorded here.
 
-## Unreleased
+## 0.1.0 (unreleased)
 
 ### Breaking
 
+- **Stub messages name the missing Stochastics function only.** `UnsupportedRequestError` no longer takes an
+  `issue` argument and has no `issue` attribute; its message ends `Not provided by this Stochastics build: <function
+  or module>.` The export tables (`ENGINE_EXPORTERS`, `NORMALIZATION_EXPORTERS`, `GAGE_EXPORTERS`) map each format to
+  its module and functions alone.
 - **The hms-runner route is qualified `hms-runner-confirmed`.** A run of `storms-csv`, `hms-grid`, `hms-met` and
   `dss-precipitation` under `storm_naming: hms-runner` records `"qualification": "hms-runner-confirmed"`, the route
   a live hms-runner 6ebfd39 run confirmed on the Duwamish model. Every other HEC-HMS export still records
@@ -39,6 +43,10 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Added
 
+- **The release image.** `.github/workflows/image.yml` builds the runtime image for each published release
+  (`ghcr.io/usace-cloud-compute/stochastics-plugin:<version>` and `:sha-<commit>`), checks it (`--self-check`, and
+  the test suite of the `test` target) and pushes it with the job's own token. The release tag must be
+  `v<version>`. The image carries `org.opencontainers.image.version`.
 - **`export-event` reads a study bundle.**
   - With the `study_bundle` input, a recipe composed from a study bundle is exported from it. Each event's storm is
     scaled for its own move by the bundle's normalization, with no bias grid. The bundle's source catalog serves

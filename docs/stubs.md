@@ -2,30 +2,32 @@
 
 The plugin computes nothing itself. Where Stochastics lacks the function a request needs, or the plugin has no
 input contract yet for an engine function, the action raises `UnsupportedRequestError`: exit code 2
-(configuration: unsupported request), a terminal log record naming the missing function and the HYDRO issue that
-delivers it. Every stub is raised while the payload is validated, before any input is fetched or any action
-runs.
+(configuration: unsupported request), a terminal log record naming the missing Stochastics function or module. Every
+stub is raised while the payload is validated, before any input is fetched or any action runs.
 
-| Action | Request | Missing | HYDRO issue | Lights up when |
-|---|---|---|---|---|
-| `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization`; `stac-item` without `stochastics.exports.stac`; `volume-hydrograph`, or a flow series of `chain-gages`, without shared `write_gage_series` flow support, `stochastics.exports.dss.write_flow_series` or `stochastics.exports.hms_gage` | the module or function, named in the message | HYDRO-2361 to HYDRO-2364 by format; HYDRO-2360; HYDRO-2367; HYDRO-5551 for the flow writers | a Stochastics build that provides the module (every build `scripts/stage_stochastics.py` stages does) |
-| `sample-events` | `transposition_generator` `iid-events`, `annual-maxima` or `parent-events` with `uncertainty_mode` `FullUncertainty` or `Predictive`, or with `catalog_uncertainty` | the knowledge-uncertainty modes of `generate_sst_iid`, `generate_sst_annual_maxima` and `generate_sst_parent_events` (PointEstimate only) | HYDRO-2311 | a Stochastics build whose event-sampler generators take a mode and knowledge sources |
+| Action | Request | Missing | Lights up when |
+|---|---|---|---|
+| `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization`; `stac-item` without `stochastics.exports.stac`; `volume-hydrograph`, or a flow series of `chain-gages`, without shared `write_gage_series` flow support, `stochastics.exports.dss.write_flow_series` or `stochastics.exports.hms_gage` | the module or function, named in the message | a Stochastics build that provides the module (every build `scripts/stage_stochastics.py` stages does) |
+| `sample-events` | `transposition_generator` `iid-events`, `annual-maxima` or `parent-events` with `uncertainty_mode` `FullUncertainty` or `Predictive`, or with `catalog_uncertainty` | the knowledge-uncertainty modes of `generate_sst_iid`, `generate_sst_annual_maxima` and `generate_sst_parent_events` (PointEstimate only) | a Stochastics build whose event-sampler generators take a mode and knowledge sources |
 
 ## How export-event calls the export writers
 
-There is no common entry point: `export-event` calls each module's public functions. `ENGINE_EXPORTERS` in `src/stochastics_plugin/actions/export_event.py` lists, per
-format, the module, the functions it calls and the HYDRO issue (`GAGE_EXPORTERS` the flow-series and gage-file
-writers); a build without them is the stub of the first row above.
+There is no common entry point: `export-event` calls each module's public functions. `ENGINE_EXPORTERS` in
+`src/stochastics_plugin/actions/export_event.py` lists, per format, the module and the functions it calls
+(`GAGE_EXPORTERS` the flow-series and gage-file writers); a build without them is the stub of the first row above.
 
 | Format | Functions | Inputs beyond the recipe and catalog | Required attributes |
 |---|---|---|---|
-| `storms-csv` | `storms_csv.storms_rows_from_recipe`, `crs_sidecar`, `write_storms_csv` (7 columns, `storms.weights.csv`, `storms.crs.json`) | none | `basin_path_template` |
-| `hms-grid` | `hms_grid.GridRecord`, `storm_file_name`, `write_grid_file` (`hms-4.11` default); `dss.grid_pathname` | none | `grid_manager_name`, `dss_area_name`, `grid_modified_time` |
-| `hms-met` | `hms_met.rewrite_met`, `rewrite_control`, `read_control_start`, `time_shift_minutes` | `meteorologic_model`, `control_specification` | `event_index` |
-| `dss-precipitation` | `dss.grids_from_extracted_storm`, `grids_from_extracted_temperature`, `export_storm` (storm-cloud layout default), `write_gage_series`; `archive.mirror.extract.StormExtractor`, `TemperatureExtractor`; with a normalization record `normalization.read_normal_grid`, `storm_displacement`, `normalized_shg_grids` | `domain/sampling_map` and AORC chunks (`aorc_cache`, the cache `build-catalog` published, or `domain/geometry` for the archive fallback); optional `sub_basin_hyetographs`; with a normalized catalog `normalization_record`, `normal_grid`, `watershed`, `transposition_domain` (and `source_catalog` for `dss_grid_source: catalog`) | `event_index`, `dss_area_name` |
+| `storms-csv` | `storms_csv.storms_rows_from_recipe`, `crs_sidecar`, `write_storms_csv` (7 columns, `storms.weights.csv`, `storms.crs.json`) | `basin_file_index`, or none with `basin_path_template` | `storm_center_unit`; `basin_path_template` without the index |
+| `hms-grid` | `hms_grid.GridRecord`, `storm_file_name`, `write_grid_file`, `STORM_CENTER_UNITS` (`hms-4.11` default; `hms-4.13` with `grid_scope: event`); `dss.grid_pathname` | optional `model_grid` (`grid_scope: event`) | `grid_manager_name`, `dss_area_name`, `grid_modified_time`, `storm_center_unit` |
+| `hms-met` | `hms_met.rewrite_met`, `rewrite_control`, `read_control_start`, `time_shift_minutes`, `control_end` | `meteorologic_model`, `control_specification` | `event_index`, `storm_center_unit` |
+| `dss-precipitation` | `dss.grids_from_extracted_storm`, `grids_from_extracted_temperature`, `export_storm` (storm-cloud layout default), `write_gage_series`, `grid_pathname`; `export_event` with `temperature_source: event-lapse`; `archive.mirror.extract.StormExtractor`, `TemperatureExtractor`; with a normalization record `normalization.read_normal_grid`, `storm_displacement`, `normalized_shg_grids` | `domain/sampling_map` and AORC chunks (`aorc_cache`, the cache `build-catalog` published, or `domain/geometry` for the archive fallback); optional `sub_basin_hyetographs`; with a normalized catalog `normalization_record`, `normal_grid`, `watershed`, `transposition_domain` (and `source_catalog` for `dss_grid_source: catalog`), or the `study_bundle` in place of all of them | `event_index`, `dss_area_name` |
 | `netcdf` | `rainyday.export_rainyday_archive` | `domain/geometry` and AORC chunks | `event_index`, or `rainyday_first_day` and `rainyday_last_day` |
-| `hms-bias-grid` | `normalization.require_bias_grid_file` (the staged file's SHA-256 against the record) | `normalization_record`, `normal_grid` | `hms_applies_bias_grid: true` |
-| `stac-item` | `stac.storm_item_document`, `StormItem`, `ExportFile`, `write_storm_item`, `file_checksum`, `storm_collection_id` | `catalog_stac` (the `build-catalog` `catalog/stac` tree) | `event_index` |
+| `hms-bias-grid` | `normalization.require_bias_grid_file` (the staged file's SHA-256 against the record), `require_single_application`, `IsopercentileNormalization` | `normalization_record`, `normal_grid` (refused with a `study_bundle`) | `hms_applies_bias_grid: true` |
+| `stac-item` | `stac.storm_item_document`, `StormItem`, `ExportFile`, `write_storm_item`, `file_checksum`, `storm_collection_id`, `EXPORT_MEDIA_TYPES` | `catalog_stac` (the `build-catalog` `catalog/stac` tree) | `event_index` |
+| `ffrd-blocks` | `ffrd.write_blocks_json` (the seed generator's `blocks.json`) | the whole `recipe` | `numbering` |
+| `ffrd-seeds` | `ffrd.write_seeds_json` (the seed generator's `seeds.json`, from the recipe's master seed) | the whole `recipe` | `ffrd_plugins`, `numbering` |
+| `failure-elevations` | `ffrd.write_failure_elevations`, over `apply.fragility.failure_elevations` (the fragility sampler's table and per-event `failure_elevations.json`) | the whole `recipe`, with fragility capacities | `fragility_locations`; optional `no_failure`, `no_failure_values` |
 | `volume-hydrograph` (alone, no catalog) | `apply.hydrograph.write_volume_event`, `apply.secondaries` (every decided secondary); `dss.write_flow_series`, `flow_series_window`; `hms_gage.GageRecord`, `write_gage_file`; `hms_met.rewrite_control` with a control specification | `hydrograph_patterns`; with secondaries `secondary_patterns` (copula-linked) and `record` (seasonal); optional `control_specification` | `event_index`, `gage_modified_time`; with secondaries `secondary_gages`, and `record_table` for seasonal ones |
 | `chain-gages` (alone, no catalog) | `apply.chains.gather_chain`; `dss.write_gage_series` (precipitation, temperature), `write_flow_series` (flow); `hms_gage.write_gage_file`; `hms_met.rewrite_control` with a control specification | `record`; optional `control_specification` | `event_index`, `chain_gage_series`, `record_table`; `gage_modified_time` with a flow series |
 
