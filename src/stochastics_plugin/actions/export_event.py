@@ -701,7 +701,13 @@ class _Study:
     def source_catalog(self) -> tuple[Any, Any]:
         """The unadjusted catalog a normalized catalog was produced from: the ``source_catalog`` input, checked."""
         if "source_catalog" not in self._loaded and self.bundle is not None:
-            self._loaded["source_catalog"] = _bundle_source_catalog(self.bundle, self.normalization)
+            entry = self.study_entry
+            if entry is not None and "source_catalog" in entry:
+                self._loaded["source_catalog"] = entry["source_catalog"]
+            else:
+                self._loaded["source_catalog"] = _bundle_source_catalog(self.bundle, self.normalization)
+                if entry is not None:
+                    entry["source_catalog"] = self._loaded["source_catalog"]
         if "source_catalog" not in self._loaded:
             catalog, _, data_valid = load_catalog(_required_input(self.context, "source_catalog"))
             expected = self.normalization.source_catalog_fingerprint
@@ -1138,8 +1144,14 @@ def _extracted(study: _Study, storm_index: int) -> Any:
         return _extracted_from_cache(study, storm_index)
     if record is None:
         data_valid = study.data_valid
-        if data_valid is None:  # a study bundle's blob: its validity grid, read once with its blocks on demand
-            data_valid = _on_demand_blob(study.blob_path, study.catalog.content_fingerprint)[1]
+        if data_valid is None:  # a study bundle's blob: its validity grid, read once a process
+            entry = study.study_entry
+            if entry is None or entry.get("data_valid") is None:
+                data_valid = _on_demand_blob(study.blob_path, study.catalog.content_fingerprint)[1]
+                if entry is not None:
+                    entry["data_valid"] = data_valid
+            else:
+                data_valid = entry["data_valid"]
         return _extracted_from_catalog(study, storm_index, study.catalog, data_valid)
     # A normalized catalog holds blocks divided by the normal grid: the storm comes from the unadjusted source.
     source, data_valid = study.source_catalog()
@@ -1378,8 +1390,10 @@ def _read_bundle(context: ActionContext, recipe: Any) -> dict[str, Any]:
             recipe_catalog = _study_recipe_catalog(bundle, recipe)
             if recorded is not None:
                 # The recipe's catalog is derived from the bundle files the recipe's record lists, SHA-256 for SHA-256
-                # (checked above), so it is the catalog the recipe was decided on: its fingerprint is bound, not
-                # recomputed by hashing every storm (load_blob's verified_fingerprint seam for export-event jobs).
+                # (checked above), the way the composer derives it (tests/test_export_study_bundle.py holds the two
+                # equal for every arm), so its fingerprint is bound, not recomputed (load_blob's verified_fingerprint
+                # seam for export-event jobs). Under the seasonal law Stochastics' re-rating still hashes the weighted
+                # intermediate once a process, through the on-demand cache (bounded memory).
                 recipe_catalog = recipe_catalog.with_verified_fingerprints(recorded)
         blob = next(k for k, value in bundle.files.items() if str(value).startswith("content_fingerprint:"))
         with reading_input(BUNDLE_INPUT):
