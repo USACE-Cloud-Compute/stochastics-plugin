@@ -106,10 +106,12 @@ All notable changes to `stochastics-plugin` are recorded here.
 - The pin moves to Stochastics `cb7109e` (#43): `storm_rate_limits` keeps the AEPs it is given, so the plugin no
   longer replaces them on the storm-rate product; `write_rainfall_event` materializes single-quantile recipes.
 
-- **`export-event` builds a study's catalog once.** With a `study_bundle`, the recipe's catalog is built and hashed
-  once per event (it was three times), and a process that exports many events of one study keeps the bundle's
-  catalog, the recipe's catalog and the kernels between events. A SOP v2 Duwamish event took 384 s; in one process
-  the first now takes 328 s and each later one 12 to 13 s. The outputs are unchanged.
+- **`export-event` reads a study bundle's catalog on demand.** With a `study_bundle`, the bundle's and the source
+  catalog's storms are decoded only when an event places them (the blob loaded `mapped` with its known
+  fingerprint), the recipe's catalog carries the fingerprint the recipe records instead of hashing every storm, and
+  a process that exports many events of one study keeps the bundle, the recipe's catalog and the kernels between
+  events. A SOP v2 Duwamish event took 384 s and up to 28.9 GB; in one process the first now takes 90 s and each
+  later one 8 to 9 s, at a peak of 2.2 GB. The outputs are unchanged.
 - The image, CI and local environment stage Stochastics commit `cb7109e07276b12cbc20ccaeec2c781f89dfef2e`
   (previously `c937307`, then `d4473b8`; still `hydrostochastics` 0.2.0 on `pynumerics` 2.3.0 with the same dependencies). It
   brings importance-sampled storm transposition with its within-bin default, credible ranges, tabular curve

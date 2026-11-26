@@ -701,7 +701,13 @@ class _Study:
     def source_catalog(self) -> tuple[Any, Any]:
         """The unadjusted catalog a normalized catalog was produced from: the ``source_catalog`` input, checked."""
         if "source_catalog" not in self._loaded and self.bundle is not None:
-            self._loaded["source_catalog"] = _bundle_source_catalog(self.bundle, self.normalization)
+            entry = self.study_entry
+            if entry is not None and "source_catalog" in entry:
+                self._loaded["source_catalog"] = entry["source_catalog"]
+            else:
+                self._loaded["source_catalog"] = _bundle_source_catalog(self.bundle, self.normalization)
+                if entry is not None:
+                    entry["source_catalog"] = self._loaded["source_catalog"]
         if "source_catalog" not in self._loaded:
             catalog, _, data_valid = load_catalog(_required_input(self.context, "source_catalog"))
             expected = self.normalization.source_catalog_fingerprint
@@ -1137,7 +1143,16 @@ def _extracted(study: _Study, storm_index: int) -> Any:
     if study.attributes["dss_grid_source"] != "catalog":
         return _extracted_from_cache(study, storm_index)
     if record is None:
-        return _extracted_from_catalog(study, storm_index, study.catalog, study.data_valid)
+        data_valid = study.data_valid
+        if data_valid is None:  # a study bundle's blob: its validity grid, read once a process
+            entry = study.study_entry
+            if entry is None or entry.get("data_valid") is None:
+                data_valid = _on_demand_blob(study.blob_path, study.catalog.content_fingerprint)[1]
+                if entry is not None:
+                    entry["data_valid"] = data_valid
+            else:
+                data_valid = entry["data_valid"]
+        return _extracted_from_catalog(study, storm_index, study.catalog, data_valid)
     # A normalized catalog holds blocks divided by the normal grid: the storm comes from the unadjusted source.
     source, data_valid = study.source_catalog()
     return _extracted_from_catalog(study, storm_index, source, data_valid)
@@ -1366,21 +1381,38 @@ def _read_bundle(context: ActionContext, recipe: Any) -> dict[str, Any]:
                       parametric.get("parent"), parametric.get("masks")], sort_keys=True, default=str)
     entry = _STUDY_CACHE.get(key)
     if entry is None:
+        from stochastics.catalog.blob import read_blob_header
+
+        # The bundle's catalog is the reader's on-demand load: each storm is decoded when an event reads it, through a
+        # bounded cache, never the whole catalog (gigabytes) at once.
+        recorded = recipe.manifest.inputs.get("catalog_fingerprint")
         with refusals("the study catalog"):
             recipe_catalog = _study_recipe_catalog(bundle, recipe)
-            expected = recipe_catalog.content_fingerprint
-        recorded = recipe.manifest.inputs.get("catalog_fingerprint")
-        if recorded is not None and recorded != expected:
-            raise InputError(f"The study bundle's catalog (content fingerprint {expected}) is not the catalog the "
-                             f"recipe was decided on ({recorded}).", data_source=BUNDLE_INPUT)
+            if recorded is not None:
+                # The recipe's catalog is derived from the bundle files the recipe's record lists, SHA-256 for SHA-256
+                # (checked above), the way the composer derives it (tests/test_export_study_bundle.py holds the two
+                # equal for every arm), so its fingerprint is bound, not recomputed (load_blob's verified_fingerprint
+                # seam for export-event jobs). Under the seasonal law Stochastics' re-rating still hashes the weighted
+                # intermediate once a process, through the on-demand cache (bounded memory).
+                recipe_catalog = recipe_catalog.with_verified_fingerprints(recorded)
         blob = next(k for k, value in bundle.files.items() if str(value).startswith("content_fingerprint:"))
-        catalog, header, data_valid = load_catalog(folder / blob)
-        entry = {"bundle": bundle, "catalog": catalog, "header": header, "data_valid": data_valid,
+        with reading_input(BUNDLE_INPUT):
+            header = list(read_blob_header(folder / blob).storms)
+        entry = {"bundle": bundle, "catalog": bundle.catalog, "header": header, "data_valid": None,
                  "blob_path": folder / blob, "recipe_catalog": recipe_catalog}
         _STUDY_CACHE.clear()  # one study at a time: a catalog is gigabytes
         _STUDY_CACHE[key] = entry
     context.summary["study_bundle"] = {"arm": entry["bundle"].arm, "files": dict(entry["bundle"].files)}
     return entry
+
+
+def _on_demand_blob(path: Path, fingerprint: str) -> tuple[Any, Any]:
+    """A blob whose content fingerprint is known, loaded with its storms decoded on demand: (catalog, validity)."""
+    from stochastics.catalog.blob import load_blob
+
+    with reading_input(BUNDLE_INPUT):
+        catalog, _, data_valid = load_blob(path, mapped=True, verified_fingerprint=fingerprint)
+    return catalog, data_valid
 
 
 def _bundle_source_catalog(bundle: Any, record: Any) -> tuple[Any, Any]:
@@ -1392,8 +1424,7 @@ def _bundle_source_catalog(bundle: Any, record: Any) -> tuple[Any, Any]:
         with reading_input(BUNDLE_INPUT):
             fingerprint = read_blob_header(path).content_fingerprint
         if fingerprint == expected:
-            catalog, _, data_valid = load_catalog(path)
-            return catalog, data_valid
+            return _on_demand_blob(path, expected)
     raise InputError(f"The study_bundle holds no source catalog of content fingerprint {expected} under catalog/; "
                      "dss_grid_source 'catalog' scales that catalog's storms. Index the source catalog with the "
                      "bundle, "

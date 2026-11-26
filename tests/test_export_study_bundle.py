@@ -339,3 +339,90 @@ def test_a_process_builds_a_studys_catalog_once_and_never_for_another_bundle(stu
     assert export_event._read_bundle(context("sop-v2"), v2) is first and len(calls) == 2
     other = export_event._read_bundle(context("sop-v1"), study["arms"]["sop-v1"]["recipe"])
     assert other is not first and len(calls) == 3 and len(export_event._STUDY_CACHE) == 1
+
+
+@pytest.mark.parametrize("arm, formats, attributes", [
+    ("sop-v2", ["dss-precipitation", "hms-grid"], {"temperature_source": "event-lapse"}),
+    ("sop-v1", ["dss-precipitation", "storms-csv"], {}),
+])
+def test_a_bundle_export_never_loads_a_catalog_resident(study, tmp_path, monkeypatch, arm, formats, attributes):
+    import stochastics.catalog.blob as blob
+
+    import stochastics_plugin.actions.export_event as export_event
+
+    # A study's catalog is gigabytes decoded. Every blob an export reads (the bundle's, the source catalog) is loaded
+    # with its storms decoded on demand, so a worker holds only the storms its events place.
+    loads = []
+    original = blob.load_blob
+    monkeypatch.setattr(blob, "load_blob", lambda *a, **k: loads.append(k) or original(*a, **k))
+    export_event._STUDY_CACHE.clear()
+    _run(_document(arm, formats, f"lazy-{arm}", **attributes), study, tmp_path / "work")
+    assert loads and all(k.get("mapped") is True and k.get("verified_fingerprint") for k in loads), loads
+    entry = next(iter(export_event._STUDY_CACHE.values()))
+    assert entry["catalog"] is entry["bundle"].catalog  # the reader's on-demand catalog, not a second resident copy
+
+
+
+@pytest.mark.parametrize("arm", ["sop-v1", "sop-v2", "sop-v2plus"])
+def test_the_recipe_catalog_the_plugin_derives_is_the_one_the_recipe_was_decided_on(study, arm):
+    import stochastics_plugin.actions.export_event as export_event
+
+    # The plugin binds the recipe's recorded catalog fingerprint instead of hashing its own derivation, so this test
+    # holds the derivation to the composer's: a pin that changed the composer's derivation fails here.
+    bundle, recipe = study["arms"][arm]["bundle"], study["arms"][arm]["recipe"]
+    derived = export_event._study_recipe_catalog(bundle, recipe)
+    assert derived.content_fingerprint == recipe.manifest.inputs["catalog_fingerprint"]
+
+
+def test_a_compressed_bundle_is_read_on_demand_and_its_storms_never_hashed(tmp_path, monkeypatch):
+    from stochastics.catalog.catalog import StormCatalog
+    from stochastics.recipe.parquet import write_recipe
+    from stochastics.recipe.study import compose_study_recipe, read_study_bundle
+
+    import stochastics_plugin.actions.export_event as export_event
+
+    # The study's own codec (zstd frames): every storm is a frame decoded when read. An SOP v1 export (no seasonal
+    # weights, so no re-rating hashes an intermediate) hashes no storm at all and decodes only the storms it places.
+    folder = write_bundle(tmp_path / "bundles", arm="sop-v1", shg=True, codec="zstd-f32", name="zstd")
+    write_bundle_index(folder)
+    store = tmp_path / "stores"
+    target = store / "FFRD" / DATA / "bundles" / "zstd"
+    for entry in json.loads((folder / ".files.json").read_text("utf-8"))["files"]:
+        (target / entry["path"]).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(folder / entry["path"], target / entry["path"])
+    shutil.copyfile(folder / ".files.json", target / ".files.json")
+    recipe = compose_study_recipe(read_study_bundle(folder), layout="naive", grid=GRID_DECLARATION,
+                                  master_seed=SEED, events=6).recipe
+    written = store / "FFRD" / OUTPUT / "recipes" / "zstd"
+    write_recipe(written, recipe)
+    (written / DIRECTORY_INDEX).write_bytes(canonical_json(directory_index(written)))
+    hashed = []
+    original = StormCatalog._fingerprint
+    monkeypatch.setattr(StormCatalog, "_fingerprint", lambda self, *a, **k: hashed.append(1) or original(self, *a, **k))
+    export_event._STUDY_CACHE.clear()
+    _run(_document("zstd", ["dss-precipitation", "storms-csv"], "zstd", bundle="zstd"), {"store": store},
+         tmp_path / "work")
+    entry = next(iter(export_event._STUDY_CACHE.values()))
+    assert all(storm.is_on_demand for storm in entry["catalog"].storms)
+    assert hashed == []
+
+
+def test_a_bundle_file_rewritten_in_place_is_never_served_from_the_cache(study, tmp_path):
+    from types import SimpleNamespace
+
+    import stochastics_plugin.actions.export_event as export_event
+
+    # Same folder, one file changed: its SHA-256 no longer matches the recipe's record, so the read refuses it rather
+    # than reusing the entry the unchanged folder left.
+    folder = tmp_path / "copy"
+    shutil.copytree(study["arms"]["sop-v1"]["folder"], folder)
+    context = SimpleNamespace(inputs={"study_bundle": folder}, input=lambda name: folder, summary={})
+    recipe = study["arms"]["sop-v1"]["recipe"]
+    export_event._STUDY_CACHE.clear()
+    assert export_event._read_bundle(context, recipe) is not None
+    weights = folder / "geometry.npz"
+    data = dict(np.load(weights))
+    data["sub0_weights"] = data["sub0_weights"] * 0.5
+    np.savez(weights, **data)
+    with pytest.raises(InputError, match="not the bundle"):
+        export_event._read_bundle(context, recipe)
