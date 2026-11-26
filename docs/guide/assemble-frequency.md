@@ -52,6 +52,8 @@ its own unit. A recipe row `e` is peak row `e + event_number_offset` (default 1,
 | `missing_event_policy` | `renormalize_within_bin` or `treat_as_non_exceeding` | `renormalize_within_bin` |
 | `targets`, `levels`, `aeps`, `level_nodes`, `aep_nodes`, `log_levels` | targets and grids | every target; 100 and 100 nodes |
 | `uncertainty_method`, `erl_years`, `erl_provenance`, `beta_level` | Beta limits; `erl_years` is an input, never estimated (without it a placeholder of 45 years is used and recorded as such) | `none` |
+| `peak_units` | peak tables (required): each column's unit, keyed by its DSS pathname or its `B/C` part | none |
+| `comparison_reference_relative_error_limit`, `comparison_z_limit` | with `reference_curves`: the reference's largest relative standard error at a compared node; the `\|z\|` bound of the summary's share | 0.5, 3 |
 | `output_prefix` | file stem | `frequency` |
 
 ## Worked payload
@@ -127,7 +129,7 @@ on a few weighted events, whatever its standard error says.
 - `beta-erl` on a `FullUncertainty` run (the limits read a single pass); a measure or Beta read Stochastics
   refuses; `poisson_year_counts` beside a recipe that carries its years; `reference_curves` with a `FullUncertainty`
   run, comparison settings without `reference_curves`, or a comparison Stochastics refuses (no target in common,
-  different unit systems); peak tables whose `peak_units` is a single unit, misses a column or names none:
+  different unit systems, a `FullUncertainty` reference, a reference without results columns); peak tables whose `peak_units` is a single unit, misses a column or names none:
   exit 2.
 - An `iid-event` recipe of a fixed event count without `poisson_year_counts`, or counts that do not sum to its
   events; an unreadable recipe, responses document, peak table, slice index or `reference_curves`; a slice index of

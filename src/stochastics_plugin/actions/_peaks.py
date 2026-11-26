@@ -98,7 +98,7 @@ def target_units(pathnames: Any, peak_units: Any) -> dict[str, str]:
         The DSS pathnames of the columns (of every table of the run).
     peak_units : mapping
         A column's full pathname, or its ``B/C`` part (location and parameter, which then covers every column of that
-        location and parameter), to its unit: a nonempty string.
+        location and parameter), to its unit: a nonempty string. Keys and units are stripped of surrounding spaces.
 
     Returns
     -------
@@ -119,6 +119,7 @@ def target_units(pathnames: Any, peak_units: Any) -> dict[str, str]:
     for key, unit in peak_units.items():
         if not isinstance(unit, str) or not unit.strip():
             raise ConfigurationError(f"peak_units[{key!r}] must be a nonempty unit; got {unit!r}.")
+    peak_units = {str(key).strip(): unit for key, unit in peak_units.items()}
     names = list(dict.fromkeys(pathnames))
     known = set(names) | {_location(name) for name in names}
     unknown = sorted(key for key in peak_units if key not in known)

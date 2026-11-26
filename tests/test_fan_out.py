@@ -453,6 +453,7 @@ def test_the_fan_in_of_the_jobs_is_the_whole_runs_assembly(six_storm, tmp_path: 
     else:
         inputs["event_peaks"] = {"default": _relative(f"{RUNS}/jobs/24h_peaks_{{event_number}}.csv")}
         attributes["peak_duration_steps"] = "24"
+        attributes["peak_units"] = {"J1/FLOW": "cfs"}
         target = "J1/FLOW@24"
     attributes["targets"] = [target]
     from tests.test_assemble_frequency import _payload
