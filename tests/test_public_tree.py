@@ -81,10 +81,21 @@ def tracked_counts(root: Path = ROOT) -> dict[str, int]:
     return counts
 
 
-def differences(counts: dict[str, int], baseline: dict[str, int]) -> list[str]:
-    """Return every file whose count is not its baseline count, described."""
+def tracked_paths(root: Path = ROOT) -> set[str]:
+    """Return every path this checkout tracks."""
+    listing = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout
+    return {path.decode("utf-8", errors="surrogateescape") for path in filter(None, listing.split(b"\0"))}
+
+
+def differences(counts: dict[str, int], baseline: dict[str, int], tracked: set[str] | None = None) -> list[str]:
+    """Return every file whose count is not its baseline count, described.
+
+    With ``tracked``, a baseline entry for a path this checkout does not track is ignored: a partial copy of the
+    tree (the Linux image's, which tracks only what it copied) is checked on what it holds.
+    """
     found = []
-    for path in sorted(set(counts) | set(baseline)):
+    listed = {path for path in baseline if tracked is None or path in tracked}
+    for path in sorted(set(counts) | listed):
         now, was = counts.get(path, 0), baseline.get(path, 0)
         if now > was:
             found.append(f"{path}: {now} occurrences, baseline {was} (a new reference)")
@@ -95,7 +106,7 @@ def differences(counts: dict[str, int], baseline: dict[str, int]) -> list[str]:
 
 def test_every_tracked_file_carries_exactly_its_baseline_count():
     baseline = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.is_file() else {}
-    found = differences(tracked_counts(), baseline)
+    found = differences(tracked_counts(), baseline, tracked_paths())
     assert not found, "The forbidden term against the baseline: " + "; ".join(found)
 
 
@@ -104,6 +115,10 @@ def test_a_new_reference_and_a_stale_baseline_entry_are_both_reported():
     assert found == ["a.py: 2 occurrences, baseline 1 (a new reference)",
                      "b.py: 1 occurrences, baseline 0 (a new reference)",
                      "c.py: 0 occurrences, baseline 3 (lower the baseline: --write-baseline)"]
+
+
+def test_a_partial_copy_of_the_tree_is_checked_on_what_it_tracks():
+    assert differences({"a.py": 1}, {"a.py": 1, "c.py": 3}, tracked={"a.py"}) == []
 
 
 def test_the_term_is_counted_in_binary_content_and_in_any_case():
