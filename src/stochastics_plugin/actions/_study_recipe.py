@@ -241,5 +241,7 @@ def generate(context: ActionContext) -> tuple[Any, None]:
     context.summary["study_recipe"] = {key: composed.record[key] for key in
                                        ("arm", "layout", "arrival_rate", "arrival_rate_kind", "storm_law",
                                         "synthetic_years", "events", "normalization", "starting_states")}
+    if "parametric" in composed.record:  # SOP v2+: the generator, the parent's rate the events were drawn at, masks
+        context.summary["study_recipe"]["parametric"] = composed.record["parametric"]
     context.summary["study_bundle_files"] = dict(bundle.files)
     return recipe, None

@@ -167,9 +167,16 @@ FFRD full size is 2,000 years: about 20,000 v1 events and 81,600 v2 events, roug
 containers. The v2 window is 144 one-hour steps (143-hour storm groups); v1's is 73.
 
 The v2+ preset composes the study's own parametric events: the pooled-GPD parent's magnitudes on the catalog's storm
-patterns, each event a pattern scaled by its `multiplier`. `export-event` does not route them yet. It does not apply
-an event's `multiplier` to its storm, and it refuses the recipe's catalog fingerprint, which is the parametric fit's
-catalog (the study's at its rate, without its temperature, re-rated to the parent's rate) rather than `study_catalog`'s.
+patterns, each event a pattern scaled by its `multiplier`. `export-event` does not route them yet:
+
+- the DSS storm it writes is not scaled by the event's `multiplier`. Its `storms.csv` weights table does carry the
+  multiplier;
+- it refuses the recipe's catalog fingerprint, which is the parametric fit's catalog (the study's at its law and rate,
+  without its temperature, re-rated to the parent's rate) rather than `study_catalog`'s;
+- its `event-lapse` temperature refuses the `sop-v2plus` arm.
+
+The parametric checks (`parametric.json` against the bundle and the study file) run in `sample-events`; `prepare`
+reads the record and lists its hash.
 
 ## Rainfall frequency (Mode 2)
 

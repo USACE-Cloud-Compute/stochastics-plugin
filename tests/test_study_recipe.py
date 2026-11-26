@@ -192,6 +192,29 @@ def test_the_parametric_arm_composes_as_the_preset_runs_it(bundles, tmp_path):
     assert record["arm"] == "sop-v2plus" and record["parametric"]["generator"] == "generate_sst_poisson_years"
     assert recipe.manifest.design == "sst-parametric"
     assert {"resampled_date", "parameter_set", "basin_file"} <= set(recipe.events().names)
+    assert outcome.summary["study_recipe"]["parametric"] == record["parametric"]
+
+
+def test_the_parametric_arms_requests_it_does_not_serve_are_refused(bundles, tmp_path):
+    """An event count for Poisson years, and another arm named, are refused before anything is written."""
+    # Act / Assert
+    with pytest.raises(PluginError, match="Poisson years; give years"):
+        _run(_payload("sop-v2plus", study_layout="naive", event_count=40), _store(tmp_path, bundles, "sop-v2plus"),
+             tmp_path / "work")
+    with pytest.raises(PluginError, match="sop-v2 was asked for"):
+        _run(_payload("sop-v2plus", study_layout="naive", study_arm="sop-v2", synthetic_years=4),
+             _store(tmp_path / "again", bundles, "sop-v2plus"), tmp_path / "again" / "work")
+
+
+def test_prepare_lists_the_parametric_record_in_the_receipt(bundles, tmp_path):
+    # Arrange
+    store = _store(tmp_path, bundles, "sop-v2plus")
+    # Act
+    outcome, = _run(_prepare_payload("sop-v2plus"), store, tmp_path / "work")
+    # Assert
+    assert outcome.status, outcome
+    receipt = json.loads((store / "FFRD" / OUTPUT / "study" / "bundle-receipt.json").read_text("utf-8"))
+    assert receipt["arm"] == "sop-v2plus" and "out/rainfall/parametric.json" in receipt["files"]
 
 
 def test_the_parametric_arms_importance_layout_is_refused_by_the_composer(bundles, tmp_path):

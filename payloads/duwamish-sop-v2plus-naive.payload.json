@@ -20,7 +20,7 @@
     {
       "name": "prepare",
       "type": "prepare",
-      "description": "Duwamish SOP v2+ (SOP v2 under the parametric design: the pooled-GPD parent's magnitudes on the catalog's 143-hour storm-group patterns): read and verify the study bundle and its parametric.json, and write its receipt.",
+      "description": "Duwamish SOP v2+ (SOP v2 under the parametric design: the pooled-GPD parent's magnitudes on the catalog's 143-hour storm-group patterns): read and verify the study bundle, list its parametric.json, and write its receipt.",
       "attributes": {},
       "stores": [],
       "inputs": [
