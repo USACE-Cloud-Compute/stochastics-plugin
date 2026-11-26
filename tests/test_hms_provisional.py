@@ -44,7 +44,7 @@ def _input(name: str, key: str) -> dict[str, Any]:
 def test_hms_exports_marked_provisional(chain, tmp_path) -> None:  # noqa: F811
     assert QUALIFICATION == "provisional-hms-contract"
     assert set(HMS_FORMATS) == {"storms-csv", "hms-grid", "hms-met", "hms-bias-grid", "dss-precipitation",
-                                "hms-gage-dss"}
+                                "hms-gage-dss", "hms-specified-hyetograph"}
     exported = chain["outcomes"][1]
     assert exported.action == "export-event"
     assert exported.summary["qualification"] == QUALIFICATION
@@ -132,3 +132,21 @@ def test_mode2_recipe_still_produced(tmp_path) -> None:
     (delivered,) = _run(document, root, tmp_path / "gage" / "export")
     assert delivered.status == "computed"
     assert (gage_store / MODE2_OUTPUT / "rainfall" / "hms-gage-dss" / "delivery.json").is_file()
+
+
+def test_a_single_quantile_recipe_is_refused_on_the_storms_table_route(tmp_path) -> None:
+    changes = {"recipe_design_family": "rainfall-single-quantile", "single_quantile_aep": 0.01,
+               "magnitude_stratification": None, "events_per_magnitude_bin": 100, "sampling_plan": None}
+    root, _, recipe, document = rainfall_setup(tmp_path, sample_changes=changes)
+    assert recipe.manifest.design == "rainfall-single-quantile"
+    action = document["actions"][0]
+    attributes = {k: v for k, v in action["attributes"].items()
+                  if k not in ("rainfall_gages", "gage_modified_time", "gage_manager_name")}
+    attributes.update({"export_formats": json.dumps(["storms-csv"]), "storm_center_unit": "metre",
+                       "basin_path_template": "basins/{storm_date:%Y-%m-%d}"})
+    action["attributes"] = attributes
+    action["inputs"] = [i for i in action["inputs"] if i["name"] != "rainfall_patterns"]
+    action["inputs"].append(_input("catalog", _STAND_IN_FILE))
+    with pytest.raises(ConfigurationError, match="hms-runner's storms-table route") as caught:
+        _run(document, root, tmp_path / "export")
+    assert "rainfall-single-quantile" in str(caught.value)

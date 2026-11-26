@@ -6,6 +6,8 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Breaking
 
+- **A `rainfall-single-quantile` recipe is refused on hms-runner's storms-table route**, as a `rainfall-frequency`
+  recipe already was (exit 2).
 - **Stub messages name the missing Stochastics function only.** `UnsupportedRequestError` no longer takes an
   `issue` argument and has no `issue` attribute; its message ends `Not provided by this Stochastics build: <function
   or module>.` The export tables (`ENGINE_EXPORTERS`, `NORMALIZATION_EXPORTERS`, `GAGE_EXPORTERS`) map each format to
@@ -43,6 +45,8 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Added
 
+- **`export-event` format `hms-specified-hyetograph`.** The Mode 2 gage delivery with the meteorologic model written
+  from the recipe (`hms_met_name`, optional `hms_basin_models`) in place of the `meteorologic_model` input.
 - **The release image.** `.github/workflows/image.yml` builds the runtime image for each published release
   (`ghcr.io/usace-cloud-compute/stochastics-plugin:<version>` and `:sha-<commit>`), checks it (`--self-check`, and
   the test suite of the `test` target) and pushes it with the job's own token. The release tag must be

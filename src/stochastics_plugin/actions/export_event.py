@@ -208,7 +208,8 @@ FFRD_FORMATS = ("ffrd-blocks", "ffrd-seeds", "failure-elevations")
 ``failure_elevations`` (ras-runner and ressim-runner). Each covers every routed event of the run, so each reads the
 whole recipe, numbered as ``numbering`` numbers storms.csv."""
 
-HMS_FORMATS = ("storms-csv", "hms-grid", "hms-met", "hms-bias-grid", "dss-precipitation", "hms-gage-dss")
+HMS_FORMATS = ("storms-csv", "hms-grid", "hms-met", "hms-bias-grid", "dss-precipitation", "hms-gage-dss",
+               "hms-specified-hyetograph")
 """The exports HEC-HMS reads, whose run report (and, for ``hms-gage-dss``, its ``delivery.json``) records
 ``QUALIFICATION``; ``chain-gages`` and ``volume-hydrograph`` record it whenever they write a ``.gage`` file."""
 
@@ -1603,21 +1604,27 @@ def run(context: ActionContext) -> None:
             context.summary["provisional_formats"] = provisional
 
 
+RAINFALL_DESIGNS = ("rainfall-frequency", "rainfall-single-quantile")
+"""The Mode 2 recipe designs, whose events carry no storm and so never take hms-runner's storms-table route."""
+
+
 def _refuse_rainfall_hms_runner(recipe: Any, formats: list[str]) -> None:
-    """Refuse hms-runner's storms-table formats for a rainfall-frequency recipe (exit 2).
+    """Refuse hms-runner's storms-table formats for a Mode 2 recipe (exit 2).
 
     The storms-table route carries storm-transposition events only, the events the live hms-runner run confirmed,
-    so a rainfall-frequency recipe is not handed to that route; its precipitation is exported with ``hms-gage-dss``.
+    so a rainfall-frequency or rainfall-single-quantile recipe is not handed to that route; its precipitation is
+    exported with ``hms-gage-dss`` or ``hms-specified-hyetograph``.
     """
-    if recipe.manifest.design != "rainfall-frequency":
+    design = recipe.manifest.design
+    if design not in RAINFALL_DESIGNS:
         return
     routed = [f for f in formats if f in HMS_RUNNER_FORMATS]
     if routed:
         raise ConfigurationError(
-            f"A rainfall-frequency recipe is not routed through hms-runner's storms-table route: formats {routed} "
-            "belong to that route, which carries storm-transposition events only: the live hms-runner run confirmed "
-            "it for those, not for rainfall-frequency events. Export the recipe's precipitation with hms-gage-dss.",
-            data_source="recipe")
+            f"A {design} recipe is not routed through hms-runner's storms-table route: formats {routed} belong to "
+            "that route, which carries storm-transposition events only: the live hms-runner run confirmed it for "
+            "those, not for Mode 2 events. Export the recipe's precipitation with hms-gage-dss or "
+            "hms-specified-hyetograph.", data_source="recipe")
 
 
 def _export(study: _Study, directory: Path, formats: list[str]) -> dict[str, Any]:

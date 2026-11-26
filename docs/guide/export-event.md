@@ -220,6 +220,12 @@ subbasins and declare the recipe's unit system. Stale patterns, missing or
 duplicate mappings, unsupported intervals and incompatible inputs are refused.
 Depth overrides must be disabled so HMS cannot rescale the decided rainfall.
 
+`export_formats: ["hms-specified-hyetograph"]` delivers the same files without a `meteorologic_model` input: the
+plugin writes the Specified-Hyetograph model itself (`specified_hyetograph_met`), binding every recipe sub-basin to
+its `rainfall_gages` gage in the recipe's unit system with depth overrides off, as `<hms_met_name>.met`
+(`hms_met_name` required; `hms_basin_models` optional, its `Use Basin Model` lines). Its files sit under
+`hms-specified-hyetograph/`. A supplied `meteorologic_model` is refused with it.
+
 The action materializes the decided pattern and scale, then writes a DSS file,
 `<output_stem>.gage`, the unchanged `.met`, a rewritten `.control` and
 `delivery.json` under `hms-gage-dss/`. A non-routed row writes a notice only.
