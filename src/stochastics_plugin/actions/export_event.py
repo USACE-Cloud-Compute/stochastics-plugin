@@ -83,6 +83,13 @@ An engine module or function that this Stochastics build lacks is the
 documented stub of its HYDRO issue (exit code 2), checked for every requested format before anything is fetched.
 The per-event HEC formats of an event the recipe does not route (status other than 0) are not written; the summary
 records them, and a notice file stands in when nothing else was written.
+
+``storm_naming: hms-runner`` names each event's own storm ``e<NNNNNN>_<YYYYMMDD>``
+(``stochastics.exports.dss.event_storm_name``, no "st", which hms-runner upper-cases in its DSS copy and grid
+filter only). The name is used alike by the storms.csv ``storm_path``, the DSS file, the ``.grid`` (``grid_scope:
+event``: the event's own precipitation and temperature grids, then the ``model_grid`` input's other grids) and the
+``.met``. The ``basin_file_index`` input turns the recipe's ``basin_file`` column into the storms.csv
+``basin_path``, and ``numbering`` chooses the event numbers (``exported``: the routed events from 1).
 """
 
 from __future__ import annotations
@@ -220,6 +227,8 @@ def _event_scoped(attributes: dict[str, Any]) -> list[str]:
     """The requested HEC formats that read the event's storm."""
     formats = list(attributes["export_formats"])
     scoped = [f for f in ("hms-met", "dss-precipitation") if f in formats]
+    if "hms-grid" in formats and attributes.get("grid_scope") == "event":
+        scoped.append("hms-grid")
     if "netcdf" in formats and "rainyday_first_day" not in attributes:
         scoped.append("netcdf")
     if STAC_FORMAT in formats:
@@ -256,11 +265,41 @@ def precheck(attributes: dict[str, Any]) -> None:
     if "netcdf" in formats and ("rainyday_first_day" in attributes) != ("rainyday_last_day" in attributes):
         raise ConfigurationError("Set both rainyday_first_day and rainyday_last_day, or neither (the days of the "
                                  "event's storm window).")
+    _precheck_hms_runner(attributes, formats)
     per_event = [f for f in formats if f == "event-manifest-row"] + _event_scoped(attributes)
     if per_event and "event_index" not in attributes:
         raise ConfigurationError(f"Formats {per_event} export one event; set event_index.")
     if "event_index" in attributes:
         _precheck_row(attributes)
+
+
+def _precheck_hms_runner(attributes: dict[str, Any], formats: list[str]) -> None:
+    """Refuse a storm-centre format without its unit, and an hms-runner naming request that cannot work."""
+    centred = [f for f in ("storms-csv", "hms-grid", "hms-met") if f in formats]
+    if centred and "storm_center_unit" not in attributes:
+        raise ConfigurationError(f"Formats {centred} write storm centres; set storm_center_unit to 'us-survey-foot' "
+                                 "(storm-cloud catalogs) or 'metre' (a model whose centres are SHG coordinates, "
+                                 "such as Duwamish). There is no default: a wrong unit misplaces every storm.")
+    if attributes["numbering"] == "exported" and "event_number_offset" in attributes:
+        raise ConfigurationError("numbering 'exported' numbers the routed events from 1; event_number_offset "
+                                 "applies to 'event-index' only.")
+    if attributes["storm_naming"] != "hms-runner":
+        if attributes["grid_scope"] == "event":
+            raise ConfigurationError("grid_scope 'event' names the grid after the event's storm: it needs "
+                                     "storm_naming 'hms-runner'.")
+        return
+    if "hms-grid" in formats:
+        if not attributes["dss_include_temperature"]:
+            raise ConfigurationError("hms-runner's meteorologic model needs exactly one gridded temperature block per "
+                                     "storm, named after it: set dss_include_temperature true, so the event's DSS and "
+                                     "grid carry its temperature.")
+        if attributes["grid_schema"] != "hms-4.13":
+            raise ConfigurationError("hms-runner overwrites lines 0 and 1 of the grid file with the Grid Manager name; "
+                                     "set grid_schema 'hms-4.13', whose line 1 is that name, or the Version line is "
+                                     "lost.")
+        if attributes["grid_scope"] != "event":
+            raise ConfigurationError("storm_naming 'hms-runner' names one storm per event, so the grid file holds the "
+                                     "event's storm only: set grid_scope 'event'.")
 
 
 # -- the recipe event, the catalog and the shared names ----------------------------------------------------------
@@ -421,6 +460,43 @@ class _Study:
             return self.first_job_number
         return int(a.get("first_event_number", 1))
 
+    def event_number(self, event: _Event) -> int:
+        """The storms-table number of an event: its rank among the routed events, or ``event_index + offset``."""
+        if self.attributes["numbering"] != "exported":
+            return event.index + self.event_number_offset()
+        if "exported_numbers" not in self._loaded:
+            from stochastics.exports.ffrd import ffrd_event_numbers
+
+            with refusals("the exported event numbers"):
+                numbers = ffrd_event_numbers(self.recipe, numbering="exported")
+            self._loaded["exported_numbers"] = dict(zip(numbers.event_index.tolist(), numbers.numbers.tolist(),
+                                                        strict=True))
+        number = self._loaded["exported_numbers"].get(event.index)
+        if number is None:
+            raise ConfigurationError(f"Event {event.index} is not routed, so the exported numbering gives it no "
+                                     "number.")
+        return int(number)
+
+    def runner_storm_name(self, event: _Event) -> str:
+        """The event's own storm name for hms-runner: ``e<NNNNNN>_<YYYYMMDD>`` (no "st"; one storm per event)."""
+        from stochastics.exports.dss import event_storm_name
+
+        storm = self.catalog.storms[self.storm_of(event)]
+        with refusals("the event's storm name"):
+            return event_storm_name(self.event_number(event), storm.storm_date)
+
+    def basin_paths(self, realization: int | None) -> list[str] | None:
+        """The basin path of every routed event of a realization from the basin_file_index input, or None."""
+        index_path = self.context.optional_input("basin_file_index")
+        if index_path is None:
+            return None
+        from stochastics.recipe.basin_files import basin_paths, read_basin_index_csv
+
+        with reading_input("basin_file_index"):
+            index = read_basin_index_csv(index_path)
+        with refusals("the events' basin files"):
+            return list(basin_paths(self.recipe, index, realization=realization))
+
     def event(self) -> _Event:
         """The recipe row this export writes: the job's row, or ``event_index - first_event_number``."""
         return _event(self.recipe, self.row if self.row is not None else _row_index(self.attributes))
@@ -441,10 +517,27 @@ class _Study:
         return [tuple(float(v) for v in grid.cell_center(storm.source_row, storm.source_column))
                 for storm in self.catalog.storms]
 
-    def storms_rows(self, realization: int | None, basin_path: str) -> tuple[Any, ...]:
-        """The ``storms.csv`` rows of a realization (every realization with None)."""
+    def storms_rows(self, realization: int | None, basin_path: str | None) -> tuple[Any, ...]:
+        """The ``storms.csv`` rows of a realization (every realization with None).
+
+        Under ``storm_naming`` ``hms-runner`` each row names the event's own storm (``e<NNNNNN>_<YYYYMMDD>.dss``) and
+        carries the catalog storm's date. The basin path comes from the ``basin_file_index`` input when it is given,
+        else from ``basin_path_template``.
+        """
         storms_csv = engine_module("storms-csv")
         a = self.attributes
+        indexed = self.basin_paths(realization)
+        if indexed is not None:
+            if basin_path is not None:
+                raise ConfigurationError("Give basin_path_template or the basin_file_index input, not both.")
+            basin_path = indexed
+        elif basin_path is None:
+            raise ConfigurationError("storms.csv needs basin paths: give the basin_file_index input or "
+                                     "basin_path_template.")
+        runner = a["storm_naming"] == "hms-runner"
+        count = len(self.catalog.storms)
+        storm_paths = ["storm.dss"] * count if runner else self.storm_file_names()
+        storm_types = ["1"] * count if runner else None
         if "watershed_anchor" not in self._loaded:
             self._loaded["watershed_anchor"] = watershed_anchor(self.context, self.catalog)
         options: dict[str, Any] = {"watershed_anchor": self._loaded["watershed_anchor"]}
@@ -454,12 +547,32 @@ class _Study:
             grid = self.catalog.grid
             options["source_placements"] = [grid.flat_index(storm.source_row, storm.source_column)
                                             for storm in self.catalog.storms]
+        offset = self.event_number_offset() if a["numbering"] == "event-index" else 1
         with refusals("the storms.csv rows"):
-            return storms_csv.storms_rows_from_recipe(
-                self.recipe, grid=self.catalog.grid, storm_paths=self.storm_file_names(), basin_path=basin_path,
+            rows = storms_csv.storms_rows_from_recipe(
+                self.recipe, grid=self.catalog.grid, storm_paths=storm_paths, basin_path=basin_path,
                 realization=realization, storm_center_unit=a["storm_center_unit"],
-                storm_center_rule=a["storm_center_rule"], event_number_offset=self.event_number_offset(),
-                **options)
+                storm_center_rule=a["storm_center_rule"], event_number_offset=offset, numbering=a["numbering"],
+                storm_types=storm_types, **options)
+        if not runner:
+            return rows
+        import dataclasses
+
+        import numpy as np
+        from stochastics.exports.dss import event_storm_name
+
+        events = self.recipe.events()
+        selected = np.asarray(events["status"]) == 0
+        if realization is not None:
+            selected &= np.asarray(events["realization_id"]) == int(realization)
+        storms = np.asarray(events["storm_index"], dtype=np.int64)[selected].tolist()
+        renamed = []
+        with refusals("the events' storm names"):
+            for row, storm in zip(rows, storms, strict=True):
+                date = self.catalog.storms[storm].storm_date
+                renamed.append(dataclasses.replace(row, storm_path=f"{event_storm_name(row.event_number, date)}.dss",
+                                                   storm_date=f"{date.year:04d}{date.month:02d}{date.day:02d}"))
+        return tuple(renamed)
 
     def domain_artifact(self, path_key: str, suffix: str) -> Path:
         """Copy a ``domain`` input directory to ``domain<suffix>`` (the engine readers check the name)."""
@@ -630,12 +743,13 @@ def _storms_csv(study: _Study, target: Path) -> list[str]:
     storms_csv = engine_module("storms-csv")
     a = study.attributes
     realization = None if a["storms_table_all_realizations"] else int(a["realization"])
-    rows = study.storms_rows(realization, a["basin_path_template"])
+    rows = study.storms_rows(realization, a.get("basin_path_template"))
+    offset = study.event_number_offset() if a["numbering"] == "event-index" else 1
     with refusals("the storms.csv files"):
         sidecar = storms_csv.crs_sidecar(source_crs=study.catalog.grid.crs, storm_center_unit=a["storm_center_unit"],
                                          storm_center_rule=a["storm_center_rule"],
                                          include_weight_columns=a["include_weight_columns"],
-                                         event_number_offset=study.event_number_offset(), recipe=study.recipe)
+                                         event_number_offset=offset, recipe=study.recipe, numbering=a["numbering"])
         paths = storms_csv.write_storms_csv(target / _STORMS_TABLE, rows, sidecar=sidecar,
                                             include_weight_columns=a["include_weight_columns"],
                                             write_weights_table=a["write_weights_table"])
@@ -660,6 +774,69 @@ def _modified_time(context: ActionContext) -> datetime:
     if value.tzinfo is not None:
         value = value.astimezone(UTC).replace(tzinfo=None)
     return value.replace(microsecond=0)
+
+
+def _model_grid_blocks(text: str) -> list[str]:
+    """The blocks of the model's own grid file that are neither its manager block nor a storm's grids.
+
+    hms-runner keeps every grid that is not a precipitation or temperature grid (the snow-state grids, a
+    ``-Normal`` bias grid) whatever its name, so an event's grid file carries the model's blocks of those kinds
+    beside the event's own two grids.
+    """
+    blocks: list[list[str]] = []
+    current: list[str] = []
+    for line in text.lstrip("\ufeff").replace("\r\n", "\n").split("\n"):
+        if not current and not line.strip():
+            continue
+        current.append(line)
+        if line.strip().startswith("End:"):
+            blocks.append(current)
+            current = []
+    kept = []
+    for block in blocks:
+        if block[0].startswith("Grid Manager:"):
+            continue
+        kind = next((line.split(":", 1)[1].strip() for line in block if line.strip().startswith("Grid Type:")), "")
+        if kind == "Temperature" or (kind.startswith("Precipitation") and "-Normal" not in kind):
+            continue
+        kept.append("\n".join(block))
+    return kept
+
+
+def _event_grid(study: _Study, target: Path, event: _Event) -> list[str]:
+    """Write the event's grid file for hms-runner: its own precipitation and temperature grids, then the model's."""
+    hms_grid = engine_module("hms-grid")
+    dss = engine_module("dss-precipitation")
+    from pyproj import Transformer
+
+    a = study.attributes
+    storm_index = study.storm_of(event)
+    storm = study.catalog.storms[storm_index]
+    name = study.runner_storm_name(event)
+    with refusals("the storm-centre projection"):
+        transformer = Transformer.from_crs(study.catalog.grid.crs,
+                                           hms_grid.STORM_CENTER_UNITS[a["storm_center_unit"]], always_xy=True)
+        x, y = transformer.transform(*study.storm_centers()[storm_index])
+    first = dss.storm_stamps(storm.storm_date, 1)[0]
+    with refusals("the .grid records"):
+        precipitation = [dss.grid_pathname("precipitation", first, a["dss_area_name"], version=a["dss_version"])]
+        temperature = ([dss.grid_pathname("temperature", first, a["dss_area_name"], version=a["dss_version"])]
+                       if a["dss_include_temperature"] else None)
+        records = hms_grid.storm_grid_records([name], precipitation_pathnames=precipitation,
+                                              temperature_pathnames=temperature, storm_centers=[(float(x), float(y))],
+                                              dss_directory=a["grid_dss_directory"])
+        text = hms_grid.write_grid_file(records, manager_name=a["grid_manager_name"],
+                                        modified=_modified_time(study.context), schema="hms-4.13")
+    model = study.context.optional_input("model_grid")
+    if model is not None:
+        blocks = _model_grid_blocks(_read_text(model, "model_grid"))
+        if blocks:
+            text = text + "\r\n\r\n" + "\r\n\r\n".join(block.replace("\n", "\r\n") for block in blocks)
+    path = target / f"{a['output_stem']}.grid"
+    path.write_bytes(text.encode("utf-8"))
+    study.context.summary["hms_grid"] = {"scope": "event", "storm_name": name,
+                                         "model_blocks": 0 if model is None else len(blocks)}
+    return [path.name]
 
 
 def _hms_grid(study: _Study, target: Path) -> list[str]:
@@ -704,8 +881,9 @@ def _hms_met(study: _Study, target: Path, event: _Event) -> list[str]:
     a, context = study.attributes, study.context
     storm_index = study.storm_of(event)
     storm = study.catalog.storms[storm_index]
-    number = event.index + study.event_number_offset()
-    rows = [row for row in study.storms_rows(event.realization, "-") if row.event_number == number]
+    number = study.event_number(event)
+    template = None if study.context.optional_input("basin_file_index") is not None else "-"
+    rows = [row for row in study.storms_rows(event.realization, template) if row.event_number == number]
     if len(rows) != 1:
         raise ConfigurationError(f"The storms.csv rows of realization {event.realization} hold {len(rows)} rows for "
                                  f"event number {number}; expected one.")
@@ -728,7 +906,8 @@ def _hms_met(study: _Study, target: Path, event: _Event) -> list[str]:
         control = hms_met.rewrite_control(control_text, start=start, end=hms_met.control_end(start, hours))
         shift = hms_met.time_shift_minutes(start, storm_grid_start(storm.storm_date),
                                            additional_minutes=int(a["time_shift_additional_minutes"]))
-    grid_name = study.storm_file_names()[storm_index].removesuffix(".dss")
+    grid_name = (study.runner_storm_name(event) if a["storm_naming"] == "hms-runner"
+                 else study.storm_file_names()[storm_index].removesuffix(".dss"))
     with refusals("the meteorologic model"):
         met = hms_met.rewrite_met(met_text, precipitation_grid_name=grid_name, storm_center_x=rows[0].x,
                                   storm_center_y=rows[0].y,
@@ -877,9 +1056,15 @@ def _dss(study: _Study, target: Path, event: _Event) -> list[str]:
     grids = _precipitation(study, storm_index, event)
     temperature = _temperature(study, storm_index) if a["dss_include_temperature"] else None
     numbers = {"rank": int(rank), "duration_hours": study.duration_hours} if layout == "storm-cloud" else {}
+    runner_name = study.runner_storm_name(event) if a["storm_naming"] == "hms-runner" else None
     with refusals("the SHG grids of the storm"):
         path = dss.export_storm(target, area_name=a["dss_area_name"], precipitation=grids, temperature=temperature,
                                 layout=layout, version=a["dss_version"], **numbers)
+    if runner_name is not None:
+        # hms-runner copies the file storms.csv names and filters the grids on that name.
+        renamed = path.with_name(f"{runner_name}.dss")
+        path.replace(renamed)
+        path = renamed
     written = [path.name]
     hyetographs = context.optional_input("sub_basin_hyetographs")
     if hyetographs is not None:
@@ -1114,6 +1299,10 @@ def run(context: ActionContext) -> None:
         return
     formats = list(a["export_formats"])
     recipe = plan.recipe
+    if plan.rows is not None and a["numbering"] == "exported":
+        raise ConfigurationError("numbering 'exported' ranks the routed events of the whole run, which one event job's "
+                                 "slice does not hold; use numbering 'event-index' with recipe_slices.",
+                                 data_source="recipe_slices")
     if plan.rows is not None:
         realization = [f for f in formats if f in ("event-manifest", "event-manifest-row", "storms-csv")]
         if realization:
@@ -1179,7 +1368,7 @@ def _export(study: _Study, directory: Path, formats: list[str]) -> dict[str, Any
         if export_format == "storms-csv":
             names = _storms_csv(study, target)
         elif export_format == "hms-grid":
-            names = _hms_grid(study, target)
+            names = _event_grid(study, target, event) if a["grid_scope"] == "event" else _hms_grid(study, target)
         elif export_format == "hms-met":
             names = _hms_met(study, target, event)
         elif export_format == "dss-precipitation":

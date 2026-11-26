@@ -46,10 +46,12 @@ stays in `storms.csv` as provenance.
 | `record` | `chain-gages` |
 
 Key attributes: `event_index` (the CC event number, usually `{ENV::CC_EVENT_NUMBER}`; with `recipe` the exported
-row is `event_index - first_event_number`, `first_event_number` defaulting to 1 as in `sample-events`, with `recipe_slices` the event job of that number), `realization`, `output_stem`, `basin_path_template` (required with
-`storms-csv`), `grid_manager_name`, `dss_area_name` and `grid_modified_time` (required with `hms-grid`; the time
-keeps the `.grid` byte-stable), `storm_center_unit`, `control_start_rule`, `dss_grid_source`, `dss_layout`,
-`hms_applies_bias_grid` (required with a normalization record).
+row is `event_index - first_event_number`, `first_event_number` defaulting to 1 as in `sample-events`, with `recipe_slices` the event job of that number), `realization`, `output_stem`, `basin_path_template` (with
+`storms-csv`, unless the `basin_file_index` input gives the basin paths), `grid_manager_name`, `dss_area_name` and
+`grid_modified_time` (required with `hms-grid`; the time keeps the `.grid` byte-stable), `storm_center_unit`
+(required with `storms-csv`, `hms-grid` and `hms-met`: there is no default), `control_start_rule`, `dss_grid_source`,
+`dss_layout`, `hms_applies_bias_grid` (required with a normalization record), `storm_naming`, `numbering` and
+`grid_scope` (below).
 
 ## A planned cloud-compute run
 
@@ -118,6 +120,37 @@ they write a `.gage` file. The run report records `"qualification": "provisional
   record names: exit 3.
 - `aorc_chunk_source: archive` without `confirm_archive_download`: exit 2.
 - `volume-hydrograph`, and `chain-gages` with a flow series: unsupported requests (exit 2, [stubs](../stubs.md)).
+
+## For hms-runner: one storm per event
+
+hms-runner 6ebfd39 takes each storm's name from `storms.csv`'s `storm_path`. It upper-cases every `st` in its copy
+of the storm's DSS file and in its grid filter, but not in the `.met`, so a storm-cloud name
+(`<YYYYMMDD>_<D>hr_st1_r<rank>`) loses its grids. It also overwrites lines 0 and 1 of the grid file with the Grid
+Manager name. For hms-runner, set:
+
+- `storm_naming: hms-runner`: each event is its own storm, `e<NNNNNN>_<YYYYMMDD>` (the event number, then the
+  catalog storm's date, from `stochastics.exports.dss.event_storm_name`). The name is used by the `storms.csv`
+  `storm_path`, the DSS file, the `.grid` blocks and the `.met` grids alike. `storm_date` is then the catalog
+  storm's date.
+- `grid_scope: event` with `grid_schema: hms-4.13`: the `.grid` holds the event's own precipitation and temperature
+  grids (with `dss_include_temperature: true`; the runner's met needs one temperature block per storm). The
+  optional `model_grid` input adds the HEC-HMS project's other grids, such as the snow states.
+- the `basin_file_index` input (the index `sample-events` decided the recipe's `basin_file` column on): each row's
+  `basin_path` is its event's indexed basin file. hms-runner reads `<basin_path>.basin` and the control named
+  before the first `_` of its last part. `basin_path_template`'s `{storm_date}` is the recipe's month anchor, not
+  the storm's date, so it cannot pick a dated basin file; use the index.
+- `numbering: exported` numbers the routed events 1, 2, ..., the numbering of the FFRD files; the default
+  `event-index` is `event_index + event_number_offset`.
+
+Refused:
+
+- a storm-centre format without `storm_center_unit`;
+- `hms-grid` under `storm_naming: hms-runner` without `grid_scope: event`, `grid_schema: hms-4.13` or the storm's
+  temperature;
+- `grid_scope: event` under the storm-cloud naming;
+- `basin_path_template` together with `basin_file_index`;
+- `numbering: exported` with an `event_number_offset`, or in a `recipe_slices` run (one job's slice cannot rank the
+  run's routed events).
 
 ## Next: hms-runner
 

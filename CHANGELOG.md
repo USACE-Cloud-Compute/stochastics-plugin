@@ -60,7 +60,7 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Changed
 
-- The image, CI and local environment stage Stochastics commit `ab5979e5e9c0e746859df1b42a8d8447dd80d520`
+- The image, CI and local environment stage Stochastics commit `47d70825e96cf659f3b0153b44b1c8172b12dee6`
   (previously `c937307`; still `hydrostochastics` 0.2.0 on `pynumerics` 2.3.0 with the same dependencies). It
   brings importance-sampled storm transposition with its within-bin default, credible ranges, tabular curve
   generation, knowledge uncertainty for storm transposition, the six-basin studies, golden replays that no longer
