@@ -11,6 +11,7 @@ action is a thin call into one Stochastics generator, chosen by `recipe_design_f
 | `rainfall-frequency` (Mode 2) | `stochastics.recipe.rainfall.generate_rainfall_frequency` | [Mode 2](../design/mode2-input-contract.md) |
 | `volume-frequency` (Mode 1) | `stochastics.recipe.volume.generate_volume_frequency` (with `prepare_hydrograph_patterns`) | [Mode 1](../design/mode1-input-contract.md) |
 | `chain-continuous`, `chain-inflow-events` | `generate_continuous_met`, `generate_inflow_record_events` (date-index chains over a record) | [date-index chains](../design/chain-input-contract.md) |
+| `rainfall-single-quantile` | `stochastics.recipe.single_quantile.generate_rainfall_single_quantile`: R events at `single_quantile_aep` (R is `events_per_magnitude_bin` in PointEstimate, `realization_count` in FullUncertainty), on the Mode 2 inputs without its sampling design; `assemble-frequency` summarizes it as a response distribution | [Mode 2](../design/mode2-input-contract.md); `_single_quantile` module docstring |
 
 `secondaries` adds secondary sources to a rainfall- or volume-frequency recipe through
 `stochastics.recipe.secondaries.add_secondaries` ([secondary sources](../design/secondaries-input-contract.md)).

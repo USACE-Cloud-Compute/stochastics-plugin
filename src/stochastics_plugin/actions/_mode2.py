@@ -33,8 +33,8 @@ from typing import Any
 from stochastics_plugin.errors import ConfigurationError, NumericalError, PluginError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 
-__all__ = ["CURVE_CONTRACTS", "MODE2_ONLY", "SST_ONLY", "magnitude_of", "precheck", "read_curve", "read_patterns",
-           "run", "set_attributes"]
+__all__ = ["CURVE_CONTRACTS", "MODE2_ONLY", "SST_ONLY", "magnitude_of", "precheck", "precheck_shared", "read_curve",
+           "read_patterns", "run", "set_attributes"]
 
 SST_ONLY = ("transposition_design", "events_per_stratum", "catalog_uncertainty", "knowledge_group_count",
             "minimum_basin_depth", "basin_hit_probability", "realizations_per_chunk",
@@ -125,6 +125,23 @@ def precheck(attributes: dict[str, Any]) -> None:
         For a storm-transposition attribute, inconsistent areal-reduction attributes, a stratification
         ``from_dict`` refuses, or a CC event outside the run (exit 2).
     """
+    precheck_shared(attributes)
+    magnitude_of(attributes)
+
+
+def precheck_shared(attributes: dict[str, Any]) -> None:
+    """The precheck rows the rainfall families share: no storm-transposition attribute, a consistent areal reduction.
+
+    Parameters
+    ----------
+    attributes : dict
+        The validated attributes.
+
+    Raises
+    ------
+    ConfigurationError
+        For a storm-transposition attribute or inconsistent areal-reduction attributes (exit 2).
+    """
     given = set_attributes(attributes, SST_ONLY)
     if given:
         raise ConfigurationError(f"{', '.join(given)} belong to the storm-transposition family; a rainfall-frequency "
@@ -139,7 +156,6 @@ def precheck(attributes: dict[str, Any]) -> None:
     if source == "none" and "areal_reduction_uncertainty" in attributes:
         raise ConfigurationError("areal_reduction_uncertainty needs a point curve with an areal reduction factor; "
                                  "areal_reduction_source is 'none'.")
-    magnitude_of(attributes)
 
 
 # -- inputs ------------------------------------------------------------------------------------------------------
