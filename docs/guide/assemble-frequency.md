@@ -162,9 +162,10 @@ on a few weighted events, whatever its standard error says.
   attributes without `beta-erl`; `erl_years` without `erl_provenance` or the reverse; a per-job input without
   `realization_count` and `events_per_realization`: exit 2, before any input is fetched.
 - No `recipe`, or not exactly one responses input; `job_statuses` without a per-job responses input; a
-  `slice_index` whose first job number or job count differs from the payload's; a `recipe` that is the routing view
-  of an importance-sampled recipe (sample-events' `routed_recipe`, design `sst-uniform`, carrying the events but not
-  their weights; give the `recipe` output, which the routed responses join by `event_index`): exit 2.
+  `slice_index` whose first job number or job count differs from the payload's; a `recipe` that is a routing view
+  (sample-events' `routed_recipe`: an importance recipe's events under uniform weights, design `sst-uniform`, or a
+  cell-laid parametric recipe's events one a year; give the `recipe` output, which the routed responses join by
+  `event_index`): exit 2.
 - `beta-erl` or `storm-rate` on a `FullUncertainty` run (the limits read a single pass); `storm-rate` without
   `erl_years` or `rate_c`, or `rate_c` without `storm-rate`; `bootstrap` or `jackknife` without `experimental: true`,
   without `catalog_years`, or the bootstrap without `bootstrap_seed`; `experimental` with another method;

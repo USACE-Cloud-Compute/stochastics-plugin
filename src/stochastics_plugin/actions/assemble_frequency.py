@@ -439,17 +439,23 @@ def _refuse_routing_view(recipe: Any) -> None:
         return
     design = source.get("design") if isinstance(source, dict) else None
     name = design.get("type", design) if isinstance(design, dict) else design
+    source_design, reason = SOURCE_DESIGNS.get(name, (str(name), "its weights or years are not the run's"))
     raise ConfigurationError(
-        f"The recipe input is the routing view (design {recipe.manifest.design}) of the "
-        f"{SOURCE_DESIGNS.get(name, name)} recipe {source.get('recipe_fingerprint')}: it carries the routed events, "
-        "not their weights, and curves read "
-        "from it weigh an importance run as a uniform one. Give that recipe (sample-events' recipe output, beside the "
+        f"The recipe input is the routing view (design {recipe.manifest.design}) of the {source_design} recipe "
+        f"{source.get('recipe_fingerprint')}: {reason}. Give that recipe (sample-events' recipe output, beside the "
         "routed_recipe the model ran) as the recipe input; the routed responses join it by event_index.",
         data_source="recipe")
 
 
-SOURCE_DESIGNS = {"SiteMixtureDesign": "sst-site-mixture"}
-"""The recipe design of a routing view's recorded source design, where its type name differs."""
+SOURCE_DESIGNS = {
+    "SiteMixtureDesign": ("sst-site-mixture", "it carries the routed events under uniform weights, not their "
+                                              "importance ratios, so its curves would weigh the importance run as a "
+                                              "uniform one"),
+    "ParametricTranspositionDesign": ("sst-parametric", "it keeps the events' weights but lays them one a year "
+                                                        "(year_id the row's position), not on the recipe's "
+                                                        "water-year cells, so its curves would read other years"),
+}
+"""A routing view's recorded source design type: the source recipe's design and why the view is not the run."""
 
 
 def _run_responses(context: ActionContext) -> tuple[Any, Any, list[Path], dict[str, Any], Any]:

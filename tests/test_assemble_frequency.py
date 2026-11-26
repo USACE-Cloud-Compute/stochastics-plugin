@@ -998,6 +998,18 @@ def test_the_routing_view_of_an_importance_recipe_is_refused_naming_the_recipe(s
     assert "routing view" in str(raised.value) and "sst-site-mixture" in str(raised.value)
 
 
+def test_a_parametric_routing_view_is_refused_for_its_own_reason() -> None:
+    # The cell-laid parametric recipe's view keeps the weights and re-lays the years: the message says so.
+    from types import SimpleNamespace
+
+    from stochastics_plugin.actions.assemble_frequency import _refuse_routing_view
+
+    view = SimpleNamespace(manifest=SimpleNamespace(design="sst-parametric", configuration={"importance": {
+        "design": {"type": "ParametricTranspositionDesign"}, "recipe_fingerprint": "f" * 64}}))
+    with pytest.raises(ConfigurationError, match="sst-parametric recipe f{64}: it keeps the events' weights"):
+        _refuse_routing_view(view)
+
+
 def test_the_importance_recipe_itself_is_assembled(store, tmp_path: Path) -> None:
     store_root, seeded = store
     outcome, out, _ = _whole_run(store_root, seeded, tmp_path, _site_mixture(), dict(GRID), name="importance")
