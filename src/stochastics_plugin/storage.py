@@ -9,14 +9,22 @@ checked for traversal before use (STD-SEC-020).
 
 ``DataSourceResolver`` finds a data source by name, first among the action's own data sources, then among the
 payload's, and returns the store that holds it.
+
+Every S3 operation of ``SdkObjectStore`` is retried on a transient failure: a connection reset, a timeout or a
+throttle, whatever ``stochastics_plugin.exit_codes.classify`` finds retryable (exit code 4). It is tried at most
+``STORE_ATTEMPTS`` times, with a jittered exponential backoff from ``STORE_BACKOFF_SECONDS``. Any other failure
+(an absent object, a denied request, a configuration error) is raised at once, and a failure still transient after
+the last attempt is raised as it is, so the run exits with code 4 and the platform may retry it. Each retry is logged.
 """
 
 from __future__ import annotations
 
+import logging
 import os
+import random
 import shutil
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -26,6 +34,8 @@ from uuid import uuid4
 from stochastics_plugin.errors import ConfigurationError, InputError
 
 __all__ = [
+    "STORE_ATTEMPTS",
+    "STORE_BACKOFF_SECONDS",
     "DataSourceResolver",
     "LocalDirectoryStore",
     "ObjectStore",
@@ -38,6 +48,37 @@ __all__ = [
     "probe_missing_object",
     "sdk_store_factory",
 ]
+
+
+log = logging.getLogger(__name__)
+
+STORE_ATTEMPTS = 4
+"""How many times an S3 operation is tried before its transient failure is raised."""
+
+STORE_BACKOFF_SECONDS = 1.0
+"""The base of the jittered exponential backoff between attempts: attempt ``k`` waits up to ``base * 2**k`` seconds."""
+
+_sleep = time.sleep
+"""The wait between attempts (tests replace it)."""
+
+
+def _retrying(operation: Callable[[], Any], store: str, what: str) -> Any:
+    """Run a store operation, retrying a transient failure with a jittered exponential backoff."""
+    from stochastics_plugin.exit_codes import ExitCode, classify
+
+    for attempt in range(1, STORE_ATTEMPTS + 1):
+        try:
+            return operation()
+        except KeyboardInterrupt:
+            raise
+        except Exception as error:
+            if attempt == STORE_ATTEMPTS or classify(error).code != ExitCode.TRANSIENT:
+                raise
+            delay = random.uniform(0.0, STORE_BACKOFF_SECONDS * 2 ** (attempt - 1))
+            log.warning("store %s: %s failed transiently (attempt %d of %d, %s); retrying in %.2f s", store, what,
+                        attempt, STORE_ATTEMPTS, type(error).__name__, delay)
+            _sleep(delay)
+    raise AssertionError("unreachable")
 
 
 def _replace_local(source: Path, target: Path) -> None:
@@ -480,7 +521,8 @@ class SdkObjectStore:
             True when the object exists.
         """
         try:
-            self._session.filestore.get_object_info(check_key(key)).size()
+            _retrying(lambda: self._session.filestore.get_object_info(check_key(key)).size(), self.name,
+                      f"exists {key}")
         except Exception as error:  # botocore.exceptions.ClientError
             if _is_absent(error):
                 return False
@@ -505,16 +547,20 @@ class SdkObjectStore:
             When the object is absent.
         """
         local.parent.mkdir(parents=True, exist_ok=True)
-        try:
+
+        def fetch() -> None:
             body = self._session.get(check_key(key), None)
+            with open(local, "wb") as handle:  # rewritten whole on every attempt
+                shutil.copyfileobj(body, handle)
+
+        try:
+            _retrying(fetch, self.name, f"download {key}")
         except Exception as error:
             if _is_absent(error):
                 raise InputError(f"Object {key!r} is absent from store {self.name!r}.") from error
             if _is_denied(error):
                 raise _denied(self.name, key, error) from error
             raise
-        with open(local, "wb") as handle:
-            shutil.copyfileobj(body, handle)
 
     def read_bytes(self, key: str) -> bytes | None:
         """Return an object's bytes, or None when it is absent.
@@ -530,7 +576,7 @@ class SdkObjectStore:
             The object's content, or None when it is absent.
         """
         try:
-            return self._session.get(check_key(key), None).read()
+            return _retrying(lambda: self._session.get(check_key(key), None).read(), self.name, f"read {key}")
         except Exception as error:
             if _is_absent(error):
                 return None
@@ -548,8 +594,11 @@ class SdkObjectStore:
         key : str
             The store key of the object.
         """
-        with open(local, "rb") as handle:
-            self._session.put(handle, check_key(key), None)
+        def put() -> None:
+            with open(local, "rb") as handle:  # reopened on every attempt
+                self._session.put(handle, check_key(key), None)
+
+        _retrying(put, self.name, f"upload {key}")
 
     def write_bytes(self, key: str, data: bytes) -> None:
         """Write bytes to an object.
@@ -563,7 +612,7 @@ class SdkObjectStore:
         """
         import io
 
-        self._session.put(io.BytesIO(data), check_key(key), None)
+        _retrying(lambda: self._session.put(io.BytesIO(data), check_key(key), None), self.name, f"write {key}")
 
     def promote(self, source: str, target: str) -> None:
         """Move an object to its final key, replacing the target (atomic where the store allows).
@@ -580,9 +629,11 @@ class SdkObjectStore:
         # boto3's managed copy: one CopyObject below its multipart threshold, a multipart UploadPartCopy above
         # it, so an object larger than CopyObject's 5 GB limit (a DSS or NetCDF archive, a chunk cache store)
         # is promoted too.
-        filestore.client.copy(CopySource={"Bucket": filestore.bucket, "Key": source_key}, Bucket=filestore.bucket,
-                              Key=target_key)
-        filestore.client.delete_object(Bucket=filestore.bucket, Key=source_key)
+        _retrying(lambda: filestore.client.copy(CopySource={"Bucket": filestore.bucket, "Key": source_key},
+                                                Bucket=filestore.bucket, Key=target_key), self.name,
+                  f"copy {source_key} to {target_key}")
+        _retrying(lambda: filestore.client.delete_object(Bucket=filestore.bucket, Key=source_key), self.name,
+                  f"delete {source_key}")
 
     def delete(self, key: str) -> None:
         """Remove an object if it exists.
@@ -593,7 +644,8 @@ class SdkObjectStore:
             The store key of the object.
         """
         filestore = self._session.filestore
-        filestore.client.delete_object(Bucket=filestore.bucket, Key=check_key(key))
+        _retrying(lambda: filestore.client.delete_object(Bucket=filestore.bucket, Key=check_key(key)), self.name,
+                  f"delete {key}")
 
 
 def _sources(value: Any) -> list[Any]:

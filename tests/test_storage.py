@@ -264,3 +264,96 @@ def test_a_403_names_every_cause_of_a_denied_access(tmp_path: Path) -> None:
     assert caught.value.exit_code == 2 and message.startswith("Store 'FFRD' denied access")
     for cause in ("s3:ListBucket", "invalid or expired", "KMS", "bucket policy"):
         assert cause in message
+
+
+class _Flaky:
+    """Raise ``error`` on the first ``failures`` calls of ``method``, then call it."""
+
+    def __init__(self, method, failures: int, error: Exception) -> None:
+        self.method, self.failures, self.error, self.calls = method, failures, error, 0
+
+    def __call__(self, *args, **kwargs):
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise self.error
+        return self.method(*args, **kwargs)
+
+
+def _transient() -> Exception:
+    from botocore.exceptions import EndpointConnectionError
+
+    return EndpointConnectionError(endpoint_url="https://s3.example")
+
+
+@pytest.fixture
+def no_wait(monkeypatch) -> list[float]:
+    waits: list[float] = []
+    monkeypatch.setattr(storage, "_sleep", waits.append)
+    return waits
+
+
+def test_a_transient_upload_failure_is_retried(tmp_path: Path, no_wait: list[float], caplog) -> None:
+    data_store = _data_store()
+    session = data_store._session
+    session.put = _Flaky(session.put, 2, _transient())
+    store = SdkObjectStore(data_store)
+    (tmp_path / "a.bin").write_bytes(b"abc")
+    with caplog.at_level("WARNING", logger="stochastics_plugin.storage"):
+        store.upload(tmp_path / "a.bin", "k/a.bin")
+    assert session.filestore.objects == {"k/a.bin": b"abc"}  # the file is reopened, so the whole body is sent
+    assert session.put.calls == 3 and len(no_wait) == 2
+    assert all(0.0 <= wait <= storage.STORE_BACKOFF_SECONDS * 2 ** k for k, wait in enumerate(no_wait))
+    assert sum("failed transiently" in record.message for record in caplog.records) == 2
+
+
+@pytest.mark.parametrize("operation", ["download", "read", "write", "promote", "delete", "exists"])
+def test_every_store_operation_retries(tmp_path: Path, no_wait: list[float], operation: str) -> None:
+    data_store = _data_store()
+    session = data_store._session
+    session.filestore.objects["k/a.bin"] = b"abc"
+    store = SdkObjectStore(data_store)
+    client = session.filestore.client
+    if operation in ("download", "read"):
+        session.get = _Flaky(session.get, 1, _transient())
+        flaky = session.get
+    elif operation == "write":
+        session.put = _Flaky(session.put, 1, _transient())
+        flaky = session.put
+    elif operation == "promote":
+        client.copy = flaky = _Flaky(client.copy, 1, _transient())
+    elif operation == "delete":
+        client.delete_object = flaky = _Flaky(client.delete_object, 1, _transient())
+    else:
+        session.filestore.get_object_info = flaky = _Flaky(session.filestore.get_object_info, 1, _transient())
+    {"download": lambda: store.download("k/a.bin", tmp_path / "x.bin"), "read": lambda: store.read_bytes("k/a.bin"),
+     "write": lambda: store.write_bytes("k/b.bin", b"x"), "promote": lambda: store.promote("k/a.bin", "k/c.bin"),
+     "delete": lambda: store.delete("k/a.bin"), "exists": lambda: store.exists("k/a.bin")}[operation]()
+    assert flaky.calls == 2 and len(no_wait) == 1
+
+
+def test_a_lasting_transient_failure_ends_the_run_transiently(tmp_path: Path, no_wait: list[float]) -> None:
+    from stochastics_plugin.exit_codes import ExitCode, classify
+
+    data_store = _data_store()
+    session = data_store._session
+    session.put = _Flaky(session.put, 99, _transient())
+    (tmp_path / "a.bin").write_bytes(b"abc")
+    with pytest.raises(Exception) as raised:
+        SdkObjectStore(data_store).upload(tmp_path / "a.bin", "k/a.bin")
+    assert classify(raised.value).code == ExitCode.TRANSIENT
+    assert session.put.calls == storage.STORE_ATTEMPTS and len(no_wait) == storage.STORE_ATTEMPTS - 1
+
+
+def test_a_permanent_failure_is_not_retried(tmp_path: Path, no_wait: list[float]) -> None:
+    data_store = _data_store()
+    session = data_store._session
+    denied = ClientError({"Error": {"Code": "AccessDenied"}, "ResponseMetadata": {"HTTPStatusCode": 403}}, "PutObject")
+    session.put = _Flaky(session.put, 99, denied)
+    with pytest.raises(ClientError):
+        SdkObjectStore(data_store).write_bytes("k/a.bin", b"abc")
+    assert session.put.calls == 1 and no_wait == []
+    session.get = _Flaky(session.get, 99, _transient())
+    absent = SdkObjectStore(_data_store())
+    with pytest.raises(InputError, match="absent"):
+        absent.download("k/none.bin", tmp_path / "n.bin")  # an absent object is not retried either
+    assert no_wait == []
