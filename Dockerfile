@@ -95,9 +95,11 @@ CMD ["python", "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider"]
 
 # --- runtime: the registered image (the default target) ------------------------------------------------------
 FROM base AS runtime
+ARG VERSION=unknown
 ARG REVISION=unknown
 ARG CREATED=unknown
 LABEL org.opencontainers.image.title="stochastics-plugin" \
+      org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.description="The cloud-compute plugin around the Stochastics package" \
       org.opencontainers.image.source="https://github.com/USACE-Cloud-Compute/stochastics-plugin" \
       org.opencontainers.image.revision="${REVISION}" \

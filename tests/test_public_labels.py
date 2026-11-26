@@ -5,8 +5,8 @@ files are read by people who never saw the planning that produced them. This gat
 (Python comments and string literals, docstrings included; the whole text of Markdown, YAML, TOML, JSON, Dockerfile,
 environment and git attribute files) and refuses:
 
-* tracker identifiers (``HYDRO-`` and a number), except where a stub names the issue that delivers the missing
-  function, which the plugin's stub rule requires (``docs/stubs.md``);
+* tracker identifiers (``HYDRO-`` and a number): a stub names the missing Stochastics function, which a public
+  reader can look up, not an issue they cannot open;
 * development-session codes and branch names of working branches (``A-S3``, ``o3/plugin-round3``), program gap and
   rule labels (``G5``, ``R3``) and decision labels (``decision D4``, a bare ``D21``);
 * planning vocabulary (program plan, workstream, cut-over, orchestrator, numbered waves and rounds);
@@ -22,9 +22,8 @@ environment and git attribute files) and refuses:
   history belongs to version control. Dates in string literals and JSON are data (the fixed ``.grid`` modified time
   of the samples) and are not refused.
 
-Two areas are not scanned: ``CLAUDE.md``, a local development-environment instruction file the repository does
-not track, and ``docs/parity/``, the parity inventory, whose issue mapping and row labels are its
-content. The test fixtures' data files (``tests/fixtures/**`` other than their READMEs and generator scripts) are
+One file is not scanned: ``CLAUDE.md``, a local development-environment instruction file the repository does not
+track. The test fixtures' data files (``tests/fixtures/**`` other than their READMEs and generator scripts) are
 product-written bytes and are not scanned either.
 
 Accepted findings live in ``ALLOWED`` with the reason each one is acceptable.
@@ -46,7 +45,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SELF = "tests/test_public_labels.py"
 """This gate, which names the refused labels in order to test its patterns; never scanned."""
 
-NOT_SCANNED = ("CLAUDE.md", "docs/parity/")
+NOT_SCANNED = ("CLAUDE.md",)
 """Tracked paths (a file, or a directory prefix ending in ``/``) the gate leaves alone; the module docstring says
 why."""
 
@@ -90,36 +89,6 @@ ALLOWED: dict[tuple[str, str], str] = {
         "Ignore rules must name the local tooling paths they exclude from version control.",
     ("tools/cccli/upstream-reports/cloudcompute.md", "s:\\"):
         "The unchanged upstream diff contains the Go format string %s followed by a colon and newline escape.",
-    ("docs/stubs.md", "HYDRO-2311"): "The stub table names the issue that delivers the missing function (stub rule).",
-    ("docs/stubs.md", "HYDRO-2360"): "The stub table names the issue that delivers the missing function (stub rule).",
-    ("docs/stubs.md", "HYDRO-2361"): "The stub table names the issue that delivers the missing function (stub rule).",
-    ("docs/stubs.md", "HYDRO-2364"): "The stub table names the issue that delivers the missing function (stub rule).",
-    ("docs/stubs.md", "HYDRO-2367"): "The stub table names the issue that delivers the missing function (stub rule).",
-    ("docs/stubs.md", "HYDRO-5551"): "The stub table names the issue that delivers the missing function (stub rule).",
-    ("src/stochastics_plugin/actions/_sst_events.py", "HYDRO-2311"):
-        "The event-sampler stub names the issue that delivers the missing modes (stub rule).",
-    ("src/stochastics_plugin/actions/export_event.py", "HYDRO-2360"):
-        "ENGINE_EXPORTERS and NORMALIZATION_EXPORTERS carry the issue the stub message names (stub rule).",
-    ("src/stochastics_plugin/actions/export_event.py", "HYDRO-2361"):
-        "ENGINE_EXPORTERS carries the issue the stub message names (stub rule).",
-    ("src/stochastics_plugin/actions/export_event.py", "HYDRO-2362"):
-        "ENGINE_EXPORTERS carries the issue the stub message names (stub rule).",
-    ("src/stochastics_plugin/actions/export_event.py", "HYDRO-2363"):
-        "ENGINE_EXPORTERS carries the issue the stub message names (stub rule).",
-    ("src/stochastics_plugin/actions/export_event.py", "HYDRO-2364"):
-        "ENGINE_EXPORTERS carries the issue the stub message names (stub rule).",
-    ("src/stochastics_plugin/actions/export_event.py", "HYDRO-2367"):
-        "ENGINE_EXPORTERS carries the issue the stub message names (stub rule).",
-    ("src/stochastics_plugin/actions/export_event.py", "HYDRO-4004"):
-        "ENGINE_EXPORTERS carries the issue the stub message names (stub rule).",
-    ("src/stochastics_plugin/actions/export_event.py", "HYDRO-5551"):
-        "GAGE_EXPORTERS carries the issue the stub message names (stub rule).",
-    ("src/stochastics_plugin/errors.py", "HYDRO-2362"):
-        "The docstring example of the issue argument every stub message names (stub rule).",
-    ("tests/test_actions.py", "HYDRO-2362"): "The stub test checks that the message names the issue (stub rule).",
-    ("tests/test_exit_codes.py", "HYDRO-2362"): "The stub tests check that the message names the issue (stub rule).",
-    ("tests/test_export_formats.py", "HYDRO-2362"):
-        "The stub test checks that the message names the issue (stub rule).",
 }
 """Accepted ``(path, matched text)`` findings, each mapped to the reason the text is acceptable."""
 
@@ -259,9 +228,9 @@ def test_json_dates_are_data() -> None:
 
 
 def test_skipped_areas_are_not_scanned() -> None:
-    """The instruction file, the parity inventory and fixture data are left alone; their READMEs are scanned."""
+    """The instruction file and fixture data are left alone; their READMEs and the parity pages are scanned."""
     assert not _scanned("CLAUDE.md")
-    assert not _scanned("docs/parity/storm-cloud-parity.md")
+    assert _scanned("docs/parity/storm-cloud-parity.md")
     assert not _scanned("tests/fixtures/six-storm/seeds.json")
     assert _scanned("tests/fixtures/six-storm/README.md")
     assert _scanned("Dockerfile")

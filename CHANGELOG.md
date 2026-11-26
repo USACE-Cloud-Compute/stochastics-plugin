@@ -2,7 +2,7 @@
 
 All notable changes to `stochastics-plugin` are recorded here.
 
-## Unreleased
+## 0.1.0 (unreleased)
 
 ### Breaking
 

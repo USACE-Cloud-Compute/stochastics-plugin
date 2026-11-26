@@ -442,8 +442,8 @@ def test_patterns_other_than_the_recipe_s_are_refused(flows, tmp_path: Path) -> 
 def test_a_build_without_the_flow_writer_is_the_stub(flows, tmp_path: Path, monkeypatch) -> None:
     from stochastics_plugin.actions import export_event
 
-    module, names, issue = export_event.GAGE_EXPORTERS["flow-series"]
-    monkeypatch.setitem(export_event.GAGE_EXPORTERS, "flow-series", (module, (*names, "write_flow_records"), issue))
+    module, names = export_event.GAGE_EXPORTERS["flow-series"]
+    monkeypatch.setitem(export_event.GAGE_EXPORTERS, "flow-series", (module, (*names, "write_flow_records")))
     with pytest.raises(UnsupportedRequestError, match="write_flow_records") as raised:
         _run(_volume(), flows["store_root"], tmp_path / "work")
     assert raised.value.exit_code == 2
@@ -497,8 +497,8 @@ def test_the_sample_payload_decides_and_exports_an_event(tmp_path: Path) -> None
 def test_a_build_without_the_secondary_kernels_is_the_stub(flows, tmp_path: Path, monkeypatch) -> None:
     from stochastics_plugin.actions import export_event
 
-    module, names, issue = export_event.GAGE_EXPORTERS["secondary-apply"]
-    monkeypatch.setitem(export_event.GAGE_EXPORTERS, "secondary-apply", ("stochastics.apply.absent", names, issue))
+    module, names = export_event.GAGE_EXPORTERS["secondary-apply"]
+    monkeypatch.setitem(export_event.GAGE_EXPORTERS, "secondary-apply", ("stochastics.apply.absent", names))
     with pytest.raises(UnsupportedRequestError, match="stochastics.apply.absent") as raised:
         _run(_volume(), flows["store_root"], tmp_path / "work")
     assert raised.value.exit_code == 2

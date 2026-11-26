@@ -183,17 +183,17 @@ def test_engine_refusal_is_a_configuration_error(tmp_path: Path) -> None:
 
 
 def test_engine_gaps_are_stubs(tmp_path: Path, monkeypatch) -> None:
-    """An export format whose Stochastics module a build lacks is the stub of its HYDRO issue, before any input."""
+    """An export format whose Stochastics module a build lacks is a stub naming that module, before any input."""
     import stochastics_plugin.actions.export_event as export_event
 
     store_root = tmp_path / "stores"
     seed_store(store_root)
     monkeypatch.setitem(export_event.ENGINE_EXPORTERS, "storms-csv",
-                        ("stochastics.exports.not_in_this_build", ("write_storms_csv",), "HYDRO-2362"))
+                        ("stochastics.exports.not_in_this_build", ("write_storms_csv",)))
     document = payload_document("export-event")
     document["actions"][0]["attributes"]["export_formats"] = '["storms-csv"]'
     document["actions"][0]["attributes"]["basin_path_template"] = "basins/{event_number}"
-    with pytest.raises(UnsupportedRequestError, match="HYDRO-2362"):
+    with pytest.raises(UnsupportedRequestError, match="stochastics.exports.not_in_this_build"):
         _run(write_payload(document, tmp_path), store_root, tmp_path / "work")
 
 

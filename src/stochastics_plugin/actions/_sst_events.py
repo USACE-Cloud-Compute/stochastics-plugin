@@ -72,8 +72,6 @@ their own rate and never skip shallow draws."""
 PARENT_FIXED_QUOTA_SCOPES: tuple[str, ...] = ("fixed-quota-event", "fixed-quota-annual")
 """The parent-strata weight scopes that need equal counts per bin (whole run only)."""
 
-_STUB_ISSUE = "HYDRO-2311"
-"""The issue that delivers the knowledge-uncertainty modes of the event-sampler generators."""
 
 
 def is_event_sampler(attributes: dict[str, Any]) -> bool:
@@ -167,7 +165,7 @@ def precheck(attributes: dict[str, Any]) -> None:
         raise UnsupportedRequestError(
             f"transposition_generator {generator!r} writes PointEstimate recipes without catalog uncertainty; got "
             f"uncertainty_mode {mode!r} and catalog_uncertainty {attributes['catalog_uncertainty']!r}.",
-            issue=_STUB_ISSUE, missing=f"the knowledge-uncertainty modes of {GENERATORS[generator]}")
+            missing=f"the knowledge-uncertainty modes of {GENERATORS[generator]}")
     given = _given(attributes, FIXED_QUOTA_ONLY)
     if given:
         raise ConfigurationError(f"{', '.join(given)} belong to transposition_generator {FIXED_QUOTA!r}; "

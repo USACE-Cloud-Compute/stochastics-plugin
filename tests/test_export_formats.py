@@ -506,7 +506,7 @@ def test_missing_engine_function_is_the_stub(monkeypatch) -> None:
     from stochastics_plugin.actions.export_event import engine_module
 
     monkeypatch.delattr(storms_csv, "write_storms_csv")
-    with pytest.raises(UnsupportedRequestError, match="HYDRO-2362") as caught:
+    with pytest.raises(UnsupportedRequestError, match="write_storms_csv") as caught:
         engine_module("storms-csv")
     assert caught.value.exit_code == 2 and "write_storms_csv" in caught.value.missing
 
