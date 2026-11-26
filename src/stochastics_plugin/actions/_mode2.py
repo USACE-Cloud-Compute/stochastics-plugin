@@ -16,7 +16,8 @@
 - one job decides the whole run at ``master_seed`` in any of the three modes; a cloud-compute run slices that
   recipe for its event jobs (``sample-events`` ``recipe_slices``);
 - the exit codes of contract section 4: precheck and generation refusals 2, unreadable inputs 3, an unrepresentable
-  quantile or scale (the engine's ``UnrepresentableQuantileError``, or the generator's bare ``RuntimeError``) 6, a written recipe that does not bind to its
+  quantile or scale (the engine's ``UnrepresentableQuantileError``, or the generator's bare ``RuntimeError``) 6, a
+  written recipe that does not bind to its
   inputs 1.
 
 Every computation is a Stochastics call; this module reads the records and routes them.
