@@ -90,13 +90,14 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Changed
 
-- The image, CI and local environment stage Stochastics commit `b67c818309c59360b74b01924f7f9b40817ef4f0`
+- The image, CI and local environment stage Stochastics commit `d4473b8813d406f9869dc1b44d0f6dc27eb7928c`
   (previously `c937307`; still `hydrostochastics` 0.2.0 on `pynumerics` 2.3.0 with the same dependencies). It
   brings importance-sampled storm transposition with its within-bin default, credible ranges, tabular curve
   generation, knowledge uncertainty for storm transposition, the six-basin studies, golden replays that no longer
   load the Hydrologics engine, the GROW fixes, the annual-scale Beta limits with unresolved rows reported instead of
-  refused, the v2 routed-recipe composer, the HEC-HMS legacy files and exports, v1 temperature, the composer's
-  refusal of a parametric study and the bundle reader's choice of lapse estimate (see the Stochastics changelog).
+  refused, the v2 routed-recipe composer, the HEC-HMS legacy files and exports, v1 temperature, the bundle reader's
+  choice of lapse estimate, the study's parametric step and the composer's SOP v2+ arm, and the importance layout of
+  a study whose sub-basins do not partition its watershed, the Duwamish study's (see the Stochastics changelog).
 - The image, CI and local environment stage Stochastics commit `c93730748c885dd82ead8b9f26b0863d30e8f252`
   (previously `0a1244b`). Through `c6a38d3` it brings the engine's period-ending frame (step 0 dry; a critical
   duration and an SST offset plus storm at most `window_steps - 1`), the complete-year catalog bootstrap, the
