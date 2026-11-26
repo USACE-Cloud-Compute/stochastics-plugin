@@ -16,7 +16,9 @@ normative; the estimators are stated on the Stochastics technical reference page
    sampling), the annual scopes read annual maxima (`annual-maximum`, plotting positions).
 3. **Curves.** For each target, the AEP at each level and the level at each AEP, with Monte Carlo standard errors
    and the Kish effective sample sizes; for a `FullUncertainty` run every realization's curve and their summary.
-4. **Optional Beta limits** (`uncertainty_method: beta-erl`) at an equivalent record length given as an input.
+4. **Optional Beta limits** (`uncertainty_method: beta-erl`) at an equivalent record length given as an input, or the
+   **storm-count rate interval** of an SST run (`storm-rate`, `stochastics.postprocess.uncertainty.rate`) at a record
+   length and storm-rate factor `rate_c` given as inputs; it is graded on AEP 0.95 to 0.05 only.
 
 ## Inputs
 
@@ -54,6 +56,7 @@ its own unit. A recipe row `e` is peak row `e + event_number_offset` (default 1,
 | `missing_event_policy` | `renormalize_within_bin` or `treat_as_non_exceeding` | `renormalize_within_bin` |
 | `targets`, `levels`, `aeps`, `level_nodes`, `aep_nodes`, `log_levels` | targets and grids | every target; 100 and 100 nodes |
 | `uncertainty_method`, `erl_years`, `erl_provenance`, `beta_level` | Beta limits; `erl_years` is an input, never estimated (without it a placeholder of 45 years is used and recorded as such) | `none` |
+| `rate_c`, `rate_c_provenance` | `storm-rate`: the storm-rate factor c (1 on a parametric curve), required, and its provenance; the interval's level is `beta_level` | none, `input` |
 | `peak_units` | peak tables (required): each column's unit, keyed by its DSS pathname or its `B/C` part | none |
 | `comparison_reference_relative_error_limit`, `comparison_z_limit` | with `reference_curves`: the reference's largest relative standard error at a compared node; the `\|z\|` bound of the summary's share | 0.5, 3 |
 | `realization_curves`, `band_percentiles` | `FullUncertainty` runs: write the realization curves; the bands' percentiles as fractions, for example `[0.05, 0.95]` | `false`, none |
@@ -90,6 +93,8 @@ the worked compute manifest: the fan-in of the shg-storms plan (`sample-events-p
 - `<stem>.curves.parquet` and `.csv`: every target in the frequency-curve results contract 1.5, with the event and
   tail effective sample sizes and the estimator identity;
 - `<stem>.target-<i>.beta-erl.curves.parquet` and `.csv` (with `beta-erl`): target `i` with its Beta limits;
+- `<stem>.target-<i>.storm-rate.curves.parquet` and `.csv` (with `storm-rate`): target `i` with its rate interval, the
+  diagnostics' `storm_rate` block recording the inputs and the qualification;
 - `<stem>.realizations.parquet` and `.csv` (a `FullUncertainty` run with `realization_curves: true`; contract
   `stochastics.postprocess.realization-curves` 1.0, Stochastics contracts Section 54): every realization's curve and
   the bands of `band_percentiles` (`stochastics.postprocess.traces.write_realization_curves`). The paired
@@ -141,7 +146,8 @@ on a few weighted events, whatever its standard error says.
   `realization_count` and `events_per_realization`: exit 2, before any input is fetched.
 - No `recipe`, or not exactly one responses input; `job_statuses` without a per-job responses input; a
   `slice_index` whose first job number or job count differs from the payload's: exit 2.
-- `beta-erl` on a `FullUncertainty` run (the limits read a single pass); a measure or Beta read Stochastics
+- `beta-erl` or `storm-rate` on a `FullUncertainty` run (the limits read a single pass); `storm-rate` without
+  `erl_years` or `rate_c`, or `rate_c` without `storm-rate`; a measure or Beta read Stochastics
   refuses; `poisson_year_counts` beside a recipe that carries its years; `reference_curves` with a `FullUncertainty`
   run, comparison settings without `reference_curves`, or a comparison Stochastics refuses (no target in common,
   different unit systems, a `FullUncertainty` reference, a reference without results columns); peak tables whose `peak_units` is a single unit, misses a column or names none:

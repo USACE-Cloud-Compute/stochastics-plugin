@@ -160,7 +160,14 @@ def precheck(attributes: dict[str, Any]) -> None:
                                  f"{measure!r}.")
     beta = _given(a, ("erl_years", "erl_provenance", "beta_level"))
     if a["uncertainty_method"] == "none" and beta:
-        raise ConfigurationError(f"{', '.join(beta)} belong to uncertainty_method 'beta-erl'.")
+        raise ConfigurationError(f"{', '.join(beta)} belong to uncertainty_method 'beta-erl' or 'storm-rate'.")
+    rate = _given(a, ("rate_c", "rate_c_provenance"))
+    if a["uncertainty_method"] != "storm-rate" and rate:
+        raise ConfigurationError(f"{', '.join(rate)} belong to uncertainty_method 'storm-rate'.")
+    if a["uncertainty_method"] == "storm-rate":
+        for name in ("erl_years", "rate_c"):
+            if name not in a:
+                raise ConfigurationError(f"storm-rate needs {name}, an input of the study (never estimated).")
     if "erl_years" in a and "erl_provenance" not in a:
         raise ConfigurationError("erl_years is an input the post-processor never estimates: give erl_provenance, "
                                  "where it came from.")
@@ -555,33 +562,52 @@ def run(context: ActionContext) -> None:
         "kish_effective_sample_size": _kish(table), "minimum_ess_event": [
             float(np.nanmin(row)) if bool(np.any(np.isfinite(row))) else None for row in best.ess_event],
         "events": record}
-    if a["uncertainty_method"] == "beta-erl":
+    uncertainty = a["uncertainty_method"]
+    if uncertainty in ("beta-erl", "storm-rate"):
         if table.mode == "FullUncertainty":
-            raise ConfigurationError("The Beta limits read the single best-estimate curve of a single pass; a "
-                                     "FullUncertainty run carries an ensemble, and products are never stacked.")
+            raise ConfigurationError(f"The {uncertainty} limits read the single best-estimate curve of a single pass; "
+                                     "a FullUncertainty run carries an ensemble, and products are never stacked.")
         erl, provenance = (float(a["erl_years"]), str(a["erl_provenance"])) if "erl_years" in a else ERL_PLACEHOLDER
         if "erl_years" not in a:
             log.warning("beta-erl without erl_years: the placeholder %s years (%s) is used and recorded", erl,
                         provenance)
+
+        def limits_of(single: Any) -> Any:
+            aeps = np.asarray(single.aeps, dtype=np.float64)
+            if uncertainty == "storm-rate":
+                from stochastics.postprocess.uncertainty.rate import storm_rate_limits
+
+                return storm_rate_limits(single.realizations[0][0], measure, erl_years=erl, rate_c=float(a["rate_c"]),
+                                         aeps=aeps, level=float(a["beta_level"]), erl_provenance=provenance,
+                                         rate_c_provenance=str(a["rate_c_provenance"]))
+            return beta_limits_at_erl(single.realizations[0][0], measure, erl_years=erl, aeps=aeps,
+                                      level=float(a["beta_level"]), erl_provenance=provenance)
+
         products = []
         method = None
         for index, target in enumerate(targets):
             single = curves([target])
-            with refusals("the Beta limits"):
-                limits = beta_limits_at_erl(single.realizations[0][0], measure, erl_years=erl,
-                                            aeps=np.asarray(single.aeps, dtype=np.float64),
-                                            level=float(a["beta_level"]), erl_provenance=provenance)
-                write_frequency_curves(directory / f"{stem}.target-{index:03d}.beta-erl",
+            with refusals(f"the {uncertainty} limits"):
+                limits = limits_of(single)
+                write_frequency_curves(directory / f"{stem}.target-{index:03d}.{uncertainty}",
                                        curves_table(single, limits),
                                        metadata_for(single, table, uncertainty=limits,
                                                     responses_sha256=responses_sha256,
                                                     generator="stochastics-plugin", generator_version=__version__))
-            products.append({"target": target, "artifact": f"{stem}.target-{index:03d}.beta-erl.curves.parquet",
+            products.append({"target": target, "artifact": f"{stem}.target-{index:03d}.{uncertainty}.curves.parquet",
                              "statuses": list(limits.statuses)})
-            method = str(limits.provenance["beta_method"])
-        diagnostics["beta_erl"] = {"erl_years": erl, "erl_provenance": provenance,
-                                   "placeholder": "erl_years" not in a, "level": float(a["beta_level"]),
-                                   "beta_method": method, "targets": products}
+            method = limits.provenance.get("beta_method")
+        if uncertainty == "beta-erl":
+            diagnostics["beta_erl"] = {"erl_years": erl, "erl_provenance": provenance,
+                                       "placeholder": "erl_years" not in a, "level": float(a["beta_level"]),
+                                       "beta_method": None if method is None else str(method), "targets": products}
+        else:
+            from stochastics.postprocess.uncertainty.rate import RATE_QUALIFICATION_STATUS
+
+            diagnostics["storm_rate"] = {"erl_years": erl, "erl_provenance": provenance, "rate_c": float(a["rate_c"]),
+                                         "rate_c_provenance": str(a["rate_c_provenance"]),
+                                         "level": float(a["beta_level"]), "qualification": RATE_QUALIFICATION_STATUS,
+                                         "targets": products}
     if a.get("realization_curves"):
         from stochastics.postprocess.traces import write_realization_curves
 

@@ -335,6 +335,50 @@ def test_beta_limits_at_a_supplied_erl_are_the_direct_product(store, tmp_path: P
     assert set(beta["targets"][0]) == {"target", "artifact", "statuses"}
 
 
+def test_storm_rate_limits_are_the_direct_product(store, tmp_path: Path) -> None:
+    from stochastics.postprocess import measures
+    from stochastics.postprocess.assemble import assemble
+    from stochastics.postprocess.uncertainty.rate import RATE_QUALIFICATION_STATUS, storm_rate_limits
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _, out, sha = _whole_run(store_root, seeded, tmp_path, recipe,
+                             {**GRID, "uncertainty_method": "storm-rate", "erl_years": "30",
+                              "erl_provenance": "study input", "rate_c": "1.5", "rate_c_provenance": "SST catalog",
+                              "beta_level": "0.8"})
+    table = _table(recipe)
+    curve = assemble(table, measures.StratifiedAnnual(), targets=[TARGET], level_nodes=12, aep_nodes=10)
+    limits = storm_rate_limits(curve.realizations[0][0], measures.StratifiedAnnual(), erl_years=30.0, rate_c=1.5,
+                               aeps=curve.aeps, level=0.8, erl_provenance="study input",
+                               rate_c_provenance="SST catalog")
+    _same_files(out, _expected(tmp_path, "frequency.target-000.storm-rate", curve, table, sha, limits))
+    rate = json.loads((out / "frequency.diagnostics.json").read_text())["storm_rate"]
+    assert (rate["erl_years"], rate["rate_c"], rate["rate_c_provenance"]) == (30.0, 1.5, "SST catalog")
+    assert rate["qualification"] == RATE_QUALIFICATION_STATUS
+    assert set(rate["targets"][0]) == {"target", "artifact", "statuses"}
+
+
+@pytest.mark.parametrize("missing", ["erl_years", "rate_c"])
+def test_storm_rate_needs_its_record_length_and_rate_factor(store, tmp_path: Path, missing: str) -> None:
+    store_root, seeded = store
+    attributes = {**GRID, "uncertainty_method": "storm-rate", "erl_years": "30", "erl_provenance": "study",
+                  "rate_c": "1"}
+    del attributes[missing]
+    if missing == "erl_years":
+        del attributes["erl_provenance"]
+    with pytest.raises(ConfigurationError, match=missing) as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), attributes)
+    assert raised.value.exit_code == 2
+
+
+def test_rate_settings_belong_to_storm_rate(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="storm-rate") as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), {**GRID, "uncertainty_method": "beta-erl",
+                                                                  "rate_c": "1"})
+    assert raised.value.exit_code == 2
+
+
 def test_beta_without_erl_years_records_the_placeholder(store, tmp_path: Path) -> None:
     from stochastics.postprocess.results import read_frequency_curves
 
