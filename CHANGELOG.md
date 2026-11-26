@@ -99,6 +99,12 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Changed
 
+- **`export-event` re-extracts a storm through an hour without data.** On `dss_grid_source: aorc-cache`, a catalog
+  storm longer than `StormExtractor.extract`'s block (which stops at the first hour without data in any cell, as a
+  stormhub build does) is read over its own window, the way Stochastics' POT build read it: a fill count is dry. In
+  such an hour the cells the storm observes hold 0.0, as the catalog does, and the never-observed cells stay
+  undefined. Before, the export refused the storm ("is not catalog storm ..."); the Duwamish v2 events 2537 and 2557
+  (catalog storm 2161, 2024-06-13, which runs into 2024-06-18, an AORC day with no data) failed this way.
 - **`assemble-frequency` refuses a routing view as its recipe** (exit 2). An importance run's `routed_recipe` holds
   its events under uniform weights, the view the model routes; read as the recipe, its curves weigh the importance
   run as a uniform one (session 2's stage-2 smoke: 70 to 80 % high, |z| up to 28). The message names the recipe to

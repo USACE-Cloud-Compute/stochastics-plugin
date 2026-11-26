@@ -312,6 +312,48 @@ def test_dss_from_a_millimetre_catalog_equals_the_reextraction(chain, tmp_path: 
         assert np.array_equal(cells[pathname].view(np.uint32), values.view(np.uint32)), pathname
 
 
+def test_a_storm_running_into_an_hour_without_data_is_the_catalogs_whole_window(chain, tmp_path: Path,
+                                                                                monkeypatch) -> None:
+    """The re-extraction reads the catalog storm's own window through an hour the archive holds no data in.
+
+    A catalog built over fixed windows (Stochastics' POT build: ``grid_counts`` over the storm's hours, a fill count
+    as dry) keeps every hour after such an hour; ``StormExtractor.extract`` stops at it, as a stormhub build does. The
+    archive's hour 3 of the event storm is blanked to the fill value at the read: the export must still write all six
+    hours, hour 3 dry (0.0) in the cells the storm observes and undefined in the others, the hours around it equal to
+    the archive's.
+    """
+    from stochastics.archive.conventions import FILL_VALUE
+    from stochastics.archive.mirror import extract
+    from stochastics.exports.dss import DSS_UNDEFINED
+
+    engine = _engine(chain)
+    storm = engine["catalog"].storms[engine["storm"]]
+    expected = _expected_dss_cells(storm.storm_date)
+    gap = 3
+    original = extract._SampledGridReader._gather
+
+    def without_hour(self, start, hours=None):
+        origin, stamps, counts = original(self, start, hours)
+        counts = counts.copy()
+        counts[gap] = FILL_VALUE
+        return origin, stamps, counts
+
+    monkeypatch.setattr(extract._SampledGridReader, "_gather", without_hour)
+    document = _export_document(export_formats='["dss-precipitation"]', dss_include_temperature=None)
+    _set_output(document, "hour-without-data")
+    outcome, = _run(document, chain["store_root"], tmp_path / "work")
+    cells = _dss_cells(chain["out"] / "events" / "hour-without-data" / "dss-precipitation" /
+                       outcome.summary["dss"]["file"])
+    assert sorted(cells) == sorted(expected) and len(cells) == storm.steps == 6
+    never = np.all([values == DSS_UNDEFINED for step, values in enumerate(expected.values()) if step != gap], axis=0)
+    assert never.any() and not never.all()
+    for step, (pathname, values) in enumerate(expected.items()):
+        if step == gap:
+            assert np.array_equal(cells[pathname], np.where(never, DSS_UNDEFINED, 0.0).astype(np.float32)), pathname
+        else:
+            assert np.array_equal(cells[pathname].view(np.uint32), values.view(np.uint32)), pathname
+
+
 def test_dss_catalog_source_refuses_an_inch_catalog(chain, tmp_path: Path) -> None:
     document = _export_document(export_formats='["dss-precipitation"]', dss_grid_source="catalog",
                                 dss_include_temperature=None)

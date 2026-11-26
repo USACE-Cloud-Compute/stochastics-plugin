@@ -1093,6 +1093,37 @@ def _extracted_from_catalog(study: _Study, storm_index: int, catalog: Any, data_
                               fill_cells=steps * int(np.count_nonzero(~observed)), depth_unit="mm")
 
 
+def _whole_window(extractor: Any, extracted: Any, steps: int) -> Any:
+    """The ``steps`` hours from the start of ``extracted``, an hour without data in any cell read as dry.
+
+    The counts are ``grid_counts``'s, the read Stochastics' POT build makes, and a fill count is dry (depth 0.0) the way
+    that build reads it; every other count decodes as ``extract`` decodes it, ``float32(k * SCALE_FACTOR)`` millimetres,
+    so the hours before the first hour without data are ``extracted``'s. A fill depth is marked missing (the DSS writes
+    it undefined) as ``extract`` marks it, except in an hour without data in any cell: a DSS record needs data, so
+    there the cells observed in the storm hold the catalog's 0.0 and only the never-observed cells stay missing.
+    """
+    import numpy as np
+    from stochastics.archive.conventions import FILL_VALUE, SCALE_FACTOR
+    from stochastics.archive.mirror.extract import ExtractedStorm
+
+    _, counts = extractor.grid_counts(extracted.start, steps)
+    missing = counts == FILL_VALUE
+    if np.any((counts < 0) & ~missing):
+        raise ValueError(f"The window starting {extracted.start} holds a negative precipitation count other than the "
+                         "fill value.")
+    depths = np.where(missing, 0.0, counts.astype(np.float64) * SCALE_FACTOR).astype(np.float32)
+    observed = ~missing.all(axis=0)
+    missing[missing.all(axis=(1, 2))] = ~observed
+    whole = ExtractedStorm(start=extracted.start, depths=depths, lower_left_x=extracted.lower_left_x,
+                           lower_left_y=extracted.lower_left_y, observed=observed,
+                           fill_cells=int(np.count_nonzero(missing)), depth_unit="mm",
+                           missing_observed_values=int(np.count_nonzero(missing[:, observed])), missing_mask=missing)
+    if not np.array_equal(whole.depths[:extracted.steps], extracted.depths):
+        raise RuntimeError(f"The window starting {extracted.start} read twice gives two depths before its first hour "
+                           "without data.")
+    return whole
+
+
 def _extracted_from_cache(study: _Study, storm_index: int) -> Any:
     """Re-extract a storm in millimetres from the AORC chunks through the domain's sampling map."""
     import numpy as np
@@ -1107,6 +1138,10 @@ def _extracted_from_cache(study: _Study, storm_index: int) -> Any:
         with StormExtractor(ChunkCache(root), sampling_map, duration_hours=study.duration_hours, depth_unit="mm",
                             workers=study.context.workers.workers) as extractor:
             extracted = extractor.extract(np.datetime64(storm.storm_date, "s"))
+            if extracted.steps < storm.steps <= study.duration_hours:
+                # extract stops at the first hour without data in any cell, as a stormhub build does; a catalog built
+                # over fixed windows (Stochastics' POT build) kept the hours after it, so its own window is read.
+                extracted = _whole_window(extractor, extracted, storm.steps)
     grid = study.catalog.grid
     footprint = extracted.footprint(*grid_lower_left_cell(grid))
     if footprint != (storm.footprint_row, storm.footprint_column) or extracted.depths.shape != storm.shape:
