@@ -529,6 +529,13 @@ def run(context: ActionContext) -> None:
     grids = _grids(a)
     targets = list(a["targets"]) if "targets" in a else list(table.targets)
 
+    traced = bool(a.get("realization_curves")) or "band_percentiles" in a
+    if traced and table.mode != "FullUncertainty":
+        raise ConfigurationError("realization_curves and band_percentiles summarize the realizations of a "
+                                 f"FullUncertainty run; this run is {table.mode} (a single pass has one curve).")
+    if "band_percentiles" in a:
+        grids["band_percentiles"] = [float(k) for k in a["band_percentiles"]]
+
     def curves(selected: list[str] | None = None) -> Any:
         with refusals("the frequency-curve assembly"):
             return assemble(table, measure, targets=selected, **grids)
@@ -575,6 +582,13 @@ def run(context: ActionContext) -> None:
         diagnostics["beta_erl"] = {"erl_years": erl, "erl_provenance": provenance,
                                    "placeholder": "erl_years" not in a, "level": float(a["beta_level"]),
                                    "beta_method": method, "targets": products}
+    if a.get("realization_curves"):
+        from stochastics.postprocess.traces import write_realization_curves
+
+        with refusals("writing the realization curves"):
+            write_realization_curves(directory / stem, best)
+        diagnostics["realization_curves"] = {"artifact": f"{stem}.realizations.parquet",
+                                             "band_percentiles": list(grids.get("band_percentiles", []))}
     if a.get("events_table"):
         diagnostics["events_table"] = _write_events(table, directory, stem)
     if "reference_curves" in context.inputs:

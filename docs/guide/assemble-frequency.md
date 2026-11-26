@@ -56,6 +56,7 @@ its own unit. A recipe row `e` is peak row `e + event_number_offset` (default 1,
 | `uncertainty_method`, `erl_years`, `erl_provenance`, `beta_level` | Beta limits; `erl_years` is an input, never estimated (without it a placeholder of 45 years is used and recorded as such) | `none` |
 | `peak_units` | peak tables (required): each column's unit, keyed by its DSS pathname or its `B/C` part | none |
 | `comparison_reference_relative_error_limit`, `comparison_z_limit` | with `reference_curves`: the reference's largest relative standard error at a compared node; the `\|z\|` bound of the summary's share | 0.5, 3 |
+| `realization_curves`, `band_percentiles` | `FullUncertainty` runs: write the realization curves; the bands' percentiles as fractions, for example `[0.05, 0.95]` | `false`, none |
 | `events_table` | also write the joined event table | `false` |
 | `output_prefix` | file stem | `frequency` |
 
@@ -89,6 +90,11 @@ the worked compute manifest: the fan-in of the shg-storms plan (`sample-events-p
 - `<stem>.curves.parquet` and `.csv`: every target in the frequency-curve results contract 1.5, with the event and
   tail effective sample sizes and the estimator identity;
 - `<stem>.target-<i>.beta-erl.curves.parquet` and `.csv` (with `beta-erl`): target `i` with its Beta limits;
+- `<stem>.realizations.parquet` and `.csv` (a `FullUncertainty` run with `realization_curves: true`; contract
+  `stochastics.postprocess.realization-curves` 1.0, Stochastics contracts Section 54): every realization's curve and
+  the bands of `band_percentiles` (`stochastics.postprocess.traces.write_realization_curves`). The paired
+  PointEstimate run's computed curve is not written into it: the writer takes that run's assembly, not its curves
+  file, so plot the PointEstimate run's own `<stem>.curves.parquet` beside it;
 - `<stem>.events.parquet` and `.csv` (with `events_table: true`; contract `stochastics-plugin.assemble-frequency.events`
   1.0): the joined event table the curves read, one row per event and target, target by target in the table's row
   order: `event_index`, `realization_id`, `stratum_id`, `year_id`, `weight`, `channel`

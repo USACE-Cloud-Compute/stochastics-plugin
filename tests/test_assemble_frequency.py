@@ -651,6 +651,36 @@ def test_two_names_for_one_column_must_agree() -> None:
                                        "S_LOC11/PRECIP-INC": "IN", "S_LOC99/PRECIP-INC": "IN"})
 
 
+# -- realization curves -------------------------------------------------------------------------------------------
+
+def test_a_full_uncertainty_run_writes_its_realization_curves(store, tmp_path: Path) -> None:
+    from stochastics.postprocess.assemble import assemble
+    from stochastics.postprocess.traces import write_realization_curves
+
+    store_root, seeded = store
+    recipe = _fixed_quota("FullUncertainty", 3)
+    attributes = {**GRID, "realization_curves": "true", "band_percentiles": [0.05, 0.95]}
+    _, out, _ = _whole_run(store_root, seeded, tmp_path, recipe, attributes, name="traces")
+    from stochastics.postprocess import measures
+
+    curve = assemble(_table(recipe), measures.StratifiedAnnual(), level_nodes=12, aep_nodes=10,
+                     band_percentiles=[0.05, 0.95])
+    expected = write_realization_curves(tmp_path / "expected", curve)
+    for path in expected:
+        assert (out / path.name.replace("expected", "frequency")).read_bytes() == path.read_bytes(), path.name
+    diagnostics = json.loads((out / "frequency.diagnostics.json").read_text(encoding="utf-8"))
+    assert diagnostics["realization_curves"] == {"artifact": "frequency.realizations.parquet",
+                                                 "band_percentiles": [0.05, 0.95]}
+
+
+@pytest.mark.parametrize("attributes", [{"realization_curves": "true"}, {"band_percentiles": [0.05, 0.95]}])
+def test_realization_curves_and_bands_need_a_full_uncertainty_run(store, tmp_path: Path, attributes) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="FullUncertainty") as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), {**GRID, **attributes}, name="single")
+    assert raised.value.exit_code == 2
+
+
 # -- the events table -----------------------------------------------------------------------------------------------
 
 def test_the_events_table_is_the_joined_event_table_one_row_per_event_and_target(store, tmp_path: Path) -> None:
