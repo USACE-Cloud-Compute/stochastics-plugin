@@ -78,8 +78,8 @@ All notable changes to `stochastics-plugin` are recorded here.
   brings importance-sampled storm transposition with its within-bin default, credible ranges, tabular curve
   generation, knowledge uncertainty for storm transposition, the six-basin studies, golden replays that no longer
   load the Hydrologics engine, the GROW fixes, the annual-scale Beta limits with unresolved rows reported instead of
-  refused, the v2 routed-recipe composer, the HEC-HMS legacy files and exports, v1 temperature, the parametric-study refusal and the bundle reader's choice of lapse estimate (see the
-  Stochastics changelog).
+  refused, the v2 routed-recipe composer, the HEC-HMS legacy files and exports, v1 temperature, the composer's
+  refusal of a parametric study and the bundle reader's choice of lapse estimate (see the Stochastics changelog).
 - The image, CI and local environment stage Stochastics commit `c93730748c885dd82ead8b9f26b0863d30e8f252`
   (previously `0a1244b`). Through `c6a38d3` it brings the engine's period-ending frame (step 0 dry; a critical
   duration and an SST offset plus storm at most `window_steps - 1`), the complete-year catalog bootstrap, the
