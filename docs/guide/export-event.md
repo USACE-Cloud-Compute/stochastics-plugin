@@ -152,6 +152,24 @@ Refused:
 - `numbering: exported` with an `event_number_offset`, or in a `recipe_slices` run (one job's slice cannot rank the
   run's routed events).
 
+## Files other FFRD plugins read
+
+Stochastics replaces the seed generator and the fragility sampler, but not their readers. These three formats write
+the replaced plugins' files over every routed event of the whole recipe (refused in a `recipe_slices` job). They
+number events as `numbering` numbers `storms.csv`; with `event-index` the run must be numbered from 1.
+
+- `ffrd-blocks`: `ffrd-blocks/blocks.json`, one block per synthetic year of each realization (empty years included),
+  which consequences-runner reads.
+- `ffrd-seeds`: `ffrd-seeds/seeds.json`, each plugin of `ffrd_plugins` with its event, block and realization
+  seeds, derived from the recipe's master seed (not the Go generator's values).
+- `failure-elevations`: `failure-elevations/system-response/failure_elevations.csv`, one
+  `event-data/<n>/system-response/failure_elevations.json` per event (ras-runner and ressim-runner read these), and
+  the no-failure sidecar. The recipe must carry the fragility capacities `sample-events` decided.
+  - `fragility_locations` maps each structure's content token to the model's location name; ras-runner matches the
+    HEC-RAS connection name exactly.
+  - A year in which a structure cannot fail writes its highest curve load (`no_failure: highest-load`), or a value per
+    structure (`no_failure_values`), or is refused (`no_failure: refuse`).
+
 ## Next: hms-runner
 
 ### Mode 2 precipitation gages

@@ -143,6 +143,9 @@ ENGINE_EXPORTERS: dict[str, tuple[str, tuple[str, ...], str]] = {
     "stac-item": ("stochastics.exports.stac", ("ExportFile", "StormItem", "storm_item_document", "write_storm_item",
                                                "file_checksum", "storm_collection_id", "EXPORT_MEDIA_TYPES"),
                   "HYDRO-2367"),
+    "ffrd-blocks": ("stochastics.exports.ffrd", ("write_blocks_json",), "HYDRO-4004"),
+    "ffrd-seeds": ("stochastics.exports.ffrd", ("write_seeds_json",), "HYDRO-4004"),
+    "failure-elevations": ("stochastics.exports.ffrd", ("write_failure_elevations",), "HYDRO-4004"),
 }
 """Export format to (Stochastics module, the public names the plugin calls, HYDRO issue)."""
 
@@ -171,6 +174,12 @@ QUALIFICATION = _rainfall_export.QUALIFICATION
 """The qualification every HEC-HMS export records: the HEC-HMS export contract (the ``.met`` time-shift sign, the
 storm-centre units, the bias-grid ``.met`` key and the event numbering) awaits confirmation by HEC, so the files are
 provisional until it is confirmed."""
+
+FFRD_FORMATS = ("ffrd-blocks", "ffrd-seeds", "failure-elevations")
+"""The files of the cloud-compute plugins Stochastics replaces, which their readers still read: the seed generator's
+``blocks.json`` and ``seeds.json`` (consequences-runner reads the blocks) and the fragility sampler's
+``failure_elevations`` (ras-runner and ressim-runner). Each covers every routed event of the run, so each reads the
+whole recipe, numbered as ``numbering`` numbers storms.csv."""
 
 HMS_FORMATS = ("storms-csv", "hms-grid", "hms-met", "hms-bias-grid", "dss-precipitation", "hms-gage-dss")
 """The exports HEC-HMS reads, whose run report (and, for ``hms-gage-dss``, its ``delivery.json``) records
@@ -757,6 +766,40 @@ def _storms_csv(study: _Study, target: Path) -> list[str]:
     return [path.name for path in paths if path is not None]
 
 
+def _ffrd(study: _Study, target: Path, export_format: str) -> list[str]:
+    """Write one of the FFRD files over every routed event of the recipe, numbered as storms.csv is."""
+    ffrd = engine_module(export_format)
+    a, recipe = study.attributes, study.recipe
+    numbering = a["numbering"]
+    if numbering == "event-index" and study.event_number_offset() != 1:
+        raise ConfigurationError(f"{export_format} numbers events event_index + 1 under numbering 'event-index', but "
+                                 f"storms.csv here is numbered from an offset of {study.event_number_offset()}; use "
+                                 "numbering 'exported' so both name each event alike.")
+    if export_format == "ffrd-seeds":
+        seed = recipe.manifest.seeds.master_seed
+        if seed is None:
+            raise ConfigurationError("ffrd-seeds derives every plugin's seeds from the recipe's master seed, and this "
+                                     "recipe records none.", data_source="recipe")
+        with refusals("seeds.json"):
+            path = ffrd.write_seeds_json(recipe, list(a["ffrd_plugins"]), target / "seeds.json",
+                                         master_seed=int(seed), numbering=numbering)
+        study.context.summary["ffrd_seeds"] = {"plugins": sorted(a["ffrd_plugins"]), "master_seed": int(seed)}
+        return [path.name]
+    if export_format == "ffrd-blocks":
+        with refusals("blocks.json"):
+            path = ffrd.write_blocks_json(recipe, target / "blocks.json", numbering=numbering)
+        return [path.name]
+    from stochastics.apply.fragility import failure_elevations
+
+    rule = a.get("no_failure_values") or a["no_failure"]
+    with refusals("the failure elevations"):
+        table = failure_elevations(recipe, dict(a["fragility_locations"]), no_failure=rule)
+        files = ffrd.write_failure_elevations(target, recipe, table, numbering=numbering)
+    study.context.summary["failure_elevations"] = {"events": len(files.event_files), "locations": list(table.locations),
+                                                   "no_failure_events": int(table.no_failure.sum())}
+    return [p.relative_to(target).as_posix() for p in (files.table, files.sidecar, *files.event_files)]
+
+
 def _modified_time(context: ActionContext) -> datetime:
     """The ``.grid`` modified time: the required ``grid_modified_time``, converted to UTC, in whole seconds.
 
@@ -1304,7 +1347,8 @@ def run(context: ActionContext) -> None:
                                  "slice does not hold; use numbering 'event-index' with recipe_slices.",
                                  data_source="recipe_slices")
     if plan.rows is not None:
-        realization = [f for f in formats if f in ("event-manifest", "event-manifest-row", "storms-csv")]
+        realization = [f for f in formats if f in ("event-manifest", "event-manifest-row", "storms-csv",
+                                                   *FFRD_FORMATS)]
         if realization:
             raise ConfigurationError(f"Formats {realization} read every row of a realization; export them from the "
                                      "whole recipe input, not from one event job's slice.", data_source="recipe_slices")
@@ -1375,6 +1419,8 @@ def _export(study: _Study, directory: Path, formats: list[str]) -> dict[str, Any
             names = _dss(study, target, event)
         elif export_format == "hms-bias-grid":
             names = _bias_grid(study, target)
+        elif export_format in FFRD_FORMATS:
+            names = _ffrd(study, target, export_format)
         else:
             names = _netcdf(study, target, event if "netcdf" in scoped else None)
         written.extend(f"{export_format}/{name}" for name in names)
