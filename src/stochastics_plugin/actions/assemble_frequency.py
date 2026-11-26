@@ -423,6 +423,35 @@ SINGLE_QUANTILE = "rainfall-single-quantile"
 """The recipe design with no frequency curve: its run is summarized as a response distribution."""
 
 
+def _refuse_routing_view(recipe: Any) -> None:
+    """Refuse the routing view of an importance-sampled recipe (exit 2): its weights are not the run's.
+
+    ``stochastics.recipe.importance.routing_recipe`` writes the view the model routes: the recipe's events under the
+    uniform design's weights (an ``sst-site-mixture`` recipe's view is ``sst-uniform``), or a cell-laid parametric
+    recipe's events one a year. Its manifest names the source under ``configuration.importance``. Curves read from it
+    would weigh the importance run's events as a uniform run's; the source recipe is the input, its responses joined
+    by ``event_index`` as the view's are.
+    """
+    from stochastics.recipe.importance import IMPORTANCE
+
+    source = (recipe.manifest.configuration or {}).get(IMPORTANCE)
+    if not source:
+        return
+    design = source.get("design") if isinstance(source, dict) else None
+    name = design.get("type", design) if isinstance(design, dict) else design
+    raise ConfigurationError(
+        f"The recipe input is the routing view (design {recipe.manifest.design}) of the "
+        f"{SOURCE_DESIGNS.get(name, name)} recipe {source.get('recipe_fingerprint')}: it carries the routed events, "
+        "not their weights, and curves read "
+        "from it weigh an importance run as a uniform one. Give that recipe (sample-events' recipe output, beside the "
+        "routed_recipe the model ran) as the recipe input; the routed responses join it by event_index.",
+        data_source="recipe")
+
+
+SOURCE_DESIGNS = {"SiteMixtureDesign": "sst-site-mixture"}
+"""The recipe design of a routing view's recorded source design, where its type name differs."""
+
+
 def _run_responses(context: ActionContext) -> tuple[Any, Any, list[Path], dict[str, Any], Any]:
     """The run's recipe and its responses (whole, or gathered over the event jobs), their files, the events record
     and the slice index (or None)."""
@@ -432,6 +461,7 @@ def _run_responses(context: ActionContext) -> tuple[Any, Any, list[Path], dict[s
     a = context.attributes
     with reading_input("recipe"):
         recipe = read_recipe(context.input("recipe"))
+    _refuse_routing_view(recipe)
     design = recipe.manifest.design
     if design in ("rainfall-frequency", SINGLE_QUANTILE) and not ("responses" in context.inputs
                                                                   or "event_responses" in context.inputs):
@@ -689,12 +719,9 @@ def run(context: ActionContext) -> None:
             if uncertainty == "storm-rate":
                 from stochastics.postprocess.uncertainty.rate import storm_rate_limits
 
-                limits = storm_rate_limits(single.realizations[0][0], measure, erl_years=erl,
-                                           rate_c=float(a["rate_c"]), aeps=aeps, level=float(a["beta_level"]),
-                                           erl_provenance=provenance, rate_c_provenance=str(a["rate_c_provenance"]))
-                # storm_rate_limits rebuilds its AEPs as 1 / (1 / aeps), off the grid in the last bit at some nodes,
-                # and the artifact matches rows by exact AEP: its rows are the grid's, so they carry the grid's AEPs.
-                return dataclasses.replace(limits, aeps=aeps.copy())
+                return storm_rate_limits(single.realizations[0][0], measure, erl_years=erl,
+                                         rate_c=float(a["rate_c"]), aeps=aeps, level=float(a["beta_level"]),
+                                         erl_provenance=provenance, rate_c_provenance=str(a["rate_c_provenance"]))
             return beta_limits_at_erl(single.realizations[0][0], measure, erl_years=erl, aeps=aeps,
                                       level=float(a["beta_level"]), erl_provenance=provenance)
 

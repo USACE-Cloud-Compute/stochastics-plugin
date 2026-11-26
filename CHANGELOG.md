@@ -99,12 +99,19 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Changed
 
+- **`assemble-frequency` refuses a routing view as its recipe** (exit 2). An importance run's `routed_recipe` holds
+  its events under uniform weights, the view the model routes; read as the recipe, its curves weigh the importance
+  run as a uniform one (session 2's stage-2 smoke: 70 to 80 % high, |z| up to 28). The message names the recipe to
+  give, whose fingerprint the view records.
+- The pin moves to Stochastics `cb7109e` (#43): `storm_rate_limits` keeps the AEPs it is given, so the plugin no
+  longer replaces them on the storm-rate product; `write_rainfall_event` materializes single-quantile recipes.
+
 - **`export-event` builds a study's catalog once.** With a `study_bundle`, the recipe's catalog is built and hashed
   once per event (it was three times), and a process that exports many events of one study keeps the bundle's
   catalog, the recipe's catalog and the kernels between events. A SOP v2 Duwamish event took 384 s; in one process
   the first now takes 328 s and each later one 12 to 13 s. The outputs are unchanged.
-- The image, CI and local environment stage Stochastics commit `d4473b8813d406f9869dc1b44d0f6dc27eb7928c`
-  (previously `c937307`; still `hydrostochastics` 0.2.0 on `pynumerics` 2.3.0 with the same dependencies). It
+- The image, CI and local environment stage Stochastics commit `cb7109e07276b12cbc20ccaeec2c781f89dfef2e`
+  (previously `c937307`, then `d4473b8`; still `hydrostochastics` 0.2.0 on `pynumerics` 2.3.0 with the same dependencies). It
   brings importance-sampled storm transposition with its within-bin default, credible ranges, tabular curve
   generation, knowledge uncertainty for storm transposition, the six-basin studies, golden replays that no longer
   load the Hydrologics engine, the GROW fixes, the annual-scale Beta limits with unresolved rows reported instead of

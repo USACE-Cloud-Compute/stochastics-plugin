@@ -79,6 +79,21 @@ def _fixed_quota(mode: str = "PointEstimate", realizations: int = 1) -> Any:
                                     events_per_stratum=20, master_seed=11, mode=mode, realizations=realizations)
 
 
+def _site_mixture(events: int = 40) -> Any:
+    """An importance-sampled (site-mixture) fixed-quota recipe: its weights carry the importance ratios."""
+    from stochastics.recipe.sst import generate_sst_fixed_quota
+    from stochastics.sampling.site_mixture import SiteMixture
+    from stochastics.transposition.depth_table import TranspositionDepthTable
+    from stochastics.transposition.importance import SiteMixtureDesign
+
+    catalog, kernels = _binding()
+    table = TranspositionDepthTable.create(kernels, None)
+    mixture = SiteMixture.build(table.nominal_probabilities, {"basin": table.depths}, defensive=0.2, tops=(0.05, 0.2),
+                                band_shares=(0.2, 0.3, 0.5))
+    return generate_sst_fixed_quota(SiteMixtureDesign(mixture, table), catalog, kernels, grid=_grid(),
+                                    events_per_stratum=events, master_seed=23)
+
+
 def _iid(events: int = 120, proposal: list[float] | None = None) -> Any:
     from stochastics.recipe.sst import generate_sst_iid
 
@@ -348,9 +363,9 @@ def test_storm_rate_limits_are_the_direct_product(store, tmp_path: Path) -> None
                               "beta_level": "0.8"})
     table = _table(recipe)
     curve = assemble(table, measures.StratifiedAnnual(), targets=[TARGET], level_nodes=12, aep_nodes=10)
-    limits = dataclasses.replace(storm_rate_limits(
-        curve.realizations[0][0], measures.StratifiedAnnual(), erl_years=30.0, rate_c=1.5, aeps=curve.aeps, level=0.8,
-        erl_provenance="study input", rate_c_provenance="SST catalog"), aeps=np.asarray(curve.aeps).copy())
+    limits = storm_rate_limits(curve.realizations[0][0], measures.StratifiedAnnual(), erl_years=30.0, rate_c=1.5,
+                               aeps=curve.aeps, level=0.8, erl_provenance="study input",
+                               rate_c_provenance="SST catalog")
     _same_files(out, _expected(tmp_path, "frequency.target-000.storm-rate", curve, table, sha, limits))
     rate = json.loads((out / "frequency.diagnostics.json").read_text())["storm_rate"]
     assert (rate["erl_years"], rate["rate_c"], rate["rate_c_provenance"]) == (30.0, 1.5, "SST catalog")
@@ -359,8 +374,8 @@ def test_storm_rate_limits_are_the_direct_product(store, tmp_path: Path) -> None
 
 
 def test_storm_rate_keeps_every_limit_it_computed(store, tmp_path: Path) -> None:
-    # storm_rate_limits rebuilds its AEPs as 1 / (1 / aeps), which differs from the curve's grid in the last bit at
-    # some nodes; the artifact matches its rows by exact AEP, so such a node lost its limits.
+    # 1 / (1 / aeps) differs from the curve's grid in the last bit at some nodes, and the artifact matches its rows
+    # by exact AEP: storm_rate_limits keeps the grid it is given (Stochastics #43), so no node loses its limits.
     import pyarrow.parquet as pq
     from stochastics.postprocess import measures
     from stochastics.postprocess.assemble import assemble
@@ -374,7 +389,9 @@ def test_storm_rate_keeps_every_limit_it_computed(store, tmp_path: Path) -> None
     curve = assemble(_table(recipe), measures.StratifiedAnnual(), targets=[TARGET], level_nodes=12, aep_nodes=100)
     limits = storm_rate_limits(curve.realizations[0][0], measures.StratifiedAnnual(), erl_years=30.0, rate_c=1.0,
                                aeps=curve.aeps)
-    assert bool(np.any(np.asarray(limits.aeps) != np.asarray(curve.aeps)))  # the round trip this test guards
+    aeps = np.asarray(curve.aeps)
+    assert bool(np.any(1.0 / (1.0 / aeps) != aeps))  # the round trip this test guards
+    np.testing.assert_array_equal(np.asarray(limits.aeps), aeps)
     written = pq.read_table(out / "frequency.target-000.storm-rate.curves.parquet")
     assert int(np.count_nonzero(np.isfinite(np.asarray(written["lower"])))) == int(
         np.count_nonzero(np.isfinite(limits.lower)))
@@ -961,6 +978,30 @@ def test_the_events_table_is_written_only_when_asked(store, tmp_path: Path) -> N
     store_root, seeded = store
     _, out, _ = _whole_run(store_root, seeded, tmp_path, _fixed_quota(), dict(GRID), name="noevents")
     assert not (out / "frequency.events.parquet").exists()
+
+
+# -- routing views ------------------------------------------------------------------------------------------------
+
+def test_the_routing_view_of_an_importance_recipe_is_refused_naming_the_recipe(store, tmp_path: Path) -> None:
+    # The routing view holds the recipe's events under uniform weights (design sst-uniform), the view the model
+    # routes; its curves read as uniform would be the importance run's events unweighted (session 2's stage-2 smoke:
+    # 70 to 80 % high, |z| up to 28). The curves read the recipe's weights, so the recipe is the input to give.
+    from stochastics.recipe.importance import routing_recipe
+
+    store_root, seeded = store
+    recipe = _site_mixture()
+    routed = routing_recipe(recipe)
+    assert routed.manifest.design == "sst-uniform"
+    with pytest.raises(ConfigurationError, match=recipe.manifest.fingerprint) as raised:
+        _whole_run(store_root, seeded, tmp_path, routed, dict(GRID), name="routed")
+    assert raised.value.exit_code == 2
+    assert "routing view" in str(raised.value) and "sst-site-mixture" in str(raised.value)
+
+
+def test_the_importance_recipe_itself_is_assembled(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    outcome, out, _ = _whole_run(store_root, seeded, tmp_path, _site_mixture(), dict(GRID), name="importance")
+    assert (out / "frequency.curves.parquet").exists() and outcome.summary["events"] == 40
 
 
 # -- the comparison against a reference run -------------------------------------------------------------------------
