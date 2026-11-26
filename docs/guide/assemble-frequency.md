@@ -91,7 +91,8 @@ the worked compute manifest: the fan-in of the shg-storms plan (`sample-events-p
 - `<stem>.target-<i>.beta-erl.curves.parquet` and `.csv` (with `beta-erl`): target `i` with its Beta limits;
 - `<stem>.events.parquet` and `.csv` (with `events_table: true`; contract `stochastics-plugin.assemble-frequency.events`
   1.0): the joined event table the curves read, one row per event and target, target by target in the table's row
-  order: `event_index`, `realization_id`, `stratum_id`, `year_id`, `weight`, `channel` (`stochastics.postprocess.survival`: 0 routed, 1 missing, 2 and 3 skipped by mass
+  order: `event_index`, `realization_id`, `stratum_id`, `year_id`, `weight`, `channel`
+  (`stochastics.postprocess.survival`: 0 routed, 1 missing, 2 and 3 skipped by mass
   or by draw, 4 none), `target`, `value`;
 - `<stem>.comparison.parquet` and `.csv` (with `reference_curves`): this run compared with the reference run, node
   by node (see below);
