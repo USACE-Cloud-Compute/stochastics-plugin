@@ -43,13 +43,20 @@ def server():
 
 @pytest.fixture
 def anonymous_root(server, monkeypatch) -> str:
-    """Point the engine's default AORC root (the CLI's and HttpObjectSource's) at the server's anonymous root."""
+    """Point the engine's default AORC root (the CLI's, HttpObjectSource's and KeptAliveObjectSource's) at the
+    server's anonymous root.
+
+    ``StoreFetcher``'s own source is a ``KeptAliveObjectSource`` (Stochastics ``328f4697``), whose ``base_url``
+    default is its own: without it the anonymous route reads the public bucket.
+    """
     import stochastics.cli._common as common
-    from stochastics.archive.fetch import HttpObjectSource
+    from stochastics.archive import fetch
 
     monkeypatch.setattr(common, "AORC_BUCKET_URL", server.url)
-    defaults = HttpObjectSource.__init__.__defaults__
-    monkeypatch.setattr(HttpObjectSource.__init__, "__defaults__", (server.url, *defaults[1:]))
+    for source in (fetch.HttpObjectSource, getattr(fetch, "KeptAliveObjectSource", None)):
+        if source is not None and "__init__" in vars(source):
+            defaults = source.__init__.__defaults__
+            monkeypatch.setattr(source.__init__, "__defaults__", (server.url, *defaults[1:]))
     return server.url
 
 
