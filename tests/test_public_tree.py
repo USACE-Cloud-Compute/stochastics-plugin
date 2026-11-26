@@ -1,15 +1,20 @@
-"""The public-tree gate: no tracked file names the forbidden term, beyond a baseline that only shrinks.
+"""The public-tree gate: no tracked file names the forbidden term, beyond a baseline that is kept exact.
 
 The package is model-agnostic and is published without reference to any one model's own framework, so one term
-(``FORBIDDEN``, compared case-insensitively) may not appear in a tracked text file's content or in any tracked path.
+(``FORBIDDEN``, compared case-insensitively) may not appear in a tracked file's content or in any tracked path.
 
 The gate runs in listing mode until the tree is clean: ``tests/public_tree_baseline.json`` records, for each file
-that still carries the term, how many times it does (content and path together). A file absent from the baseline
-must carry none, and a listed file may carry no more than its baseline count. The baseline only shrinks. When it is
-empty the file is deleted and the gate fails on any match.
+that still carries the term, how many times it does (content and path together). Every tracked file must carry
+exactly its baseline count: a file new to the list or above its count fails, and so does a file that has dropped
+below it, so a cleaned file cannot regain the term unnoticed (regenerate the baseline after a sweep). When the
+baseline is empty the file is deleted and the gate fails on any match.
 
-``ALLOWED`` names the paths that keep the term on purpose, each with its reason. Binary files are not scanned (the
-same rule as ``git grep -I``: a NUL byte in the first 8,000 bytes).
+Every tracked file is scanned, binary ones included (read byte for byte as Latin-1, so a plain-text occurrence
+inside a binary container counts). Compressed content is not decompressed. Symbolic links count their target text,
+read from the index so both platforms agree; a submodule is refused. The baseline itself is reviewed in each pull
+request's diff: the test does not compare it with the main branch's copy.
+
+``ALLOWED`` names the paths that keep the term on purpose, each with its reason.
 
 To regenerate the baseline after a sweep (it may only lose entries or counts)::
 
@@ -45,33 +50,64 @@ def _allowed(path: str) -> bool:
     return any(path == entry or (entry.endswith("/") and path.startswith(entry)) for entry in ALLOWED)
 
 
-def tracked_counts() -> dict[str, int]:
+def count_in(data: bytes) -> int:
+    """Return how many times the term occurs in a file's bytes, text or binary."""
+    return len(_PATTERN.findall(data.decode("latin-1")))
+
+
+def tracked_counts(root: Path = ROOT) -> dict[str, int]:
     """Return each tracked file that carries the term, with how many times (content and path)."""
     try:
-        listing = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+        listing = subprocess.run(["git", "ls-files", "-s", "-z"], cwd=root, capture_output=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError) as error:
-        raise RuntimeError(f"the public-tree gate needs a git checkout at {ROOT}: {error}") from error
+        raise RuntimeError(f"the public-tree gate needs a git checkout at {root}: {error}") from error
     counts = {}
-    for path in filter(None, listing.decode("utf-8").split("\0")):
+    for entry in filter(None, listing.split(b"\0")):
+        stage, _, path_bytes = entry.partition(b"\t")  # "<mode> <object> <stage>", a tab, the path
+        mode = stage.split(b" ")[0]
+        path = path_bytes.decode("utf-8", errors="surrogateescape")  # git -z writes paths unquoted, as UTF-8
         if _allowed(path):
             continue
+        if mode == b"160000":
+            raise RuntimeError(f"{path} is a submodule; the public-tree gate cannot scan it")
         count = len(_PATTERN.findall(path))
-        file = ROOT / path
-        if file.is_file():
-            data = file.read_bytes()
-            if b"\0" not in data[:8000]:
-                count += len(_PATTERN.findall(data.decode("utf-8", errors="replace")))
+        if mode == b"120000":
+            count += count_in(subprocess.run(["git", "cat-file", "-p", f":{path}"], cwd=root, capture_output=True,
+                                             check=True).stdout)
+        elif (root / path).is_file():
+            count += count_in((root / path).read_bytes())
         if count:
             counts[path] = count
     return counts
 
 
-def test_no_tracked_file_carries_the_term_beyond_the_baseline():
+def differences(counts: dict[str, int], baseline: dict[str, int]) -> list[str]:
+    """Return every file whose count is not its baseline count, described."""
+    found = []
+    for path in sorted(set(counts) | set(baseline)):
+        now, was = counts.get(path, 0), baseline.get(path, 0)
+        if now > was:
+            found.append(f"{path}: {now} occurrences, baseline {was} (a new reference)")
+        elif now < was:
+            found.append(f"{path}: {now} occurrences, baseline {was} (lower the baseline: --write-baseline)")
+    return found
+
+
+def test_every_tracked_file_carries_exactly_its_baseline_count():
     baseline = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.is_file() else {}
-    grown = {path: (count, baseline.get(path, 0)) for path, count in tracked_counts().items()
-             if count > baseline.get(path, 0)}
-    assert not grown, ("New references to the forbidden term (file: now, baseline): "
-                       + "; ".join(f"{path}: {now}, {was}" for path, (now, was) in sorted(grown.items())))
+    found = differences(tracked_counts(), baseline)
+    assert not found, "The forbidden term against the baseline: " + "; ".join(found)
+
+
+def test_a_new_reference_and_a_stale_baseline_entry_are_both_reported():
+    found = differences({"a.py": 2, "b.py": 1}, {"a.py": 1, "c.py": 3})
+    assert found == ["a.py: 2 occurrences, baseline 1 (a new reference)",
+                     "b.py: 1 occurrences, baseline 0 (a new reference)",
+                     "c.py: 0 occurrences, baseline 3 (lower the baseline: --write-baseline)"]
+
+
+def test_the_term_is_counted_in_binary_content_and_in_any_case():
+    assert count_in(b"\x00\x01PAR1" + FORBIDDEN.upper().encode() + b"\xff\xfe" + FORBIDDEN.encode()) == 2
 
 
 def test_every_allowed_path_exists_and_gives_a_reason():
@@ -83,9 +119,9 @@ def test_every_allowed_path_exists_and_gives_a_reason():
 if __name__ == "__main__":
     if sys.argv[1:] != ["--write-baseline"]:
         sys.exit(__doc__)
-    old = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.is_file() else None
+    old = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.is_file() else {}
     new = tracked_counts()
-    if old is not None:
+    if old:
         risen = {p: c for p, c in new.items() if c > old.get(p, 0)}
         if risen:
             sys.exit(f"refusing to raise the baseline: {sorted(risen)}")
