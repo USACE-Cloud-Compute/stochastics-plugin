@@ -49,7 +49,7 @@ def bundles(tmp_path_factory) -> dict[str, Path]:
 
 
 def _index_csv(path: Path) -> Path:
-    """A daily basin-file index over water years 1985 to 2000, every date in every staged base."""
+    """A daily basin-file index over water years 1985 to 2000, every date in every base, in their staged order."""
     from stochastics.recipe.basin_files import BasinFile, BasinFileIndex, write_basin_index_csv
 
     first = date(1984, 10, 1)
@@ -58,7 +58,7 @@ def _index_csv(path: Path) -> Path:
         day = first + timedelta(days=offset)
         for base in BASES:
             files.append(BasinFile(day, base, f"{day:%Y-%m-%d}_{base}", f"{day:%Y-%m-%d}"))
-    return write_basin_index_csv(BasinFileIndex(tuple(files)), path)
+    return write_basin_index_csv(BasinFileIndex(tuple(files), base_order=tuple(BASES)), path)
 
 
 def _store(tmp_path: Path, bundles: dict[str, Path], arm: str) -> Path:
@@ -280,19 +280,9 @@ def test_a_state_record_draws_the_events_states(bundles, tmp_path):
     assert "resampled_date" in events.names and "basin_file" not in events.names
 
 
-def test_the_index_order_names_the_sets_when_the_package_records_it(bundles, tmp_path, monkeypatch):
-    """Where Stochastics records an index's staged order (``base_order``), it names the sets and must agree."""
-    # Arrange: an index that records the staged order
-    import stochastics.recipe.basin_files as basin_files
-
-    reader = basin_files.read_basin_index_csv
-
-    class Ordered(basin_files.BasinFileIndex):
-        @property
-        def base_order(self) -> tuple[str, ...]:
-            return tuple(BASES)
-
-    monkeypatch.setattr(basin_files, "read_basin_index_csv", lambda path: Ordered(reader(path).files))
+def test_the_index_order_names_the_sets_and_must_agree(bundles, tmp_path):
+    """The index records its staged order (``base_order``); it names the sets, and another order is refused."""
+    # Arrange
     store = _store(tmp_path, bundles, "sop-v2")
     # Act: no parameter_sets, the order is the index's
     outcome, = _run(_payload("sop-v2", index=True, study_layout="naive", synthetic_years=20,
@@ -391,7 +381,7 @@ def test_prepare_refuses_a_bundle_beside_a_catalog_binding(bundles, tmp_path):
     ("sop-v2", {"routed": True}, {"study_layout": "naive", "synthetic_years": 10}, "routed_recipe"),
     ("sop-v1", {}, {"study_layout": "naive", "synthetic_years": 10, "study_arm": "sop-v2"}, "sop-v2 was asked for"),
     ("sop-v2", {"index": True}, {"study_layout": "naive", "synthetic_years": 10, "starting_state": "storm-date",
-                                 "parameter_sets": ["1996_Feb"]}, "not the index's bases"),
+                                 "parameter_sets": ["1996_Feb"]}, "staged order"),
     ("sop-v2", {}, {"study_layout": "naive", "synthetic_years": 10, "basin_day_tolerance": 2}, "storm-date"),
     ("sop-v2", {}, {"study_layout": "naive", "synthetic_years": 10,
                     "transposition_design": {"type": "UniformTranspositionDesign"}}, "do not belong"),

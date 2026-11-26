@@ -219,7 +219,7 @@ def generate(context: ActionContext) -> tuple[Any, None]:
     recipe = composed.recipe
     if index is not None:
         with refusals("the parameter sets and basin files"):
-            staged = getattr(index, "base_order", None)  # the index's own staged order, where the package records it
+            staged = index.base_order  # the index's own staged order, None when the files give none
             labels = _json(a, "parameter_sets") if "parameter_sets" in a else staged
             if labels is not None:
                 if staged is not None and list(labels) != list(staged):
