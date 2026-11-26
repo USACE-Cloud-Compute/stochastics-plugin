@@ -129,7 +129,8 @@ above the threshold (per season when seasonal); the six-storm fixture has too fe
 ### Study recipes (a finished study arm)
 
 `transposition_generator: study-recipe` takes the bundle the Stochastics study runner writes, one SOP arm's folder, and
-composes it into the routed recipe with `stochastics.recipe.study.compose_study_recipe`. The arm (SOP v1 or SOP v2), its
+composes it into the routed recipe with `stochastics.recipe.study.compose_study_recipe`. The arm (SOP v1, SOP v2, or SOP
+v2+: a study under `sampling.design: parametric`, its `parametric.json` restored by the composer, naive layout only), its
 rate, its storm law, its temperature and its lapse rate all come from the bundle, so the payload makes no sampling
 choice of its own. Two layouts sample the same law, and an importance curve is compared only with its own naive curve:
 
@@ -160,10 +161,15 @@ A bundle whose catalog Stochastics normalized (`applied_by: stochastics`, every 
 bias grid, unlike the model's own `SST_normalized.met`, because its storms are already scaled for each placement:
 every event is its own scaled storm DSS and its own HEC-HMS run (about 35 s per runner invocation, hms-smoke stage 1).
 
-`payloads/duwamish-sop-v1-naive.payload.json`, `-v1-importance`, `-v2-naive` and `-v2-importance` are the Duwamish
+`payloads/duwamish-sop-v1-naive.payload.json`, `-v1-importance`, `-v2-naive`, `-v2-importance` and `-v2plus-naive` are the Duwamish
 smoke presets, at 100 synthetic years (1,000 v1 events at 10 a year; 4,081 v2 events at the counted rate 40.81). The
 FFRD full size is 2,000 years: about 20,000 v1 events and 81,600 v2 events, roughly 75 hours of HEC-HMS for v2 on six
 containers. The v2 window is 144 one-hour steps (143-hour storm groups); v1's is 73.
+
+The v2+ preset composes the study's own parametric events: the pooled-GPD parent's magnitudes on the catalog's storm
+patterns, each event a pattern scaled by its `multiplier`. `export-event` does not route them yet. It does not apply
+an event's `multiplier` to its storm, and it refuses the recipe's catalog fingerprint, which is the parametric fit's
+catalog (the study's at its rate, without its temperature, re-rated to the parent's rate) rather than `study_catalog`'s.
 
 ## Rainfall frequency (Mode 2)
 
