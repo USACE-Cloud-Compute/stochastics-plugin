@@ -220,6 +220,14 @@ def _schema(arguments: argparse.Namespace) -> int:
     return ExitCode.SUCCESS
 
 
+def _index_bundle(arguments: argparse.Namespace) -> int:
+    from stochastics_plugin.bundle import write_bundle_index
+
+    path = write_bundle_index(arguments.folder, arguments.output)
+    log.info("wrote the bundle index %s", path)
+    return ExitCode.SUCCESS
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stochastics-plugin",
                                      description="The cloud-compute plugin around the Stochastics package.")
@@ -239,6 +247,10 @@ def _parser() -> argparse.ArgumentParser:
     validate.add_argument("payloads", nargs="+", type=Path)
     schema = commands.add_parser("schema", help="print an action's JSON Schema")
     schema.add_argument("action", choices=sorted(ACTIONS))
+    bundle = commands.add_parser("index-bundle", help="write the directory index of a study arm's bundle files, so a "
+                                 "store can serve the folder as a study_bundle input")
+    bundle.add_argument("folder", type=Path, help="the study arm's folder")
+    bundle.add_argument("--output", type=Path, help="where to write the index (default <folder>/.files.json)")
     return parser
 
 
@@ -267,7 +279,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             from stochastics_plugin.self_check import run_self_check
             return run_self_check(arguments.payloads)
         handlers = {None: _run_sdk, "run": _run_sdk, "run-local": _run_local, "validate": _validate,
-                    "schema": _schema}
+                    "schema": _schema, "index-bundle": _index_bundle}
         if arguments.command is None:
             arguments.work_directory, arguments.keep_work_directory = None, False
         return handlers[arguments.command](arguments)

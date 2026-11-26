@@ -47,7 +47,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from stochastics_plugin.actions import _chains, _fragility, _mode1, _mode2, _parametric, _secondaries, _sst_events
+from stochastics_plugin.actions import (
+    _chains,
+    _fragility,
+    _mode1,
+    _mode2,
+    _parametric,
+    _secondaries,
+    _sst_events,
+    _study_recipe,
+)
 from stochastics_plugin.actions._engine import bind_geometry, design_sub_basins, storm_dates
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
@@ -113,7 +122,17 @@ def _precheck_storm_transposition(attributes: dict[str, Any]) -> None:
     given = _mode2.set_attributes(attributes, _mode2.MODE2_ONLY)
     if given:
         raise ConfigurationError(f"{', '.join(given)} belong to the rainfall-frequency family.")
-    parametric = attributes["transposition_generator"] == _parametric.PARAMETRIC_GENERATOR
+    generator = attributes["transposition_generator"]
+    study = generator == _study_recipe.STUDY_GENERATOR
+    given = [name for name in _study_recipe.STUDY_ATTRIBUTES
+             if name in _mode2.set_attributes(attributes, _study_recipe.STUDY_ATTRIBUTES)]
+    if not study and given:
+        raise ConfigurationError(f"{', '.join(given)} belong to transposition_generator "
+                                 f"{_study_recipe.STUDY_GENERATOR!r}; transposition_generator is {generator!r}.")
+    if study:
+        _study_recipe.precheck(attributes)
+        return
+    parametric = generator == _parametric.PARAMETRIC_GENERATOR
     if not parametric and _parametric.PARAMETRIC_ATTRIBUTE in attributes:
         raise ConfigurationError(f"{_parametric.PARAMETRIC_ATTRIBUTE} belongs to transposition_generator "
                                  f"{_parametric.PARAMETRIC_GENERATOR!r}; transposition_generator is "
@@ -143,6 +162,14 @@ def _storm_transposition(context: ActionContext) -> tuple[Any, Any]:
     if declared:
         raise ConfigurationError(f"Inputs {', '.join(declared)} belong to the rainfall-frequency family.",
                                  data_source=declared[0])
+    study_io = [name for name in (_study_recipe.BUNDLE_INPUT, _study_recipe.INDEX_INPUT, _study_recipe.STATE_INPUT)
+                if name in context.inputs]
+    study_io += [name for name in (_study_recipe.ROUTED_OUTPUT,) if context.has_output(name)]
+    if context.attributes["transposition_generator"] == _study_recipe.STUDY_GENERATOR:
+        return _study_recipe.generate(context)
+    if study_io:
+        raise ConfigurationError(f"{', '.join(study_io)} belong to transposition_generator "
+                                 f"{_study_recipe.STUDY_GENERATOR!r}.", data_source=study_io[0])
     if context.attributes["transposition_generator"] == _parametric.PARAMETRIC_GENERATOR:
         return _parametric_run(context)
     foreign = [name for name in (_parametric.SITE_MAXIMA_INPUT,) if name in context.inputs]
@@ -346,6 +373,7 @@ FAMILY_ATTRIBUTES: dict[str, tuple[str, ...]] = {
     **{name: _chains.CHAIN_FAMILIES for name in _chains.CHAIN_ATTRIBUTES},
     "primary_source": ("volume-frequency",),
     _parametric.PARAMETRIC_ATTRIBUTE: ("storm-transposition",),
+    **{name: ("storm-transposition",) for name in _study_recipe.STUDY_ATTRIBUTES},
     **{name: _FREQUENCY_FAMILIES for name in _secondaries.SECONDARY_ATTRIBUTES},
 }
 """The attributes of the volume-frequency, chain, parametric and secondary contracts, with the families that take them
@@ -355,6 +383,8 @@ FAMILY_INPUTS: dict[str, tuple[str, ...]] = {
     "hydrograph_patterns": ("volume-frequency",),
     "record": _chains.CHAIN_FAMILIES,
     _parametric.SITE_MAXIMA_INPUT: ("storm-transposition",),
+    **{name: ("storm-transposition",) for name in (_study_recipe.BUNDLE_INPUT, _study_recipe.INDEX_INPUT,
+                                                   _study_recipe.STATE_INPUT)},
     **{name: _FREQUENCY_FAMILIES for name in _secondaries.SECONDARY_INPUTS},
 }
 """The inputs of the volume-frequency, chain, parametric and secondary contracts, with the families that take them."""

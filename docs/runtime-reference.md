@@ -3,7 +3,7 @@
 ## Runtime
 
 - Python 3.12 on `python:3.12-slim` (Linux), with the **.NET 10 runtime** (RMC.Numerics through `pynumerics`).
-- `hydrostochastics` 0.2.0 from Stochastics commit `47d70825e96cf659f3b0153b44b1c8172b12dee6` (staged by `scripts/stage_stochastics.py`, recorded
+- `hydrostochastics` 0.2.0 from Stochastics commit `b67c818309c59360b74b01924f7f9b40817ef4f0` (staged by `scripts/stage_stochastics.py`, recorded
   in the image as `/opt/stochastics-plugin/STOCHASTICS_COMMIT`) until 0.3.0 is released, with the `archive`,
   `catalogs`, `domain`, `geo` and `netcdf` extras (`hecdss` for DSS, `netCDF4` for the RainyDay archive); `pynumerics`
   2.3.0; `cc-py-sdk` at commit `05aa719`; transitive pins in
@@ -35,6 +35,22 @@ before any action runs. Set each action's `type` to its name (see the SDK note b
 | `export-event` | `read_recipe` (or `read_slice_index` and `read_job` of a planned run), `to_event_manifest`, `write_event_manifest`; `stochastics.exports` (`storms_csv`, `hms_grid`, `hms_met`, `dss`, `rainyday`, `stac`), `StormExtractor`, `TemperatureExtractor`; `stochastics.normalization` for a normalized catalog; `chain-gages`: `stochastics.apply.chains.gather_chain`, `write_gage_series` and `write_flow_series`; `volume-hydrograph`: `stochastics.apply.hydrograph.write_volume_event`, `stochastics.apply.secondaries` and `write_flow_series`; both with `stochastics.exports.hms_gage` | `recipe`, `catalog` (`record` for `chain-gages`, `hydrograph_patterns`, `secondary_patterns` and `record` for `volume-hydrograph`, neither with a catalog); per format `meteorologic_model`, `control_specification`, `domain`, `aorc_cache` (the published cache), `sub_basin_hyetographs`, `normalization_record`, `normal_grid`, `source_catalog`, `watershed`, `transposition_domain`, `catalog_stac` (the `catalog/stac` tree) | `event_products` (directory; `stac-item/` holds the event's checksummed STAC item) |
 | `resample-catalog` | `StormCatalogSource`, `draw_knowledge`, `realization_table`, `chain_table` | `catalog` | `catalog_realizations` (directory) |
 | `assemble-frequency` | `read_recipe`, `read_responses`, `EventTable.from_recipe`; `measures` (`StratifiedAnnual`, `PoissonEvents`, `AnnualMaximum`), `assemble`, `curves_table`, `metadata_for`, `write_frequency_curves`; optional `beta_limits_at_erl`; `kish_effective_sample_size` | `recipe` (the whole run, or the planner's recipe of a cloud-compute run); `responses` / `event_responses` (`stochastics.responses` 1.0) or hms-runner's `peaks` / `event_peaks` (one duration, `peak_duration_steps`), the `event_*` inputs per event job (key templates); optional `slice_index`, `job_statuses`, `poisson_year_counts` | `frequency_curves` (directory: curves in results contract 1.5, Beta artifacts, diagnostics 2.0) |
+
+`sample-events` with `transposition_generator: study-recipe` calls `read_study_bundle`, `compose_study_recipe`,
+`basin_state_record`, `add_parameter_sets`, `add_basin_files` and `routing_recipe`. Its inputs are `study_bundle`
+(kind `study-bundle`), `basin_file_index` and `state_record`; its outputs `recipe` and `routed_recipe`. `prepare`
+with `study_bundle` writes `bundle_receipt`. Measured composition on the Duwamish bundles (pkg-perf run 1, D:
+SSD, Windows, one process, Stochastics with the lapse-file fix of PR #38), the kernel preparation timed apart:
+
+| Bundle | Storms | Read | Catalog and kernels | Compose, 5 years | Compose, 100 years | Peak memory |
+|---|---|---|---|---|---|---|
+| SOP v1 (rate 10, no temperature) | 459 | 0.2 s | | 12 s (50 events) | | 1.2 GB |
+| SOP v2 (rate 40.81, temperature and lapse rate) | 2,186 | 0.3 s | 87 s | 164 s (204 events) | 185 s (4,081 events) | 2.6 GB |
+
+The cost is nearly all fixed (the kernel preparation and the temperature binding): twenty times the years adds 21 s
+for v2. These are not yet plugin action timings, which come from the smoke runs. Each composing action fetches the
+whole bundle, the source catalog included (the exporter scales storms from it): 4.6 GB for the Duwamish v2 bundle, of
+which 1.7 GB is the source catalog.
 
 HEC-HMS runs each event at its storm's own date with no time shift (`control_start_rule: storm-start`); the `.grid`
 time is the required `grid_modified_time`. Isopercentile normalization, forced storm dates and the cached-chunk DSS
@@ -99,7 +115,7 @@ The development environment needs the .NET 10 runtime and a Stochastics checkout
 PyPI:
 
 ```
-python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 47d70825e96cf659f3b0153b44b1c8172b12dee6
+python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit b67c818309c59360b74b01924f7f9b40817ef4f0
 py -3.12 -m venv .venv
 .venv/Scripts/python -m pip install "./build/stochastics-src[archive,catalogs,domain,geo,netcdf]"
 .venv/Scripts/python -m pip install -e ".[test]"
