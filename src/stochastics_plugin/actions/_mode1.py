@@ -16,7 +16,7 @@
   (``master-seed``) only: it has no cloud-compute layout.
 
 Exit codes as the Mode 2 family: refusals 2, unreadable inputs 3, an unrepresentable quantile or scale factor (the
-generator's bare ``RuntimeError``) 6, a recipe that does not bind to its documents 1.
+engine's ``UnrepresentableQuantileError``, or the generator's bare ``RuntimeError``) 6, a recipe that does not bind to its documents 1.
 
 Every computation is a Stochastics call; this module reads the records and routes them.
 """

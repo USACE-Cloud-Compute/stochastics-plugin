@@ -150,6 +150,31 @@ def test_reading_input_keeps_retryable_failures(error: BaseException, expected: 
     assert caught.value is error and classify(caught.value).code == expected
 
 
+@pytest.mark.parametrize("code", ["point-estimate-curve", "stored-point-curve", "antecedent-offset", "pool-rain"])
+def test_a_coded_engine_refusal_exits_2_with_its_code(code: str) -> None:
+    from stochastics.recipe import RecipeValidationError
+
+    from stochastics_plugin.runtime import refusals
+
+    with pytest.raises(errors.ConfigurationError, match=rf"\[{code}\]") as caught:
+        with refusals("the recipe"):
+            raise RecipeValidationError(code, "refused")
+    assert caught.value.exit_code == 2
+
+
+def test_an_unrepresentable_quantile_exits_6_through_refusals_and_input_reads() -> None:
+    from stochastics._magnitude_errors import UnrepresentableQuantileError
+
+    from stochastics_plugin.runtime import reading_input, refusals
+
+    assert classify(UnrepresentableQuantileError("q")).code == ExitCode.NUMERICAL
+    for block in (refusals("the recipe"), reading_input("frequency_curve")):
+        with pytest.raises(errors.NumericalError, match="not finite") as caught:
+            with block:
+                raise UnrepresentableQuantileError("the quantile at 1e-9 is not finite")
+        assert caught.value.exit_code == 6
+
+
 def test_refusals_keep_retryable_failures() -> None:
     from stochastics_plugin.runtime import refusals
 

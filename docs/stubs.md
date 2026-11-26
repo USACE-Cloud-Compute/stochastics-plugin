@@ -170,7 +170,7 @@ recipe of the retired layout wherever one is read.
 - exit codes (contract §4): storm-transposition attributes or inputs set, an
   `event_manifest` output, inconsistent areal-reduction attributes, a stratification `from_dict` refuses, a grid
   mismatch, every generator refusal: 2; unreadable or unknown records: 3; an unrepresentable
-  quantile or scale (the generator's bare `RuntimeError`, a gap of the contract): 6; a recipe that does not bind to its documents
+  quantile or scale (`UnrepresentableQuantileError` by name, or the generator's bare `RuntimeError`): 6; a recipe that does not bind to its documents
   (`check_recipe`): 1.
 
 `payloads/rainfall-frequency.payload.json` (whole run) runs on `tests/fixtures/mode2`. The materialization and HEC-HMS hand-off of a Mode 2 event are gaps of the contract (section 9).

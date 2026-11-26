@@ -230,7 +230,7 @@ fetched. The engine refusals keep their stable codes (`RecipeValidationError.cod
 | generation | Patterns: non-storm rows, wrong depth unit, peak window outside the grid; a positive-weight month with no eligible pattern | `generate_rainfall_frequency` under `refusals` | 2 |
 | generation | `cadence-seam` (`Predictive` realization-cadence slots without `per_event_seam`) | the same | 2 |
 | generation | `KnowledgeError` (for example `pool-dual-use`) | `draw_knowledge` | 2 |
-| generation | A quantile or scale factor that cannot be represented (the generator raises a bare `RuntimeError`) | the generator; the plugin wraps the call (section 9) | 6 |
+| generation | A quantile or scale factor that cannot be represented (the engine's `UnrepresentableQuantileError`, a `ValueError`, or the generator's bare `RuntimeError`) | the generator; the plugin wraps the call (section 9) | 6 |
 | post-condition | The written recipe binds to its inputs | `PatternSummaryDocument.check_recipe`, `ForcingUnitsDocument.check_recipe`, `RandomSlotsDocument.check_recipe` | 1 (a defect) |
 | store | Read or write failures, throttling, termination | existing classification | 3 or 4 |
 
@@ -353,7 +353,7 @@ the measure's `missing_event_policy`, for every within-bin rule.
 | Curve producer: nothing in the plugin produces the frequency-curve record (`stochastics.frequency.atlas14`'s curve needs the Atlas 14 service). | The study author supplies `frequency-curve.json`. |
 | HEC-HMS hand-off of a Mode 2 event: `write_rainfall_event` and `dss.write_gage_series` exist, but no Stochastics function writes a `.met` for gage or specified-hyetograph precipitation, and `storms.csv` / `hms-runner` are SST only (`storm_path`, `x`, `y`). | Mode 2 recipes can be produced but not routed by `hms-runner`. |
 | Chunking: `generate_rainfall_frequency` takes no `realizations_per_chunk` (the SST generator does). | A large whole-run `FullUncertainty` recipe is one chunk. |
-| Unrepresentable values: the generator raises a bare `RuntimeError` when a quantile or scale is not representable. | It would exit 1 (internal). The plugin wraps the generator call to exit 6. A named Stochastics exception would remove the wrapper. |
+| Unrepresentable values: the generator raises a bare `RuntimeError` when a quantile or scale is not representable. | It would exit 1 (internal). The plugin wraps the generator call to exit 6. Stochastics now names the quantile case (`UnrepresentableQuantileError`, exit 6 by name, never a refusal); the wrapper stays for the scale case. |
 | Responses: `assemble-frequency` reads hms-runner's peak tables as `stochastics.responses` 1.0 (`stochastics_plugin.actions._peaks`), but hms-runner routes storm-transposition events only. | A Mode 2 event's responses come from a model that routes it, as `stochastics.responses` 1.0. |
 
 ## 10. Design choices (each question with its answer and the reason)
