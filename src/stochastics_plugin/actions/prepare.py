@@ -119,11 +119,21 @@ def _bundle_receipt(context: ActionContext) -> None:
     """Read and verify a study bundle and write its receipt."""
     from stochastics.recipe.study import read_study_bundle
 
-    foreign = [name for name in ("catalog", "watershed", "transposition_domain", "normal_grid") if name in context.inputs]
+    from stochastics_plugin.validation import load_schema
+
+    foreign = [name for name in ("catalog", "watershed", "transposition_domain", "normal_grid")
+               if name in context.inputs]
+
+    declared = load_schema("prepare")["properties"]["attributes"]["properties"]
+    binding = ("transposition_design", "include_enumeration", "coverage_tolerance", "restrict_domain_to_observed_cells",
+               "polygon_coordinate_reference_system")
+    foreign += [name for name, value in context.attributes.items()
+                if (name in binding or name.startswith(("normalization_", "normal_grid_")))
+                and ("default" not in declared.get(name, {}) or value != declared[name]["default"])]
     if foreign or context.has_output("prepared") or context.has_output("normalized_catalog"):
         names = foreign or [n for n in ("prepared", "normalized_catalog") if context.has_output(n)]
-        raise ConfigurationError(f"{', '.join(names)} belong to a catalog binding; with {BUNDLE_INPUT} prepare reads the "
-                                 "bundle alone.", data_source=names[0])
+        raise ConfigurationError(f"{', '.join(names)} belong to a catalog binding; with {BUNDLE_INPUT} prepare "
+                                 "reads the bundle alone (its normalization is the study's).", data_source=names[0])
     with reading_input(BUNDLE_INPUT), refusals("the study bundle"):
         bundle = read_study_bundle(context.input(BUNDLE_INPUT))
     options = bundle.options

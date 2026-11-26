@@ -107,8 +107,8 @@ def precheck(attributes: dict[str, Any]) -> None:
     if layout == "naive":
         if "synthetic_years" in a and "event_count" in a:
             raise ConfigurationError("Give the naive layout synthetic_years or event_count, not both.")
-        if "importance_design" in a:
-            raise ConfigurationError("importance_design belongs to study_layout 'importance'.")
+        if "importance_design" in a or a.get("depth_method", "fft") != "fft":
+            raise ConfigurationError("importance_design and depth_method belong to study_layout 'importance'.")
     elif "synthetic_years" in a:
         raise ConfigurationError("synthetic_years belongs to study_layout 'naive'; the importance layout counts "
                                  "event_count.")
@@ -145,9 +145,14 @@ def _check_io(context: ActionContext) -> None:
     if state == "none" and index:
         raise ConfigurationError(f"{INDEX_INPUT} chooses basin files; starting_state is 'none'.",
                                  data_source=INDEX_INPUT)
-    if STATE_INPUT in context.inputs and state == "resampled-date":
-        raise ConfigurationError(f"starting_state 'resampled-date' draws over the basin-file index's dates; "
-                                 f"{STATE_INPUT} is another record.", data_source=STATE_INPUT)
+    if STATE_INPUT in context.inputs and state != "none":
+        raise ConfigurationError(f"{STATE_INPUT} draws each event's states itself; starting_state {state!r} takes them "
+                                 "from the basin files. Give one or the other (starting_state 'none' with a state "
+                                 "record).", data_source=STATE_INPUT)
+    binding = [name for name in ("catalog", "watershed", "transposition_domain", "prepared") if name in context.inputs]
+    if binding:
+        raise ConfigurationError(f"{', '.join(binding)} belong to a catalog binding; transposition_generator "
+                                 f"{STUDY_GENERATOR!r} binds the {BUNDLE_INPUT} alone.", data_source=binding[0])
     for name in ("event_manifest",):
         if context.has_output(name):
             raise ConfigurationError(f"transposition_generator {STUDY_GENERATOR!r} has no event-manifest view.",
@@ -189,7 +194,7 @@ def generate(context: ActionContext) -> tuple[Any, None]:
     record = None
     if state == "resampled-date":
         with refusals("the basin-file dates"):
-            record = basin_state_record(index.dates)
+            record = basin_state_record(index.dates, unit_system=a["unit_system"])
     elif STATE_INPUT in context.inputs:
         with reading_input(STATE_INPUT):
             record = read_state_record(str(context.input(STATE_INPUT)))

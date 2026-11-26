@@ -77,7 +77,8 @@ PER_EVENT_KINDS = ("file-per-event", "directory-per-event")
 
 PARTIAL_DIRECTORY_KINDS = ("recipe-tables", "slices", "study-bundle")
 """Directory input kinds fetched in part: a recipe without its event chunks, a slices directory's index alone (its
-slice files on demand), and a study arm's folder without its working files (its bundle, ``stochastics_plugin.bundle``)."""
+slice files on demand), and a study arm's folder without its working files (its bundle,
+``stochastics_plugin.bundle``)."""
 
 EVENT_NUMBER = "{event_number}"
 """The placeholder of a per-event key template."""

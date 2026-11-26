@@ -1,9 +1,9 @@
 """A small study bundle written to disk, as the Stochastics study runner leaves it (a copy of Stochastics' fixture
 ``tests/recipe/study_bundle_cases.py``, whose tests are not installed with the package).
 
-Sixteen storms over four years on a 10 x 10 grid of 1 km cells, each a 12-hour block over the whole grid with four days
-of temperature; a 2 x 2 watershed of two sub-basins in a whole-grid domain; seasonal weights, a monthly lapse rate and an
-elevation grid for SOP v2.
+Sixteen storms over four years on a 10 x 10 grid of 1 km cells, each a 12-hour block over the whole grid with four
+days of temperature; a 2 x 2 watershed of two sub-basins in a whole-grid domain; seasonal weights, a monthly lapse rate
+and an elevation grid for SOP v2.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
-
 from stochastics.archive.assemble import StormBlock
 from stochastics.catalog.blob import BlobProvenance, TemperatureLayout, add_blob_temperature, recode_blob, write_blob
 from stochastics.geometry import Grid
@@ -66,8 +65,8 @@ def _storms(seed: int, footprint_rows: int = ROWS) -> list[StormBlock]:
         shape = np.exp(-((rows - r) ** 2 + (columns - c) ** 2) / 8.0)
         hours = rng.gamma(2.0, 0.05 * (1 + j % 5), size=(STEPS, 1, 1))
         block = (hours * shape[None, :, :]).astype(np.float32)
-        out.append(StormBlock(start, block, footprint_row=0, footprint_column=0, source_row=int(r), source_column=int(c),
-                              source_basin_average_depth=float(block.sum(axis=0).mean())))
+        out.append(StormBlock(start, block, footprint_row=0, footprint_column=0, source_row=int(r),
+                              source_column=int(c), source_basin_average_depth=float(block.sum(axis=0).mean())))
     return out
 
 
@@ -118,8 +117,9 @@ def write_bundle(root: Path, *, arm: str = "sop-v2", seed: int = 3, lapse: bool 
     depths = 10.0 + 0.2 * rows + 0.1 * columns
     np.savez(folder / "normal-grid" / "atlas14-100.npz", values=depths, gaps=np.zeros((ROWS, COLUMNS), dtype=bool))
     normal = NormalGrid(grid(), depths, 72.0, 0.01, "in", source="fixture Atlas 14")
-    record = IsopercentileNormalization("stochastics", "destination_over_source", normal.fingerprint, "fixture Atlas 14",
-                                        "", 72.0, 0.01, "in", "a" * 64, "b" * 64, header.content_fingerprint, "c" * 64)
+    record = IsopercentileNormalization("stochastics", "destination_over_source", normal.fingerprint,
+                                        "fixture Atlas 14", "", 72.0, 0.01, "in", "a" * 64, "b" * 64,
+                                        header.content_fingerprint, "c" * 64)
     normalized = {"catalog": blob_name, "normal_grid": "atlas14-100", "normalization": record.to_dict()}
     (tables / "normalized_catalog.json").write_text(json.dumps(normalized, indent=1) + "\n", encoding="utf-8")
     if v2:

@@ -20,7 +20,7 @@ from stochastics_plugin import cli
 from stochastics_plugin.bundle import bundle_index, is_bundle_file, write_bundle_index
 from stochastics_plugin.errors import PluginError
 from tests.conftest import DATA, OUTPUT, payload_document, write_payload
-from tests.study_bundle import GRID_DECLARATION, write_bundle
+from tests.study_bundle import GRID_DECLARATION, state_record, write_bundle
 
 SEED = 20261125
 BASES = ["2022_Mar", "1996_Feb", "2009_Jan"]
@@ -71,10 +71,14 @@ def _store(tmp_path: Path, bundles: dict[str, Path], arm: str) -> Path:
     shutil.copyfile(bundles[arm] / ".files.json", target / ".files.json")
     (store / "FFRD" / OUTPUT).mkdir(parents=True, exist_ok=True)
     _index_csv(store / "FFRD" / DATA / "basin-index.csv")
+    from stochastics.records.states import write_state_record
+
+    write_state_record(store / "FFRD" / DATA / "state-record.csv", state_record())
     return store
 
 
-def _payload(arm: str, *, routed: bool = False, index: bool = False, **attributes: Any) -> dict[str, Any]:
+def _payload(arm: str, *, routed: bool = False, index: bool = False, state: bool = False, catalog: bool = False,
+             **attributes: Any) -> dict[str, Any]:
     document = payload_document("sample-events-plan")
     action = document["actions"][0]
     values = {"transposition_generator": "study-recipe", "master_seed": SEED, **_grid_attributes(), **attributes}
@@ -86,6 +90,10 @@ def _payload(arm: str, *, routed: bool = False, index: bool = False, **attribute
     action["inputs"] = [source("study_bundle", f"{{ATTR::scenario}}/data/bundles/{arm}")]
     if index:
         action["inputs"].append(source("basin_file_index", "{ATTR::scenario}/data/basin-index.csv"))
+    if state:
+        action["inputs"].append(source("state_record", "{ATTR::scenario}/data/state-record.csv"))
+    if catalog:
+        action["inputs"].append(source("catalog", "{ATTR::scenario}/data/basin-index.csv"))
     action["outputs"] = [source("recipe", "{ATTR::scenario}/{ATTR::output_root}/study/recipe")]
     if routed:
         action["outputs"].append(source("routed_recipe", "{ATTR::scenario}/{ATTR::output_root}/study/routed"))
@@ -231,9 +239,98 @@ def test_storm_dates_choose_the_storms_own_basin_files(bundles, tmp_path):
     from stochastics.recipe.parquet import read_recipe
 
     assert outcome.status, outcome
+    from stochastics.recipe.basin_files import add_basin_files, read_basin_index_csv
+    from stochastics.recipe.parameter_sets import add_parameter_sets
+    from stochastics.recipe.study import read_study_bundle
+
+    index = read_basin_index_csv(store / "FFRD" / DATA / "basin-index.csv")
+    dates = [storm.storm_date for storm in read_study_bundle(bundles["sop-v1"]).catalog.storms]
+    composed = _direct(bundles["sop-v1"], layout="naive", years=20)
+    expected = add_basin_files(add_parameter_sets(composed.recipe, BASES, master_seed=SEED), index,
+                               date_source="storm-date", storm_dates=dates, day_tolerance=0)
     events = read_recipe(_written(store)).events()
     assert "resampled_date" not in events.names
-    assert np.all(np.asarray(events["basin_file"]) >= 0)
+    for name in ("parameter_set", "basin_file", "storm_index", "placement_index"):
+        assert np.array_equal(np.asarray(events[name]), np.asarray(expected.events()[name])), name
+
+
+def test_a_metric_grid_draws_basin_dates_in_its_own_units(bundles, tmp_path):
+    # Arrange
+    store = _store(tmp_path, bundles, "sop-v2")
+    # Act
+    outcome, = _run(_payload("sop-v2", index=True, study_layout="naive", synthetic_years=20, unit_system="Metric",
+                             starting_state="resampled-date", parameter_sets=BASES), store, tmp_path / "work")
+    # Assert
+    from stochastics.recipe.parquet import read_recipe
+
+    assert outcome.status, outcome
+    assert read_recipe(_written(store)).manifest.grid.unit_system == "Metric"
+
+
+def test_a_state_record_draws_the_events_states(bundles, tmp_path):
+    # Arrange
+    store = _store(tmp_path, bundles, "sop-v2")
+    # Act
+    outcome, = _run(_payload("sop-v2", state=True, study_layout="naive", synthetic_years=20), store, tmp_path / "work")
+    # Assert
+    from stochastics.recipe.parquet import read_recipe
+
+    assert outcome.status, outcome
+    events = read_recipe(_written(store)).events()
+    assert "resampled_date" in events.names and "basin_file" not in events.names
+
+
+def test_the_index_order_names_the_sets_when_the_package_records_it(bundles, tmp_path, monkeypatch):
+    """Where Stochastics records an index's staged order (``base_order``), it names the sets and must agree."""
+    # Arrange: an index that records the staged order
+    import stochastics.recipe.basin_files as basin_files
+
+    reader = basin_files.read_basin_index_csv
+
+    class Ordered(basin_files.BasinFileIndex):
+        @property
+        def base_order(self) -> tuple[str, ...]:
+            return tuple(BASES)
+
+    monkeypatch.setattr(basin_files, "read_basin_index_csv", lambda path: Ordered(reader(path).files))
+    store = _store(tmp_path, bundles, "sop-v2")
+    # Act: no parameter_sets, the order is the index's
+    outcome, = _run(_payload("sop-v2", index=True, study_layout="naive", synthetic_years=20,
+                             starting_state="resampled-date"), store, tmp_path / "work")
+    # Assert
+    from stochastics.recipe.parquet import read_recipe
+
+    assert outcome.status, outcome
+    assert read_recipe(_written(store)).manifest.configuration["parameter_sets"]["labels"] == BASES
+    with pytest.raises(PluginError, match="staged order"):
+        _run(_payload("sop-v2", index=True, study_layout="naive", synthetic_years=20, starting_state="resampled-date",
+                      parameter_sets=sorted(BASES)), _store(tmp_path / "again", bundles, "sop-v2"),
+             tmp_path / "again" / "work")
+
+
+def test_working_files_outside_the_bundle_are_never_fetched(bundles, tmp_path):
+    """A store's full directory index lists a working file the store does not hold; the bundle fetch never asks."""
+    # Arrange
+    store = _store(tmp_path, bundles, "sop-v1")
+    index_path = store / "FFRD" / DATA / "bundles" / "sop-v1" / ".files.json"
+    document = json.loads(index_path.read_text("utf-8"))
+    document["files"].append({"path": "rainfall/working-array.npz", "bytes": 21, "sha256": "0" * 64})
+    index_path.write_text(json.dumps(document), encoding="utf-8")
+    # Act
+    outcome, = _run(_payload("sop-v1", study_layout="naive", synthetic_years=10), store, tmp_path / "work")
+    # Assert
+    assert outcome.status, outcome
+
+
+def test_prepare_refuses_a_normalization_setting_beside_a_bundle(bundles, tmp_path):
+    # Arrange
+    store = _store(tmp_path, bundles, "sop-v2")
+    document = _prepare_payload("sop-v2")
+    document["actions"][0]["attributes"] = {"normalization_applied_by": "hec_hms"}
+    # Act / Assert
+    with pytest.raises(PluginError, match="normalization_applied_by") as raised:
+        _run(document, store, tmp_path / "work")
+    assert raised.value.exit_code == 2
 
 
 # -- prepare -------------------------------------------------------------------------------------------------------
@@ -283,26 +380,32 @@ def test_prepare_refuses_a_bundle_beside_a_catalog_binding(bundles, tmp_path):
 
 # -- refusals ------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("arm, kwargs, attributes", [
-    ("sop-v2", {}, {}),  # no study_layout
-    ("sop-v2", {}, {"study_layout": "naive", "synthetic_years": 10, "event_count": 10}),
-    ("sop-v2", {}, {"study_layout": "importance", "synthetic_years": 10}),
-    ("sop-v2", {}, {"study_layout": "naive", "synthetic_years": 10, "starting_state": "resampled-date"}),
-    ("sop-v2", {"index": True}, {"study_layout": "naive", "synthetic_years": 10}),
-    ("sop-v2", {}, {"study_layout": "importance", "event_count": 10}),  # no routed_recipe output
-    ("sop-v2", {"routed": True}, {"study_layout": "naive", "synthetic_years": 10}),
-    ("sop-v1", {}, {"study_layout": "naive", "synthetic_years": 10, "study_arm": "sop-v2"}),
+@pytest.mark.parametrize("arm, kwargs, attributes, reason", [
+    ("sop-v2", {}, {}, "study_layout"),
+    ("sop-v2", {}, {"study_layout": "naive", "synthetic_years": 10, "event_count": 10}, "not both"),
+    ("sop-v2", {}, {"study_layout": "importance", "synthetic_years": 10}, "synthetic_years belongs"),
+    ("sop-v2", {}, {"study_layout": "naive", "synthetic_years": 10, "starting_state": "resampled-date"},
+     "basin_file_index input"),
+    ("sop-v2", {"index": True}, {"study_layout": "naive", "synthetic_years": 10}, "starting_state is 'none'"),
+    ("sop-v2", {}, {"study_layout": "importance", "event_count": 10}, "routed_recipe"),
+    ("sop-v2", {"routed": True}, {"study_layout": "naive", "synthetic_years": 10}, "routed_recipe"),
+    ("sop-v1", {}, {"study_layout": "naive", "synthetic_years": 10, "study_arm": "sop-v2"}, "sop-v2 was asked for"),
     ("sop-v2", {"index": True}, {"study_layout": "naive", "synthetic_years": 10, "starting_state": "storm-date",
-                                 "parameter_sets": ["1996_Feb"]}),
-    ("sop-v2", {}, {"study_layout": "naive", "synthetic_years": 10, "basin_day_tolerance": 2}),
+                                 "parameter_sets": ["1996_Feb"]}, "not the index's bases"),
+    ("sop-v2", {}, {"study_layout": "naive", "synthetic_years": 10, "basin_day_tolerance": 2}, "storm-date"),
     ("sop-v2", {}, {"study_layout": "naive", "synthetic_years": 10,
-                    "transposition_design": {"type": "UniformTranspositionDesign"}}),
+                    "transposition_design": {"type": "UniformTranspositionDesign"}}, "do not belong"),
+    ("sop-v2", {}, {"study_layout": "naive", "synthetic_years": 10, "depth_method": "exact"}, "depth_method"),
+    ("sop-v2", {"state": True, "index": True}, {"study_layout": "naive", "synthetic_years": 10,
+                                                "starting_state": "storm-date", "parameter_sets": BASES},
+     "one or the other"),
+    ("sop-v2", {"catalog": True}, {"study_layout": "naive", "synthetic_years": 10}, "catalog binding"),
 ])
-def test_a_request_that_cannot_compose_is_refused(bundles, tmp_path, arm, kwargs, attributes):
+def test_a_request_that_cannot_compose_is_refused(bundles, tmp_path, arm, kwargs, attributes, reason):
     # Arrange
     store = _store(tmp_path, bundles, arm)
     # Act / Assert
-    with pytest.raises(PluginError) as raised:
+    with pytest.raises(PluginError, match=reason) as raised:
         _run(_payload(arm, **kwargs, **attributes), store, tmp_path / "work")
     assert raised.value.exit_code == 2, raised.value
 

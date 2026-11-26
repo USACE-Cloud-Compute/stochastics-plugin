@@ -40,15 +40,17 @@ before any action runs. Set each action's `type` to its name (see the SDK note b
 `basin_state_record`, `add_parameter_sets`, `add_basin_files` and `routing_recipe`. Its inputs are `study_bundle`
 (kind `study-bundle`), `basin_file_index` and `state_record`; its outputs `recipe` and `routed_recipe`. `prepare`
 with `study_bundle` writes `bundle_receipt`. Measured composition on the Duwamish bundles (pkg-perf run 1, D:
-SSD, Windows, one process, Stochastics `47d7082` with the lapse-file fix), a 5-year naive recipe:
+SSD, Windows, one process, Stochastics with the lapse-file fix of PR #38), the kernel preparation timed apart:
 
-| Bundle | Storms | Read | Compose | Peak memory |
-|---|---|---|---|---|
-| SOP v1 (rate 10, no temperature) | 459 | 0.2 s | 12 s (50 events) | 1.2 GB |
-| SOP v2 (rate 40.81, temperature and lapse rate) | 2,186 | 3 s | 189 s (204 events) | 3.2 GB |
+| Bundle | Storms | Read | Catalog and kernels | Compose, 5 years | Compose, 100 years | Peak memory |
+|---|---|---|---|---|---|---|
+| SOP v1 (rate 10, no temperature) | 459 | 0.2 s | | 12 s (50 events) | | 1.2 GB |
+| SOP v2 (rate 40.81, temperature and lapse rate) | 2,186 | 0.3 s | 87 s | 164 s (204 events) | 185 s (4,081 events) | 2.6 GB |
 
-The time is the kernel preparation and the temperature binding; the events themselves are a small part of it. These
-are not yet plugin action timings: those come from the smoke runs.
+The cost is nearly all fixed (the kernel preparation and the temperature binding): twenty times the years adds 21 s
+for v2. These are not yet plugin action timings, which come from the smoke runs. Each composing action fetches the
+whole bundle, the source catalog included (the exporter scales storms from it): 4.6 GB for the Duwamish v2 bundle, of
+which 1.7 GB is the source catalog.
 
 HEC-HMS runs each event at its storm's own date with no time shift (`control_start_rule: storm-start`); the `.grid`
 time is the required `grid_modified_time`. Isopercentile normalization, forced storm dates and the cached-chunk DSS

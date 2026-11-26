@@ -140,8 +140,8 @@ choice of its own. Two layouts sample the same law, and an importance curve is c
 | Input | Content |
 |---|---|
 | `study_bundle` | the study arm's folder, kind `study-bundle`: only its bundle files are fetched (the recipe and catalog records, the normalized and source catalogs, the seasonal weights, the lapse rate and elevation grid, the normal grid, the geometry). Publish a study's folder with `stochastics-plugin index-bundle <folder>`, which writes `.files.json` listing those files alone |
-| `basin_file_index` | the HEC-HMS basin-file index (`stochastics.recipe.basin_files`: `date, base, basin_path, control_path`, and `base_order` where the package records it) |
-| `state_record` | optional, with `starting_state: none`: a state-record CSV the composer draws each event's states from |
+| `basin_file_index` | the HEC-HMS basin-file index (`stochastics.recipe.basin_files`: `date, base, basin_path, control_path`, and `base_order` in Stochastics versions that record it). With `resampled-date` and a study whose `initial_conditions.mode` is `per-year`, its dates must cover complete water years: a daily period-of-record index, not one basin file per storm |
+| `state_record` | optional, with `starting_state: none` only: a state-record CSV the composer draws each event's states from |
 
 Each event's basin file, `starting_state`:
 
