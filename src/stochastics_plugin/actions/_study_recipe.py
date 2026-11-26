@@ -20,7 +20,8 @@ For a HEC-HMS model whose starting states are basin files, the input ``basin_fil
   ``stochastics.records.states.read_state_record``) the composer still draws its states.
 
 Then ``add_parameter_sets`` gives each event one of the model's calibrated parameter sets, uniformly (stream
-``ParameterSet.Event``), the ``parameter_sets`` labels in the order the model staged them, and ``add_basin_files``
+``ParameterSet.Event``), the labels in the order the model staged them (``parameter_sets``, or the index's own
+``base_order`` where the package records it; the two must agree), and ``add_basin_files``
 maps (date, set) to the event's file. Every draw is the package's, from ``master_seed``; this module reads the
 attributes and routes them.
 """
@@ -213,11 +214,16 @@ def generate(context: ActionContext) -> tuple[Any, None]:
     recipe = composed.recipe
     if index is not None:
         with refusals("the parameter sets and basin files"):
-            if "parameter_sets" in a:
-                labels = _json(a, "parameter_sets")
+            staged = getattr(index, "base_order", None)  # the index's own staged order, where the package records it
+            labels = _json(a, "parameter_sets") if "parameter_sets" in a else staged
+            if labels is not None:
+                if staged is not None and list(labels) != list(staged):
+                    raise ConfigurationError(f"parameter_sets {list(labels)} are not the index's staged order "
+                                             f"{list(staged)}.")
                 if set(labels) != set(index.bases):
-                    raise ConfigurationError(f"parameter_sets {labels} are not the index's bases {list(index.bases)}.")
-                recipe = add_parameter_sets(recipe, labels, master_seed=int(a["master_seed"]))
+                    raise ConfigurationError(f"parameter_sets {list(labels)} are not the index's bases "
+                                             f"{list(index.bases)}.")
+                recipe = add_parameter_sets(recipe, list(labels), master_seed=int(a["master_seed"]))
             extra: dict[str, Any] = {}
             if state == "storm-date":
                 extra = {"storm_dates": [storm.storm_date for storm in bundle.catalog.storms],
