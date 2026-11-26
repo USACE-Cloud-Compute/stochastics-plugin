@@ -165,7 +165,9 @@ on a few weighted events, whatever its standard error says.
   `slice_index` whose first job number or job count differs from the payload's: exit 2.
 - `beta-erl` or `storm-rate` on a `FullUncertainty` run (the limits read a single pass); `storm-rate` without
   `erl_years` or `rate_c`, or `rate_c` without `storm-rate`; `bootstrap` or `jackknife` without `experimental: true`,
-  without `catalog_years`, or the bootstrap without `bootstrap_seed`; a measure or Beta read Stochastics
+  without `catalog_years`, or the bootstrap without `bootstrap_seed`; `experimental` with another method;
+  `erl_years` with `bootstrap` or `jackknife`; `catalog_years` with another method; `band_percentiles` without
+  `realization_curves`; a measure or Beta read Stochastics
   refuses; `poisson_year_counts` beside a recipe that carries its years; `reference_curves` with a `FullUncertainty`
   run, comparison settings without `reference_curves`, or a comparison Stochastics refuses (no target in common,
   different unit systems, a `FullUncertainty` reference, a reference without results columns); peak tables whose `peak_units` is a single unit, misses a column or names none:

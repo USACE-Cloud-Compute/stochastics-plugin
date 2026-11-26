@@ -191,6 +191,13 @@ def precheck(attributes: dict[str, Any]) -> None:
                         ("jackknife_d", "jackknife")):
         if _given(a, (name,)) and method != owner:
             raise ConfigurationError(f"{name} belongs to uncertainty_method {owner!r}.")
+    if method in _RESAMPLING and _given(a, ("erl_years", "erl_provenance")):
+        raise ConfigurationError(f"{', '.join(_given(a, ('erl_years', 'erl_provenance')))} belong to "
+                                 f"uncertainty_method 'beta-erl' or 'storm-rate'; {method} resamples the catalog's "
+                                 "years.")
+    if _given(a, ("experimental",)) and method not in _RESAMPLING:
+        raise ConfigurationError(f"experimental opts in to uncertainty_method 'bootstrap' or 'jackknife'; "
+                                 f"uncertainty_method is {method!r}.")
     if method == "bootstrap" and "bootstrap_seed" not in a:
         raise ConfigurationError("bootstrap needs bootstrap_seed, so a rerun draws the same years.")
     if a["uncertainty_method"] == "storm-rate":
@@ -622,6 +629,12 @@ def run(context: ActionContext) -> None:
     if traced and table.mode != "FullUncertainty":
         raise ConfigurationError("realization_curves and band_percentiles summarize the realizations of a "
                                  f"FullUncertainty run; this run is {table.mode} (a single pass has one curve).")
+    if "band_percentiles" in a and not a.get("realization_curves"):
+        raise ConfigurationError("band_percentiles are the bands of the realization curves; set realization_curves "
+                                 "to true (the curves file keeps its fixed percentiles).")
+    if "catalog_years" in context.inputs and a["uncertainty_method"] not in _RESAMPLING:
+        raise ConfigurationError("catalog_years is read by uncertainty_method 'bootstrap' or 'jackknife'; "
+                                 f"uncertainty_method is {a['uncertainty_method']!r}.", data_source="catalog_years")
     if "band_percentiles" in a:
         grids["band_percentiles"] = [float(k) for k in a["band_percentiles"]]
 

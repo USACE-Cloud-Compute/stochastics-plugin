@@ -129,13 +129,15 @@ def precheck(attributes: dict[str, Any]) -> None:
     magnitude_of(attributes)
 
 
-def precheck_shared(attributes: dict[str, Any]) -> None:
+def precheck_shared(attributes: dict[str, Any], family: str = "rainfall-frequency") -> None:
     """The precheck rows the rainfall families share: no storm-transposition attribute, a consistent areal reduction.
 
     Parameters
     ----------
     attributes : dict
         The validated attributes.
+    family : str, default "rainfall-frequency"
+        The payload's family, named in the refusal.
 
     Raises
     ------
@@ -144,8 +146,8 @@ def precheck_shared(attributes: dict[str, Any]) -> None:
     """
     given = set_attributes(attributes, SST_ONLY)
     if given:
-        raise ConfigurationError(f"{', '.join(given)} belong to the storm-transposition family; a rainfall-frequency "
-                                 "payload must not set them.")
+        raise ConfigurationError(f"{', '.join(given)} belong to the storm-transposition family; a {family} payload "
+                                 "must not set them.")
     source = attributes["areal_reduction_source"]
     companions = {"none": (), "nureg-cr7271-table": ("drainage_area", "hydrologic_unit_region"),
                   "supplied": ("areal_reduction_factor",)}

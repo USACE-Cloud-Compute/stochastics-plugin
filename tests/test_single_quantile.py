@@ -70,6 +70,9 @@ def test_fewer_events_than_rrft_samples_warn_and_generate(tmp_path: Path, caplog
                                    "skip_event_aep": None}}, "magnitude_stratification"),
     ({"events_per_magnitude_bin": None}, "events_per_magnitude_bin"),
     ({"uncertainty_mode": "FullUncertainty", "realization_count": 100}, "events_per_magnitude_bin"),
+    ({"uncertainty_mode": "Predictive"}, "Predictive"),
+    ({"uncertainty_mode": "FullUncertainty", "realization_count": 100, "events_per_magnitude_bin": None},
+     "served parameter ensemble"),  # the fixture's curve is certain: the generator refuses (exit 2)
 ])
 def test_the_single_quantile_family_refuses_what_it_does_not_take(tmp_path: Path, changes, match) -> None:
     store_root, _ = mode2_store(tmp_path)
@@ -83,3 +86,41 @@ def test_single_quantile_aep_belongs_to_its_family(tmp_path: Path) -> None:
     with pytest.raises(ConfigurationError, match="single_quantile_aep") as raised:
         _run(_whole(single_quantile_aep=0.01), store_root, tmp_path / "work")
     assert raised.value.exit_code == 2
+
+
+def test_a_curve_that_is_no_frequency_curve_record_is_refused(tmp_path: Path) -> None:
+    store_root, _ = mode2_store(tmp_path)
+    document = _document()
+    action = document["actions"][0]
+    action["inputs"][0]["paths"]["default"] = "{ATTR::scenario}/data/mode2/stored-point-mean.json"
+    with pytest.raises(ConfigurationError, match="stochastics.frequency.curve") as raised:
+        _run(document, store_root, tmp_path / "work")
+    assert raised.value.exit_code == 2
+
+
+def test_a_single_quantile_recipe_has_no_event_manifest(tmp_path: Path) -> None:
+    store_root, _ = mode2_store(tmp_path)
+    document = _document()
+    document["actions"][0]["outputs"].append({"name": "event_manifest", "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/manifests"}, "data_paths": {}, "store_name": "FFRD"})
+    with pytest.raises(ConfigurationError, match="event-manifest"):
+        _run(document, store_root, tmp_path / "work")
+
+
+def test_an_unrepresentable_value_exits_6_and_other_warnings_pass_through(tmp_path: Path, monkeypatch) -> None:
+    import warnings
+
+    import stochastics.recipe.single_quantile as single_quantile
+
+    from stochastics_plugin.errors import NumericalError
+
+    store_root, _ = mode2_store(tmp_path)
+
+    def unrepresentable(**_: Any) -> Any:
+        warnings.warn("a note the plugin does not own", UserWarning, stacklevel=1)
+        raise RuntimeError("scale not representable")
+
+    monkeypatch.setattr(single_quantile, "generate_rainfall_single_quantile", unrepresentable)
+    with pytest.warns(UserWarning, match="does not own"), pytest.raises(NumericalError) as raised:
+        _run(_document(), store_root, tmp_path / "work")
+    assert raised.value.exit_code == 6

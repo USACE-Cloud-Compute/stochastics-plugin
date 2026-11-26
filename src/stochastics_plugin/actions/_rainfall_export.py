@@ -158,7 +158,8 @@ def run(context: ActionContext, plan: Any) -> None:
         raise ConfigurationError("hms-gage-dss requires an integral-hour precipitation interval.")
     if recipe.manifest.design == "rainfall-single-quantile":
         raise ConfigurationError("hms-gage-dss cannot deliver a rainfall-single-quantile recipe yet: Stochastics "
-                                 "materializes rainfall-frequency events only (stochastics.apply.write_rainfall_event). "
+                                 "materializes rainfall-frequency events only "
+                                 "(stochastics.apply.write_rainfall_event). "
                                  "Route its events with the model's own forcing, and give assemble-frequency the "
                                  "responses.")
     if "catalog" in context.inputs or recipe.manifest.design != "rainfall-frequency":

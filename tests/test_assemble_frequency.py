@@ -483,6 +483,27 @@ def test_resampling_limits_are_experimental_and_seeded(store, tmp_path: Path, at
     assert raised.value.exit_code == 2
 
 
+@pytest.mark.parametrize(("attributes", "match"), [
+    ({"uncertainty_method": "jackknife", "experimental": "true", "erl_years": "30", "erl_provenance": "study"},
+     "erl_years"),
+    ({"uncertainty_method": "beta-erl", "experimental": "true"}, "experimental"),
+])
+def test_settings_a_method_does_not_read_are_refused(store, tmp_path: Path, attributes, match) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match=match) as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), {**GRID, **attributes})
+    assert raised.value.exit_code == 2
+
+
+def test_catalog_years_belong_to_the_resampling_methods(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _catalog_years(seeded, _table(recipe))
+    with pytest.raises(ConfigurationError, match="catalog_years") as raised:
+        _with_catalog_years(store_root, seeded, tmp_path, recipe, dict(GRID), "stray-years")
+    assert raised.value.exit_code == 2
+
+
 def test_resampling_limits_need_the_catalog_years(store, tmp_path: Path) -> None:
     store_root, seeded = store
     with pytest.raises(ConfigurationError, match="catalog_years") as raised:
@@ -827,6 +848,15 @@ def test_a_full_uncertainty_run_writes_its_realization_curves(store, tmp_path: P
     diagnostics = json.loads((out / "frequency.diagnostics.json").read_text(encoding="utf-8"))
     assert diagnostics["realization_curves"] == {"artifact": "frequency.realizations.parquet",
                                                  "band_percentiles": [0.05, 0.95]}
+
+
+def test_bands_without_realization_curves_are_refused(store, tmp_path: Path) -> None:
+    # The bands are written only into the realization curves: without them they would be computed and dropped.
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="band_percentiles") as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota("FullUncertainty", 3),
+                   {**GRID, "band_percentiles": [0.05, 0.95]}, name="bands")
+    assert raised.value.exit_code == 2
 
 
 @pytest.mark.parametrize("attributes", [{"realization_curves": "true"}, {"band_percentiles": [0.05, 0.95]}])

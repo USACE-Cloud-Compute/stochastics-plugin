@@ -60,7 +60,11 @@ def precheck(attributes: dict[str, Any]) -> None:
         For a storm-transposition attribute, an attribute of the rainfall-frequency design, inconsistent
         areal-reduction attributes, or an event count given in the wrong attribute for the mode.
     """
-    _mode2.precheck_shared(attributes)
+    if attributes["uncertainty_mode"] not in ("PointEstimate", "FullUncertainty"):
+        raise ConfigurationError(f"A {FAMILY} run is PointEstimate or FullUncertainty; with one event per realization "
+                                 f"Predictive is FullUncertainty (uncertainty_mode is "
+                                 f"{attributes['uncertainty_mode']}).")
+    _mode2.precheck_shared(attributes, FAMILY)
     given = _mode2.set_attributes(attributes, _NOT_TAKEN)
     if given:
         raise ConfigurationError(f"{', '.join(given)} belong to the rainfall-frequency design; a {FAMILY} run places "
@@ -124,22 +128,24 @@ def _generate(context: ActionContext, **arguments: Any) -> Any:
     """Call the generator: refusals exit 2, an unrepresentable value exit 6; RRFT bound warnings are logged."""
     from stochastics.recipe.single_quantile import generate_rainfall_single_quantile
 
-    with refusals(f"the {FAMILY} recipe"), warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        try:
-            recipe = generate_rainfall_single_quantile(**arguments)
-        except PluginError:
-            raise
-        except (ValueError, TypeError, NotImplementedError, RecursionError):
-            raise
-        except RuntimeError as error:
-            raise NumericalError(f"The {FAMILY} generator could not represent a value: {error}") from error
-    notes = [str(item.message) for item in caught if type(item.message).__name__ == "RrftBoundsWarning"]
-    for note in notes:
-        log.warning("%s", note)
-    for item in caught:
-        if type(item.message).__name__ != "RrftBoundsWarning":
-            warnings.warn_explicit(item.message, item.category, item.filename, item.lineno)
-    if notes:
-        context.summary["rrft_bounds_warnings"] = notes
-    return recipe
+    caught: list[warnings.WarningMessage] = []
+    try:
+        with refusals(f"the {FAMILY} recipe"), warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                return generate_rainfall_single_quantile(**arguments)
+            except PluginError:
+                raise
+            except (ValueError, TypeError, NotImplementedError, RecursionError):
+                raise
+            except RuntimeError as error:
+                raise NumericalError(f"The {FAMILY} generator could not represent a value: {error}") from error
+    finally:
+        notes = [str(item.message) for item in caught if type(item.message).__name__ == "RrftBoundsWarning"]
+        for note in notes:
+            log.warning("%s", note)
+        if notes:
+            context.summary["rrft_bounds_warnings"] = notes
+        for item in caught:  # every other warning reaches the caller as the generator raised it
+            if type(item.message).__name__ != "RrftBoundsWarning":
+                warnings.warn_explicit(item.message, item.category, item.filename, item.lineno)
