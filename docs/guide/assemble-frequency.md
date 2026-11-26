@@ -37,7 +37,9 @@ against the plan), `job_statuses`, and `poisson_year_counts` (the years of an `i
 count).
 
 hms-runner peak tables are converted to `stochastics.responses`: the target of pathname `/A/B/C/D/E/F/` at
-duration D is `B/C@D`; set `peak_duration_steps` to the table's duration (one duration per job), and
+duration D is `B/C@D`. Give the table at the input's `default` path with `peak_duration_steps`, its duration,
+or several durations as one path each keyed by its steps (`{"24": ..., "72": ...}`, for `peaks` or the key templates
+of `event_peaks`), whose targets share one curves artifact; give
 `peak_units`: each column's unit, keyed by its pathname or by its `B/C` part, for example
 `{"S_LOC10/PRECIP-INC": "MM", "S_LOC09/PRECIP-INC": "IN"}`. hms-runner's peak table carries no units and one table
 can mix them (on the Duwamish model one sub-basin's PRECIP-INC is in MM and the others in IN), so a single unit for

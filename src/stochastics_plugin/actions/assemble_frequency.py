@@ -73,12 +73,26 @@ _RESPONSE_SOURCES = ("responses", "peaks", "event_responses", "event_peaks")
 _PER_JOB = ("event_responses", "event_peaks")
 
 
-def _peak_duration(context: ActionContext) -> str:
-    """The exported duration of the peak tables, in model time steps (``peak_duration_steps``)."""
-    if "peak_duration_steps" not in context.attributes:
-        raise ConfigurationError("A peak table input needs peak_duration_steps, the duration hms-runner exported it "
-                                 "for.")
-    return str(int(context.attributes["peak_duration_steps"]))
+def _peak_durations(context: ActionContext, name: str) -> dict[str, str]:
+    """The exported durations of a peak input, in model time steps, to their path keys.
+
+    The ``default`` path is at the one duration ``peak_duration_steps``; otherwise every path key is a duration in
+    steps (``{"24": ..., "72": ...}``), and the targets ``B/C@<steps>`` of every duration share one curves artifact.
+    """
+    keys = list(context.inputs[name])
+    given = "peak_duration_steps" in context.attributes
+    if keys == ["default"]:
+        if not given:
+            raise ConfigurationError(f"The default path of {name} needs peak_duration_steps, the duration hms-runner "
+                                     "exported it for (or key each path by its duration in steps).", data_source=name)
+        return {str(int(context.attributes["peak_duration_steps"])): "default"}
+    if "default" in keys:
+        raise ConfigurationError(f"{name} mixes the default path with path keys of durations; give one or the other.",
+                                 data_source=name)
+    if given:
+        raise ConfigurationError(f"The path keys of {name} name their durations; peak_duration_steps belongs to the "
+                                 "default path only.", data_source=name)
+    return {str(int(key)): key for key in keys}
 
 
 def _given(attributes: dict[str, Any], names: tuple[str, ...]) -> list[str]:
@@ -153,9 +167,12 @@ def _files(directory: Path) -> list[Path]:
     return sorted(path for path in directory.rglob("*") if path.is_file())
 
 
-def _merged_peaks(context: ActionContext) -> dict[str, Any]:
-    """The merged peak table of the ``peaks`` input, by its duration."""
-    return {_peak_duration(context): _peaks.read_peak_table(context.input("peaks"), "peaks")}
+def _merged_peaks(context: ActionContext) -> tuple[dict[str, Any], list[Path]]:
+    """The merged peak tables of the ``peaks`` input, by duration, and their files."""
+    durations = _peak_durations(context, "peaks")
+    files = [context.input("peaks", key) for key in durations.values()]
+    return {duration: _peaks.read_peak_table(context.input("peaks", key), "peaks")
+            for duration, key in durations.items()}, files
 
 
 def _event_numbers_of(recipe: Any, offset: int) -> np.ndarray:
@@ -283,8 +300,22 @@ def _job_responses(context: ActionContext, recipe: Any, failed: set[int]) -> tup
 def _job_peaks(context: ActionContext, failed: set[int]) -> tuple[dict[str, Any], list[Path], dict[str, Any]]:
     """Every event job's peak table (``event_peaks``) merged into the run's tables, failed jobs left out."""
     numbers = run_event_numbers(context.attributes)
-    duration = _peak_duration(context)
-    root = context.input("event_peaks")
+    tables: dict[str, Any] = {}
+    files: list[Path] = []
+    absent: set[int] = set()
+    for duration, key in _peak_durations(context, "event_peaks").items():
+        table, found, missing = _duration_job_peaks(context.input("event_peaks", key), numbers, failed, duration)
+        tables[duration] = table
+        files.extend(found)
+        absent.update(missing)
+    record = {"jobs": len(numbers), "absent_job_numbers": sorted(absent),
+              "failed_job_numbers": sorted(failed & set(numbers))}
+    return tables, files, record
+
+
+def _duration_job_peaks(root: Path, numbers: list[int], failed: set[int], duration: str
+                        ) -> tuple[Any, list[Path], list[int]]:
+    """The event jobs' peak tables at one duration merged into one table, its files and the absent jobs."""
     files: list[Path] = []
     rows: dict[int, Any] = {}
     pathnames: tuple[str, ...] | None = None
@@ -309,9 +340,9 @@ def _job_peaks(context: ActionContext, failed: set[int]) -> tuple[dict[str, Any]
                                  data_source="event_peaks")
             rows[event] = values
     if pathnames is None:
-        raise InputError("No event job left a peak table; there is nothing to assemble.", data_source="event_peaks")
-    record = {"jobs": len(numbers), "absent_job_numbers": absent, "failed_job_numbers": sorted(failed & set(numbers))}
-    return {duration: _peaks.PeakTable(pathnames, rows)}, files, record
+        raise InputError(f"No event job left a peak table at duration {duration}; there is nothing to assemble.",
+                         data_source="event_peaks")
+    return _peaks.PeakTable(pathnames, rows), files, absent
 
 
 def _run_table(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]:
@@ -345,7 +376,7 @@ def _run_table(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]
         record.update(gathered)
     else:
         if "peaks" in context.inputs:
-            tables, files = _merged_peaks(context), [context.input("peaks")]
+            tables, files = _merged_peaks(context)
         else:
             tables, files, gathered = _job_peaks(context, failed)
             record.update(gathered)

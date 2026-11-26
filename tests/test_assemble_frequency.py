@@ -24,7 +24,7 @@ import pytest
 from stochastics_plugin import __version__, cli
 from stochastics_plugin.actions import _peaks
 from stochastics_plugin.checkpoint import DIRECTORY_INDEX, canonical_json, directory_index
-from stochastics_plugin.errors import ConfigurationError, InputError
+from stochastics_plugin.errors import ConfigurationError, InputError, PluginError
 from tests.conftest import FIXTURE, OUTPUT, payload_document, seed_store, write_payload
 
 pytestmark = pytest.mark.engine
@@ -398,6 +398,73 @@ def _peaks_run(store_root: Path, seeded: Path, tmp_path: Path, pathname: str, at
               "peaks": {"default": _relative(f"{RUNS}/{name}_peaks.csv")}}
     return _run(_payload(inputs, {**GRID, "peak_duration_steps": "72", **attributes}, name), store_root,
                 tmp_path / f"work-{name}")
+
+
+def _two_duration_tables(seeded: Path, recipe: Any, folder: str) -> dict[str, dict[int, float]]:
+    """Write a 24-step and a 72-step peak table of the recipe (the 72-step peaks twice the 24-step); return them."""
+    numbers = np.asarray(recipe.events()["event_index"]) + 1
+    base = {int(n): float(v) for n, v in zip(numbers, _values(recipe), strict=True) if np.isfinite(v)}
+    tables = {"24": base, "72": {n: 2.0 * v for n, v in base.items()}}
+    (seeded / RUNS / folder).mkdir(parents=True, exist_ok=True)
+    for duration, rows in tables.items():
+        (seeded / RUNS / folder / f"{duration}h_peaks.csv").write_text(_peak_text(rows), encoding="utf-8")
+    return tables
+
+
+def test_peak_tables_of_several_durations_give_a_target_per_duration(store, tmp_path: Path) -> None:
+    from stochastics.postprocess.results import read_frequency_curves
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _put_recipe(seeded, f"{RUNS}/recipe", recipe)
+    _two_duration_tables(seeded, recipe, "durations")
+    units = {"peak_units": {"J1/FLOW": "cfs"}}
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe")},
+              "peaks": {duration: _relative(f"{RUNS}/durations/{duration}h_peaks.csv") for duration in ("24", "72")}}
+    _run(_payload(inputs, {**GRID, **units}, "two"), store_root, tmp_path / "work-two")
+    single = {"recipe": inputs["recipe"], "peaks": {"default": inputs["peaks"]["72"]}}
+    _run(_payload(single, {**GRID, **units, "peak_duration_steps": "72"}, "one"), store_root, tmp_path / "work-one")
+    both, _ = read_frequency_curves(seeded / RUNS / "two" / "frequency.curves.parquet")
+    alone, _ = read_frequency_curves(seeded / RUNS / "one" / "frequency.curves.parquet")
+    assert set(both["output_type"]) == {"FLOW@24", "FLOW@72"}
+    rows = [i for i, kind in enumerate(both["output_type"]) if kind == "FLOW@72"]
+    for column in ("x", "value", "standard_error"):
+        assert np.asarray(both[column])[rows].tobytes() == np.asarray(alone[column]).tobytes(), column
+
+
+def test_job_peak_tables_of_several_durations_are_gathered_per_duration(store, tmp_path: Path) -> None:
+    from stochastics.postprocess.results import read_frequency_curves
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _put_recipe(seeded, f"{RUNS}/recipe", recipe)
+    _two_duration_tables(seeded, recipe, "jobs/1")  # one job holding every event
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe")},
+              "event_peaks": {d: _relative(f"{RUNS}/jobs/{{event_number}}/{d}h_peaks.csv") for d in ("24", "72")}}
+    attributes = {**GRID, "peak_units": {"J1/FLOW": "cfs"}, "first_event_number": "1", "realization_count": "1",
+                  "events_per_realization": "1"}
+    _run(_payload(inputs, attributes, "jobs-two"), store_root, tmp_path / "work-jobs")
+    both, _ = read_frequency_curves(seeded / RUNS / "jobs-two" / "frequency.curves.parquet")
+    assert set(both["output_type"]) == {"FLOW@24", "FLOW@72"}
+
+
+@pytest.mark.parametrize(("keys", "attributes", "match"), [
+    (("default", "24"), {"peak_duration_steps": "24"}, "path keys"),
+    (("24", "72"), {"peak_duration_steps": "24"}, "peak_duration_steps"),
+    (("default",), {}, "peak_duration_steps"),
+    (("1h",), {}, "1h"),
+])
+def test_peak_durations_are_path_keys_or_one_attribute(store, tmp_path: Path, keys, attributes, match) -> None:
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _put_recipe(seeded, f"{RUNS}/recipe", recipe)
+    _two_duration_tables(seeded, recipe, "keys")
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe")},
+              "peaks": {key: _relative(f"{RUNS}/keys/24h_peaks.csv") for key in keys}}
+    with pytest.raises(PluginError, match=match) as raised:
+        _run(_payload(inputs, {**GRID, "peak_units": {"J1/FLOW": "cfs"}, **attributes}, "keys"), store_root,
+             tmp_path / "work-keys")
+    assert raised.value.exit_code == 2
 
 
 def test_a_peak_header_that_is_no_dss_pathname_is_an_input_error(store, tmp_path: Path) -> None:

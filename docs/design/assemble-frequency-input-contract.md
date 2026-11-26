@@ -36,9 +36,11 @@ Optional inputs:
 
 hms-runner writes one CSV per exported duration D, in model time steps: the header
 `eventNumber,<DSS pathname>,...` and one row `<event number>,<value>,...,` per computed event, the value being the
-largest D-step moving mean of the pathname's series. A job reads the table of one duration, named by
-`peak_duration_steps` (required with `peaks` or `event_peaks`); each duration is its own job, so the curves of one
-artifact share one harvest. The tables become `stochastics.responses` 1.0:
+largest D-step moving mean of the pathname's series. A job reads the table of one duration at the input's
+`default` path, named by `peak_duration_steps`, or the tables of several durations, one path per duration keyed
+by its steps (`{"24": ..., "72": ...}`; then `peak_duration_steps` is refused, as is a mix of the two). Every
+duration's targets go into the one curves artifact, each target with its own harvest (`max-<D>-step-mean`). The
+tables become `stochastics.responses` 1.0:
 
 - the target of pathname `/A/B/C/D/E/F/` at duration D is `B/C@D` (element `B`, output type `C@D`);
 - a whole-run recipe row `e` is event number `e + event_number_offset` (default 1, the numbering of
