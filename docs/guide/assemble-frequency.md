@@ -38,7 +38,11 @@ count).
 
 hms-runner peak tables are converted to `stochastics.responses`: the target of pathname `/A/B/C/D/E/F/` at
 duration D is `B/C@D`; set `peak_duration_steps` to the table's duration (one duration per job), and
-`peak_units`. A recipe row `e` is peak row `e + event_number_offset` (default 1, the `storms.csv` numbering; with
+`peak_units`: each column's unit, keyed by its pathname or by its `B/C` part, for example
+`{"S_LOC10/PRECIP-INC": "MM", "S_LOC09/PRECIP-INC": "IN"}`. hms-runner's peak table carries no units and one table
+can mix them (on the Duwamish model one sub-basin's PRECIP-INC is in MM and the others in IN), so a single unit for
+the table, a column without a unit, or two names of one column that disagree is refused (exit 2); each target records
+its own unit. A recipe row `e` is peak row `e + event_number_offset` (default 1, the `storms.csv` numbering; with
 `slice_index`, its `first_job_number`).
 
 | Attribute | Meaning | Default |
@@ -48,6 +52,8 @@ duration D is `B/C@D`; set `peak_duration_steps` to the table's duration (one du
 | `missing_event_policy` | `renormalize_within_bin` or `treat_as_non_exceeding` | `renormalize_within_bin` |
 | `targets`, `levels`, `aeps`, `level_nodes`, `aep_nodes`, `log_levels` | targets and grids | every target; 100 and 100 nodes |
 | `uncertainty_method`, `erl_years`, `erl_provenance`, `beta_level` | Beta limits; `erl_years` is an input, never estimated (without it a placeholder of 45 years is used and recorded as such) | `none` |
+| `peak_units` | peak tables (required): each column's unit, keyed by its DSS pathname or its `B/C` part | none |
+| `comparison_reference_relative_error_limit`, `comparison_z_limit` | with `reference_curves`: the reference's largest relative standard error at a compared node; the `\|z\|` bound of the summary's share | 0.5, 3 |
 | `output_prefix` | file stem | `frequency` |
 
 ## Worked payload
@@ -79,9 +85,36 @@ example `summary-data/hydrology/72h_peaks_{event_number}.csv`) with `first_event
 - `<stem>.curves.parquet` and `.csv`: every target in the frequency-curve results contract 1.5, with the event and
   tail effective sample sizes and the estimator identity;
 - `<stem>.target-<i>.beta-erl.curves.parquet` and `.csv` (with `beta-erl`): target `i` with its Beta limits;
+- `<stem>.comparison.parquet` and `.csv` (with `reference_curves`): this run compared with the reference run, node
+  by node (see below);
 - `<stem>.diagnostics.json`: the measure, mode, design and weight scope, the Kish effective sample size of every
   realization's weights, the smallest tail effective sample size per target, the layout, the missing events and
-  the absent and failed jobs, and the Beta inputs with their provenance.
+  the absent and failed jobs, the Beta inputs with their provenance, and the comparison's summary.
+
+## Comparing an importance run with its naive run
+
+An importance-sampling run is checked against a naive Monte Carlo run of the same law: give the naive run's
+`<stem>.curves.parquet` as the `reference_curves` input of the importance run's fan-in. The action calls
+`stochastics.postprocess.compare.compare_curves` and writes `<stem>.comparison.parquet` and its CSV twin (contract
+`stochastics.postprocess.curve-comparison` 1.0, Stochastics contracts Section 53).
+- **Rows:** every row holds both runs' values and Monte Carlo standard errors, the difference, its standard error
+  and `z`, on the AEP axis (the AEP at each of the reference's levels) and the level axis.
+- **Supported nodes:** a node is compared only where the naive run supports it, its relative standard error being at
+  most `comparison_reference_relative_error_limit` (default 0.5).
+- **Summary:** the diagnostics' `comparison` block gives, per target, the supported nodes and AEP range, the largest
+  `|z|`, the root-mean-square `z` and the share within `comparison_z_limit` (default 3).
+- **A report, not a verdict:** the comparison never fails a run. Neighbouring nodes share events, so their `z`
+  values are correlated.
+
+## Inputs this plugin reads but does not produce
+
+The plugin has no producer actions for the inputs of the frequency families, for this release. They are package
+functions and `stochastics` commands; the plugin reads the files they write:
+- frequency curves: `stochastics frequency atlas14|dst|regional|supplied`;
+- record analyses: flood seasonality and starting-pool duration (`stochastics.records`);
+- storm patterns: standard design storms and historic storms (`stochastics.frequency.standard_storm`,
+  `stochastics.transposition.select_historic_storms`).
+Run them before `sample-events` and stage their files as its inputs.
 
 Read the diagnostics before the curves: a small tail effective sample size means the rare end of the curve rests
 on a few weighted events, whatever its standard error says.
@@ -94,11 +127,13 @@ on a few weighted events, whatever its standard error says.
 - No `recipe`, or not exactly one responses input; `job_statuses` without a per-job responses input; a
   `slice_index` whose first job number or job count differs from the payload's: exit 2.
 - `beta-erl` on a `FullUncertainty` run (the limits read a single pass); a measure or Beta read Stochastics
-  refuses; `poisson_year_counts` beside a recipe that carries its years:
+  refuses; `poisson_year_counts` beside a recipe that carries its years; `reference_curves` with a `FullUncertainty`
+  run, comparison settings without `reference_curves`, or a comparison Stochastics refuses (no target in common,
+  different unit systems, a `FullUncertainty` reference, a reference without results columns); peak tables whose `peak_units` is a single unit, misses a column or names none:
   exit 2.
 - An `iid-event` recipe of a fixed event count without `poisson_year_counts`, or counts that do not sum to its
-  events; an unreadable recipe, responses document, peak table or slice index; a slice index of another recipe; a peak row
-  naming no event of the run; no job left responses: exit 3.
+  events; an unreadable recipe, responses document, peak table, slice index or `reference_curves`; a slice index of
+  another recipe; a peak row naming no event of the run; no job left responses: exit 3.
 
 ## What the curves are
 
