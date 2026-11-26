@@ -1,0 +1,96 @@
+{
+  "attributes": {
+    "study": "duwamish",
+    "scenario": "baseline",
+    "output_root": "smoke"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [],
+  "outputs": [],
+  "actions": [
+    {
+      "name": "prepare",
+      "type": "prepare",
+      "description": "Duwamish SOP v2+ (SOP v2 under the parametric design: the pooled-GPD parent's magnitudes on the catalog's 143-hour storm-group patterns): read and verify the study bundle, list its parametric.json, and write its receipt.",
+      "attributes": {},
+      "stores": [],
+      "inputs": [
+        {
+          "name": "study_bundle",
+          "paths": {
+            "default": "{ATTR::scenario}/data/bundles/duwamish-sop-v2plus"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "bundle_receipt",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/sop-v2plus-naive/bundle-receipt.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    },
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Duwamish SOP v2+ naive: the study's own parametric events (its parametric.json restored, the pooled-GPD parent above 1 in at about 21.1 events a year) over 100 synthetic years, lapse-adjusted temperature. Each event draws its date over the period-of-record basin files (resampled-date) and one of the six calibrated parameter sets.",
+      "attributes": {
+        "transposition_generator": "study-recipe",
+        "study_layout": "naive",
+        "study_arm": "sop-v2plus",
+        "master_seed": "20261125",
+        "time_step_hours": "1",
+        "window_steps": "144",
+        "critical_duration_hours": "72",
+        "antecedent_offset_steps": "0",
+        "unit_system": "USCustomary",
+        "starting_state": "resampled-date",
+        "parameter_sets": "[\"1996_Feb\", \"2001_Nov\", \"2009_Jan\", \"2015_Dec\", \"2020_Feb\", \"2022_Mar\"]",
+        "synthetic_years": "100"
+      },
+      "stores": [],
+      "inputs": [
+        {
+          "name": "study_bundle",
+          "paths": {
+            "default": "{ATTR::scenario}/data/bundles/duwamish-sop-v2plus"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "basin_file_index",
+          "paths": {
+            "default": "{ATTR::scenario}/data/hms/basin-index.csv"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "recipe",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/sop-v2plus-naive/recipe"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    }
+  ]
+}

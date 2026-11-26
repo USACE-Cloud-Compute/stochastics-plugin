@@ -36,10 +36,10 @@ def _grid_attributes() -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def bundles(tmp_path_factory) -> dict[str, Path]:
-    """The SOP v1 and SOP v2 bundle folders, each with its bundle index and a stray working file."""
+    """The SOP v1, SOP v2 and SOP v2+ bundle folders, each with its bundle index and a stray working file."""
     root = tmp_path_factory.mktemp("bundles")
     out = {}
-    for arm in ("sop-v1", "sop-v2"):
+    for arm in ("sop-v1", "sop-v2", "sop-v2plus"):
         folder = write_bundle(root, arm=arm)
         (folder / "rainfall").mkdir()
         (folder / "rainfall" / "working-array.npz").write_bytes(b"not part of the bundle")
@@ -131,6 +131,7 @@ def _direct(bundle: Path, **options: Any) -> Any:
     ("out/rainfall/curves.csv", False), ("catalog/x.normalized.catalog", True), ("catalog/x.catalog-flags.csv", False),
     ("elevation/elevation-0a.npz", True), ("elevation/lapse-0a.json", True), ("normal-grid/aorc-mean.npz", True),
     ("geometry.npz", True), ("rainfall/aorc-2-qc.npz", False), ("archive/day-cube.zarr/0.0", False),
+    ("out/rainfall/parametric.json", True), ("out/rainfall/parametric_curves.csv", False),
 ])
 def test_the_bundle_files_are_the_composers_inputs(relative, expected):
     assert is_bundle_file(relative) is expected
@@ -160,7 +161,7 @@ def test_a_folder_without_a_recipe_is_not_a_bundle(tmp_path):
 
 # -- composing -----------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("arm", ["sop-v1", "sop-v2"])
+@pytest.mark.parametrize("arm", ["sop-v1", "sop-v2", "sop-v2plus"])
 def test_the_naive_recipe_is_the_composers(bundles, tmp_path, arm):
     # Arrange
     store = _store(tmp_path, bundles, arm)
@@ -172,6 +173,55 @@ def test_the_naive_recipe_is_the_composers(bundles, tmp_path, arm):
     assert outcome.status, outcome
     write_recipe(tmp_path / "direct", _direct(bundles[arm], layout="naive", years=30).recipe)
     _same_files(tmp_path / "direct", _written(store))
+
+
+def test_the_parametric_arm_composes_as_the_preset_runs_it(bundles, tmp_path):
+    """The SOP v2+ preset's shape: the arm named, dates drawn over the basin files, the calibrated parameter sets."""
+    # Arrange
+    store = _store(tmp_path, bundles, "sop-v2plus")
+    # Act
+    outcome, = _run(_payload("sop-v2plus", index=True, study_layout="naive", study_arm="sop-v2plus",
+                             synthetic_years=20, starting_state="resampled-date", parameter_sets=BASES),
+                    store, tmp_path / "work")
+    # Assert
+    from stochastics.recipe.parquet import read_recipe
+
+    assert outcome.status, outcome
+    recipe = read_recipe(_written(store))
+    record = recipe.manifest.configuration["study_recipe"]
+    assert record["arm"] == "sop-v2plus" and record["parametric"]["generator"] == "generate_sst_poisson_years"
+    assert recipe.manifest.design == "sst-parametric"
+    assert {"resampled_date", "parameter_set", "basin_file"} <= set(recipe.events().names)
+    assert outcome.summary["study_recipe"]["parametric"] == record["parametric"]
+
+
+def test_the_parametric_arms_requests_it_does_not_serve_are_refused(bundles, tmp_path):
+    """An event count for Poisson years, and another arm named, are refused before anything is written."""
+    # Act / Assert
+    with pytest.raises(PluginError, match="Poisson years; give years"):
+        _run(_payload("sop-v2plus", study_layout="naive", event_count=40), _store(tmp_path, bundles, "sop-v2plus"),
+             tmp_path / "work")
+    with pytest.raises(PluginError, match="sop-v2 was asked for"):
+        _run(_payload("sop-v2plus", study_layout="naive", study_arm="sop-v2", synthetic_years=4),
+             _store(tmp_path / "again", bundles, "sop-v2plus"), tmp_path / "again" / "work")
+
+
+def test_prepare_lists_the_parametric_record_in_the_receipt(bundles, tmp_path):
+    # Arrange
+    store = _store(tmp_path, bundles, "sop-v2plus")
+    # Act
+    outcome, = _run(_prepare_payload("sop-v2plus"), store, tmp_path / "work")
+    # Assert
+    assert outcome.status, outcome
+    receipt = json.loads((store / "FFRD" / OUTPUT / "study" / "bundle-receipt.json").read_text("utf-8"))
+    assert receipt["arm"] == "sop-v2plus" and "out/rainfall/parametric.json" in receipt["files"]
+
+
+def test_the_parametric_arms_importance_layout_is_refused_by_the_composer(bundles, tmp_path):
+    # Act / Assert
+    with pytest.raises(PluginError, match="composes the naive layout"):
+        _run(_payload("sop-v2plus", routed=True, study_layout="importance", event_count=40),
+             _store(tmp_path, bundles, "sop-v2plus"), tmp_path / "work")
 
 
 def test_the_importance_recipe_and_its_routing_view_are_the_composers(bundles, tmp_path):
