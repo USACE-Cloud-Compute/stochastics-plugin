@@ -56,6 +56,7 @@ its own unit. A recipe row `e` is peak row `e + event_number_offset` (default 1,
 | `uncertainty_method`, `erl_years`, `erl_provenance`, `beta_level` | Beta limits; `erl_years` is an input, never estimated (without it a placeholder of 45 years is used and recorded as such) | `none` |
 | `peak_units` | peak tables (required): each column's unit, keyed by its DSS pathname or its `B/C` part | none |
 | `comparison_reference_relative_error_limit`, `comparison_z_limit` | with `reference_curves`: the reference's largest relative standard error at a compared node; the `\|z\|` bound of the summary's share | 0.5, 3 |
+| `events_table` | also write the joined event table | `false` |
 | `output_prefix` | file stem | `frequency` |
 
 ## Worked payload
@@ -88,6 +89,10 @@ the worked compute manifest: the fan-in of the shg-storms plan (`sample-events-p
 - `<stem>.curves.parquet` and `.csv`: every target in the frequency-curve results contract 1.5, with the event and
   tail effective sample sizes and the estimator identity;
 - `<stem>.target-<i>.beta-erl.curves.parquet` and `.csv` (with `beta-erl`): target `i` with its Beta limits;
+- `<stem>.events.parquet` and `.csv` (with `events_table: true`; contract `stochastics-plugin.assemble-frequency.events`
+  1.0): the joined event table the curves read, one row per event and target, target by target in the table's row
+  order: `event_index`, `realization_id`, `stratum_id`, `year_id`, `weight`, `channel` (`stochastics.postprocess.survival`: 0 routed, 1 missing, 2 and 3 skipped by mass
+  or by draw, 4 none), `target`, `value`;
 - `<stem>.comparison.parquet` and `.csv` (with `reference_curves`): this run compared with the reference run, node
   by node (see below);
 - `<stem>.diagnostics.json`: the measure, mode, design and weight scope, the Kish effective sample size of every

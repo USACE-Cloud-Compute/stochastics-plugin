@@ -65,6 +65,10 @@ ERL_PLACEHOLDER: tuple[float, str] = (45.0, "placeholder-2026-12")
 """The equivalent record length and its provenance a ``beta-erl`` request takes when ``erl_years`` is not given:
 the program's placeholder input, recorded as such in the curves' metadata and the diagnostics."""
 
+EVENTS_CONTRACT = ("stochastics-plugin.assemble-frequency.events", "1.0")
+"""The identifier and version of the events table (``events_table``): the joined event table, one row per event and
+target, in the event table's row order, target by target."""
+
 DIAGNOSTICS_CONTRACT = ("stochastics-plugin.assemble-frequency.diagnostics", "2.0")
 """The identifier and version of the diagnostics document (2.0: ``beta_erl`` records ``beta_method`` and no
 longer ``hit_fraction`` or the per-target ``n_eff_events`` and ``basin_hit_rate``)."""
@@ -93,6 +97,33 @@ def _peak_durations(context: ActionContext, name: str) -> dict[str, str]:
         raise ConfigurationError(f"The path keys of {name} name their durations; peak_duration_steps belongs to the "
                                  "default path only.", data_source=name)
     return {str(int(key)): key for key in keys}
+
+
+def _write_events(table: Any, directory: Path, stem: str) -> str:
+    """Write the joined event table (``events_table``) as Parquet and CSV; return the Parquet file name."""
+    import pyarrow as pa
+    import pyarrow.csv as pv
+    import pyarrow.parquet as pq
+
+    rows, targets = table.rows, list(table.targets)
+    repeat = len(targets)
+
+    def tiled(values: Any, dtype: Any) -> np.ndarray:
+        return np.tile(np.asarray(values, dtype=dtype), repeat)
+
+    columns = {
+        "event_index": tiled(table.event_index, np.int64), "realization_id": tiled(table.realization_id, np.int64),
+        "stratum_id": tiled(table.stratum_id, np.int64), "year_id": tiled(table.year_id, np.int64),
+        "weight": tiled(table.weight, np.float64),
+        "channel": np.asarray(table.channel, dtype=np.int64).T.reshape(-1),
+        "target": np.repeat(np.asarray(targets, dtype=object), rows),
+        "value": np.asarray(table.values, dtype=np.float64).T.reshape(-1)}
+    metadata = {"contract": EVENTS_CONTRACT[0], "version": EVENTS_CONTRACT[1],
+                "recipe_fingerprint": table.recipe_fingerprint}
+    arrow = pa.table({name: pa.array(values) for name, values in columns.items()}).replace_schema_metadata(metadata)
+    pq.write_table(arrow, directory / f"{stem}.events.parquet")
+    pv.write_csv(arrow, directory / f"{stem}.events.csv")
+    return f"{stem}.events.parquet"
 
 
 def _given(attributes: dict[str, Any], names: tuple[str, ...]) -> list[str]:
@@ -544,6 +575,8 @@ def run(context: ActionContext) -> None:
         diagnostics["beta_erl"] = {"erl_years": erl, "erl_provenance": provenance,
                                    "placeholder": "erl_years" not in a, "level": float(a["beta_level"]),
                                    "beta_method": method, "targets": products}
+    if a.get("events_table"):
+        diagnostics["events_table"] = _write_events(table, directory, stem)
     if "reference_curves" in context.inputs:
         diagnostics["comparison"] = _comparison(context, best, directory, stem, table.mode)
     elif _given(a, _COMPARISON_SETTINGS):

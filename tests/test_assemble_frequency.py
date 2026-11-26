@@ -651,6 +651,37 @@ def test_two_names_for_one_column_must_agree() -> None:
                                        "S_LOC11/PRECIP-INC": "IN", "S_LOC99/PRECIP-INC": "IN"})
 
 
+# -- the events table -----------------------------------------------------------------------------------------------
+
+def test_the_events_table_is_the_joined_event_table_one_row_per_event_and_target(store, tmp_path: Path) -> None:
+    import pyarrow.parquet as pq
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _, out, _ = _whole_run(store_root, seeded, tmp_path, recipe, {**GRID, "events_table": "true"}, name="events")
+    table = _table(recipe)
+    written = pq.read_table(out / "frequency.events.parquet")
+    assert written.schema.metadata[b"contract"] == b"stochastics-plugin.assemble-frequency.events"
+    assert written.schema.names == ["event_index", "realization_id", "stratum_id", "year_id", "weight", "channel",
+                                    "target", "value"]
+    assert written.num_rows == table.rows * len(table.targets)
+    first = written.slice(0, table.rows)
+    assert np.asarray(first["event_index"]).tobytes() == np.asarray(table.event_index, dtype=np.int64).tobytes()
+    assert np.asarray(first["weight"]).tobytes() == np.asarray(table.weight, dtype=np.float64).tobytes()
+    assert set(first["target"].to_pylist()) == {table.targets[0]}
+    assert np.asarray(first["channel"]).tobytes() == np.asarray(table.channel[:, 0], dtype=np.int64).tobytes()
+    assert np.array_equal(np.asarray(first["value"]), np.asarray(table.values[:, 0], dtype=np.float64), equal_nan=True)
+    assert (out / "frequency.events.csv").exists()
+    diagnostics = json.loads((out / "frequency.diagnostics.json").read_text(encoding="utf-8"))
+    assert diagnostics["events_table"] == "frequency.events.parquet"
+
+
+def test_the_events_table_is_written_only_when_asked(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    _, out, _ = _whole_run(store_root, seeded, tmp_path, _fixed_quota(), dict(GRID), name="noevents")
+    assert not (out / "frequency.events.parquet").exists()
+
+
 # -- the comparison against a reference run -------------------------------------------------------------------------
 
 def _with_reference(store_root: Path, seeded: Path, tmp_path: Path, recipe: Any, attributes: dict[str, Any],
