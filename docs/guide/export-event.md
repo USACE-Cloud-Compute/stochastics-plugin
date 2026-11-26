@@ -185,6 +185,11 @@ It replaces `catalog`, `normalization_record`, `normal_grid`, `source_catalog`, 
     temperature block names them. It needs the study bundle and `storm_naming: hms-runner`, and refuses
     `dss_include_temperature`.
 
+- **SOP v2+** (a study under the parametric design, `sop-v2plus`): the recipe is decided on the parametric fit's
+  catalog (the bundle's catalog at its law, re-rated to the parent's arrival rate), which is the catalog checked. Each
+  event's storm is the scaled storm times the event's `multiplier` (the parametric magnitude), computed in binary64
+  and cast to binary32 once on write; the temperature is not scaled. `event-lapse` serves SOP v2 and SOP v2+.
+
 The live Duwamish run confirmed this route: one scaled DSS per event, no bias grid, and a v2 event's own temperature
 read by HEC-HMS. A run of it records `"qualification": "hms-runner-confirmed"`.
 

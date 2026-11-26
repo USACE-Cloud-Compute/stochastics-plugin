@@ -45,6 +45,8 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Added
 
+- **`export-event` serves the SOP v2+ arm.** A `sop-v2plus` study recipe is checked against the parametric fit's
+  catalog; each event's DSS storm is multiplied by its `multiplier`; `temperature_source: event-lapse` accepts it.
 - **`export-event` format `hms-specified-hyetograph`.** The Mode 2 gage delivery with the meteorologic model written
   from the recipe (`hms_met_name`, optional `hms_basin_models`) in place of the `meteorologic_model` input.
 - **The release image.** `.github/workflows/image.yml` builds the runtime image for each published release

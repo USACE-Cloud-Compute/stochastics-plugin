@@ -47,7 +47,8 @@ def study(tmp_path_factory) -> dict[str, Any]:
     root = tmp_path_factory.mktemp("study-export")
     store = root / "stores"
     out: dict[str, Any] = {"store": store, "arms": {}}
-    for arm, name, warm in (("sop-v1", "sop-v1", True), ("sop-v2", "sop-v2", True), ("sop-v1", "sop-v1-dry", False)):
+    for arm, name, warm in (("sop-v1", "sop-v1", True), ("sop-v2", "sop-v2", True), ("sop-v1", "sop-v1-dry", False),
+                            ("sop-v2plus", "sop-v2plus", True)):
         folder = write_bundle(root / "bundles", arm=arm, shg=True, name=name, temperature=warm)
         write_bundle_index(folder)
         target = store / "FFRD" / DATA / "bundles" / name
@@ -56,8 +57,9 @@ def study(tmp_path_factory) -> dict[str, Any]:
             shutil.copyfile(folder / entry["path"], target / entry["path"])
         shutil.copyfile(folder / ".files.json", target / ".files.json")
         bundle = read_study_bundle(folder)
-        recipe = compose_study_recipe(bundle, layout="naive", grid=GRID_DECLARATION, master_seed=SEED,
-                                      events=6).recipe
+        # The SOP v2+ arm's parametric events lie in Poisson years: it takes years, not an event count.
+        size = {"years": 20} if arm == "sop-v2plus" else {"events": 6}
+        recipe = compose_study_recipe(bundle, layout="naive", grid=GRID_DECLARATION, master_seed=SEED, **size).recipe
         written = store / "FFRD" / OUTPUT / "recipes" / name
         write_recipe(written, recipe)
         (written / DIRECTORY_INDEX).write_bytes(canonical_json(directory_index(written)))
@@ -252,8 +254,8 @@ def test_storms_csv_measures_centres_from_the_bundles_region(study, tmp_path: Pa
      ConfigurationError, "dss_include_temperature"),
     ("sop-v2", ["dss-precipitation"], {"temperature_source": "event-lapse", "bundle": "none"}, ConfigurationError,
      "event-lapse' transposes"),
-    ("sop-v1", ["hms-grid"], {"temperature_source": "event-lapse"}, ConfigurationError, "SOP v2"),
-    ("sop-v1-dry", ["hms-grid"], {"temperature_source": "event-lapse"}, ConfigurationError, "SOP v2"),
+    ("sop-v1", ["hms-grid"], {"temperature_source": "event-lapse"}, ConfigurationError, "this bundle is sop-v1"),
+    ("sop-v1-dry", ["hms-grid"], {"temperature_source": "event-lapse"}, ConfigurationError, "this bundle is sop-v1"),
 ])
 def test_refusals(study, tmp_path: Path, arm: str, formats: list[str], options: dict[str, Any], error: type,
                   match: str) -> None:
@@ -262,3 +264,50 @@ def test_refusals(study, tmp_path: Path, arm: str, formats: list[str], options: 
                          extra_inputs=options.pop("extra_inputs", ()), **options)
     with pytest.raises(error, match=match):
         _run(document, study, tmp_path / "work")
+
+
+def _v2plus_catalog(arm: dict[str, Any]) -> Any:
+    """The SOP v2+ recipe's catalog: the bundle's law catalog re-rated to the parametric parent's rate."""
+    from stochastics.recipe.study import _law_catalog
+
+    record = arm["recipe"].manifest.configuration["study_recipe"]
+    rate = float(record["parametric"]["parent"]["arrival_rate"])
+    catalog = _law_catalog(arm["bundle"]).with_arrival_rate(rate, "user_specified")
+    assert catalog.content_fingerprint == arm["recipe"].manifest.inputs["catalog_fingerprint"]
+    return catalog
+
+
+def test_a_v2plus_events_dss_is_its_scaled_storm_times_its_multiplier_with_its_own_temperature(study, tmp_path):
+    import dataclasses
+
+    from stochastics.exports.dss import export_event
+    from stochastics.transposition.kernels import ResponseKernels
+
+    # Arrange
+    arm = study["arms"]["sop-v2plus"]
+    bundle, recipe = arm["bundle"], arm["recipe"]
+    events = recipe.events()
+    multiplier = float(events["multiplier"][EVENT_ROW])
+    assert int(events["status"][EVENT_ROW]) == 0 and multiplier != 1.0
+    document = _document("sop-v2plus", ["dss-precipitation", "hms-grid"], "v2plus", temperature_source="event-lapse")
+
+    # Act
+    (outcome,) = _run(document, study, tmp_path / "work")
+
+    # Assert: the storm scaled for its move, then by the event's multiplier (float64, one binary32 cast on write),
+    # followed by the event's own lapse-adjusted temperature on the parametric fit's catalog.
+    grids, storm_index = _scaled_grids(arm)
+    grids = dataclasses.replace(grids, values=grids.values * multiplier)
+    geometry = bundle.geometry
+    kernels = ResponseKernels(_v2plus_catalog(arm), geometry.watershed, geometry.region,
+                              list(geometry.sub_basins)).prepare()
+    expected = export_event(tmp_path / "expected.dss", recipe, kernels, bundle.temperature,
+                            event_id=int(events["event_index"][EVENT_ROW]), precipitation=grids, area_name=AREA,
+                            elevation=bundle.elevation, lapse_rate=bundle.lapse_rate)
+    name = _runner_name(arm, storm_index)
+    ours = _cells(_folder(study, "v2plus") / "dss-precipitation" / f"{name}.dss")
+    assert set(ours) == set(_cells(expected.path))
+    for pathname, values in _cells(expected.path).items():
+        np.testing.assert_array_equal(ours[pathname], values, err_msg=pathname)
+    assert outcome.summary["dss"]["multiplier"] == multiplier
+    assert outcome.summary["qualification"] == "hms-runner-confirmed"
