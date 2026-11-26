@@ -96,7 +96,8 @@ exports events of a normalized catalog.
 Every run that writes a file HEC-HMS reads records a `qualification` in its run report:
 
 - `"hms-runner-confirmed"`: `storms-csv`, `hms-grid`, `hms-met` and `dss-precipitation` under
-  `storm_naming: hms-runner` with `storm_center_unit: metre`, the DSS only with `dss_include_temperature`. A live run confirmed these files: hms-runner 6ebfd39 with HEC-HMS 4.13 on the Duwamish
+  `storm_naming: hms-runner` with `storm_center_unit: metre`, the DSS only with its temperature
+  (`dss_include_temperature`, or `temperature_source: event-lapse`). A live run confirmed these files: hms-runner 6ebfd39 with HEC-HMS 4.13 on the Duwamish
   model, 25 November 2026. Every sub-basin's precipitation equalled the storm moved by the recorded shift, and the
   reversed shift missed by inches. The run confirmed the storm-centre keys in metres, the shift convention,
   `NORMALIZE` on the temperature block, the basin and control names, the grid file's line 1 (`hms-4.13`) and the
@@ -159,6 +160,33 @@ Refused:
 - `basin_path_template` together with `basin_file_index`;
 - `numbering: exported` with an `event_number_offset`, or in a `recipe_slices` run (one job's slice cannot rank the
   run's routed events).
+
+## From a study bundle: storms scaled per event, and the v2 temperature
+
+A recipe composed from a study bundle (`sample-events` with `transposition_generator: study-recipe`) is exported
+from that bundle. Give it as the `study_bundle` input (kind `study-bundle`, the arm's folder with its bundle index).
+It replaces `catalog`, `normalization_record`, `normal_grid`, `source_catalog`, `watershed` and
+`transposition_domain`, and each of those is refused beside it.
+
+- **The bundle must be the recipe's.** Its files' SHA-256 must equal those the recipe's `study_recipe` record lists,
+  and its catalog (`study_catalog`) must be the catalog the recipe was decided on.
+- **Each event's precipitation** is its catalog storm scaled cell by cell for its own move, by the isopercentile
+  ratio of the bundle's normal grid (`normalized_shg_grids`). The storm comes from the AORC chunks
+  (`dss_grid_source: aorc-cache`) or from the bundle's unadjusted source catalog (`catalog`: the `catalog/*.catalog`
+  file whose fingerprint the normalization record names). The package applies the ratio, so HEC-HMS gets no bias
+  grid: set `hms_applies_bias_grid: false`, and `hms-bias-grid` is refused. A storm that moves cells off the normal
+  grid is refused unless `normalization_outside_grid: unit_ratio` leaves them unscaled.
+- **The storm centres** of `storms.csv` are measured from the bundle's placement region (its anchor cell).
+- **`temperature_source`** chooses the temperature in each event's DSS:
+  - `catalog-storm` (the default; SOP v1): with `dss_include_temperature`, the storm's AORC temperature.
+  - `event-lapse` (SOP v2): the event's own daily temperature, moved to its placement and, when the study adjusted
+    it, lapse-adjusted by the bundle's elevation grid and lapse rate (`stochastics.exports.dss.export_event`). The
+    records follow the precipitation in the event's DSS, F part `EVENT<event_index>`, and the event grid's
+    temperature block names them. It needs the study bundle and `storm_naming: hms-runner`, and refuses
+    `dss_include_temperature`.
+
+The live Duwamish run confirmed this route: one scaled DSS per event, no bias grid, and a v2 event's own temperature
+read by HEC-HMS. A run of it records `"qualification": "hms-runner-confirmed"`.
 
 ## Files other FFRD plugins read
 

@@ -4,6 +4,11 @@
 Sixteen storms over four years on a 10 x 10 grid of 1 km cells, each a 12-hour block over the whole grid with four
 days of temperature; a 2 x 2 watershed of two sub-basins in a whole-grid domain; seasonal weights, a monthly lapse rate
 and an elevation grid for SOP v2.
+
+``write_bundle(..., shg=True)`` writes the bundle an exporter scales storms from: the same layout on the 4-km SHG
+grid, with storms in millimetres on the AORC lattice (whole counts of the archive's scale factor). The catalog is
+truly normalized (``stochastics.normalization.normalize_catalog``), and its unadjusted source catalog sits beside it
+under ``catalog/``.
 """
 
 from __future__ import annotations
@@ -49,14 +54,26 @@ def grid() -> Grid:
     return Grid(0.0, 0.0, 1000.0, 1000.0, rows=ROWS, columns=COLUMNS, crs="EPSG:5070")
 
 
+AORC_SCALE = 0.10000000149011612
+"""The AORC archive's precipitation scale factor, millimetres per count."""
+
+
+def shg_grid() -> Grid:
+    """The SHG fixture's catalog grid: 4-km SHG cells from a whole SHG cell."""
+    return Grid(-1_952_000.0, 2_920_000.0, 4000.0, 4000.0, rows=ROWS, columns=COLUMNS, crs="EPSG:5070")
+
+
 def storm_dates() -> list[datetime]:
     """Sixteen storm starts over the water years 1990 to 1993, four a year, in date order."""
     first = datetime(1989, 10, 20, 6)
     return [first + timedelta(days=int(d)) for d in np.linspace(0, 1400, STORMS).round()]
 
 
-def _storms(seed: int, footprint_rows: int = ROWS) -> list[StormBlock]:
-    """Each storm a block over the grid's first ``footprint_rows`` rows, heavier toward its own random centre."""
+def _storms(seed: int, footprint_rows: int = ROWS, lattice: bool = False) -> list[StormBlock]:
+    """Each storm a block over the grid's first ``footprint_rows`` rows, heavier toward its own random centre.
+
+    With ``lattice`` every value is the binary32 depth of a whole count of AORC millimetres.
+    """
     rng = np.random.default_rng(seed)
     rows, columns = np.mgrid[0:footprint_rows, 0:COLUMNS]
     out = []
@@ -65,6 +82,8 @@ def _storms(seed: int, footprint_rows: int = ROWS) -> list[StormBlock]:
         shape = np.exp(-((rows - r) ** 2 + (columns - c) ** 2) / 8.0)
         hours = rng.gamma(2.0, 0.05 * (1 + j % 5), size=(STEPS, 1, 1))
         block = (hours * shape[None, :, :]).astype(np.float32)
+        if lattice:
+            block = (np.round(40.0 * block) * AORC_SCALE).astype(np.float32)
         out.append(StormBlock(start, block, footprint_row=0, footprint_column=0, source_row=int(r),
                               source_column=int(c), source_basin_average_depth=float(block.sum(axis=0).mean())))
     return out
@@ -83,25 +102,51 @@ def _masks(whole_basin: bool = False) -> dict[str, tuple[np.ndarray, np.ndarray,
 
 
 def write_bundle(root: Path, *, arm: str = "sop-v2", seed: int = 3, lapse: bool = True, codec: str = "float32",
-                 name: str | None = None, footprint_rows: int = ROWS, whole_basin: bool = False) -> Path:
+                 name: str | None = None, footprint_rows: int = ROWS, whole_basin: bool = False,
+                 shg: bool = False, temperature: bool = True) -> Path:
     """Write a study bundle under ``root`` (in ``root / name``, by default ``root / arm``); return its folder.
 
     ``footprint_rows`` limits every storm to the grid's first rows; ``whole_basin`` writes the study geometry of a
-    basin without sub-basins (one ``Whole basin`` member, the watershed itself).
+    basin without sub-basins (one ``Whole basin`` member, the watershed itself); ``shg`` writes the truly normalized
+    bundle on the SHG grid (see the module notes); ``temperature`` False writes the blob without temperature (float32
+    codec only).
     """
     folder = root / (name or arm)
     tables = folder / "out" / "rainfall"
     tables.mkdir(parents=True)
     (folder / "catalog").mkdir()
-    storms = _storms(seed, footprint_rows)
+    g = shg_grid() if shg else grid()
+    storms = _storms(seed, footprint_rows, lattice=shg)
     provenance = BlobProvenance(selection="the study-recipe fixture")
     plain = root / f"{name or arm}-plain.catalog"
-    write_blob(plain, grid(), storms, 4.0, provenance=provenance, duration_hours=12.0, time_separation_hours=24.0)
+    rows, columns = np.mgrid[0:ROWS, 0:COLUMNS]
+    depths = 10.0 + 0.2 * rows + 0.1 * columns
+    normal = NormalGrid(g, depths, 72.0, 0.01, "in", source="fixture Atlas 14")
+    normalized_record = None
+    if shg:
+        from stochastics.catalog.blob import load_blob, write_catalog_blob
+        from stochastics.normalization import normalize_catalog
+
+        source = folder / "catalog" / f"fixture-{arm}.source.catalog"
+        write_blob(source, g, storms, 4.0, provenance=provenance, duration_hours=12.0, time_separation_hours=24.0)
+        result = normalize_catalog(load_blob(source)[0], normal, applied_by="stochastics")
+        write_catalog_blob(result.catalog, plain, provenance=provenance)
+        normalized_record = result.record
+    else:
+        write_blob(plain, g, storms, 4.0, provenance=provenance, duration_hours=12.0, time_separation_hours=24.0)
     rng = np.random.default_rng(seed + 1)
     blocks = [270.0 + 10.0 * rng.random((DAYS, footprint_rows, COLUMNS)) for _ in storms]
     blob_name = f"fixture-{arm}.normalized.catalog"
     warm = folder / "catalog" / blob_name if codec == "float32" else root / f"{name or arm}-warm.catalog"
-    header = add_blob_temperature(plain, warm, TemperatureLayout(6, DAYS, (DAYS,) * STORMS), blocks)
+    if temperature:
+        header = add_blob_temperature(plain, warm, TemperatureLayout(6, DAYS, (DAYS,) * STORMS), blocks)
+    else:
+        import shutil
+
+        from stochastics.catalog.blob import read_blob_header
+
+        shutil.copyfile(plain, warm)
+        header = read_blob_header(warm)
     if codec != "float32":  # the study step's compressed blob: temperature added to the float32 form, then recoded
         header = recode_blob(warm, folder / "catalog" / blob_name, codec=codec)
     v2 = arm == "sop-v2"
@@ -113,13 +158,11 @@ def write_bundle(root: Path, *, arm: str = "sop-v2", seed: int = 3, lapse: bool 
                 "storm_weights": weights_name}
     (tables / "recipe.json").write_text(json.dumps(resolved, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     (folder / "normal-grid").mkdir()
-    rows, columns = np.mgrid[0:ROWS, 0:COLUMNS]
-    depths = 10.0 + 0.2 * rows + 0.1 * columns
     np.savez(folder / "normal-grid" / "atlas14-100.npz", values=depths, gaps=np.zeros((ROWS, COLUMNS), dtype=bool))
-    normal = NormalGrid(grid(), depths, 72.0, 0.01, "in", source="fixture Atlas 14")
-    record = IsopercentileNormalization("stochastics", "destination_over_source", normal.fingerprint,
-                                        "fixture Atlas 14", "", 72.0, 0.01, "in", "a" * 64, "b" * 64,
-                                        header.content_fingerprint, "c" * 64)
+    record = normalized_record or IsopercentileNormalization(
+        "stochastics", "destination_over_source", normal.fingerprint, "fixture Atlas 14", "", 72.0, 0.01, "in",
+        "a" * 64, "b" * 64, header.content_fingerprint, "c" * 64)
+    assert record.normalized_catalog_fingerprint == header.content_fingerprint
     normalized = {"catalog": blob_name, "normal_grid": "atlas14-100", "normalization": record.to_dict()}
     (tables / "normalized_catalog.json").write_text(json.dumps(normalized, indent=1) + "\n", encoding="utf-8")
     if v2:
@@ -135,7 +178,7 @@ def write_bundle(root: Path, *, arm: str = "sop-v2", seed: int = 3, lapse: bool 
         (tables / "met_lapse_rate.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
         (folder / "elevation").mkdir()
         terrain = 100.0 + 40.0 * np.add.outer(np.arange(ROWS), np.arange(COLUMNS)).astype(np.float64)
-        elevation_from_array(terrain, grid(), units="m", source="fixture terrain").save(
+        elevation_from_array(terrain, g, units="m", source="fixture terrain").save(
             folder / "elevation" / "elevation-0123456789abcdef01234567.npz")
         exact = LapseRate.monthly([r / 1000.0 for r in LAPSE_K_PER_KM], units="K/m")
         (folder / "elevation" / "lapse-0123456789abcdef01234567.json").write_text(json.dumps(exact.to_dict()),

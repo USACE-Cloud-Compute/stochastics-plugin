@@ -65,6 +65,22 @@ storm is written and ``hms-bias-grid`` stages the normal grid unscaled. ``requir
 run whose ``hms_applies_bias_grid`` would apply the ratio twice or never, and a normalized catalog without its
 record is refused for DSS.
 
+A study bundle (``study_bundle``, kind ``study-bundle``: the Stochastics study runner's arm folder, read with
+``stochastics.recipe.study.read_study_bundle``) replaces the catalog-binding inputs for a recipe composed from it
+(``sample-events`` ``transposition_generator: study-recipe``). The recipe's ``configuration.study_recipe`` record lists
+the bundle files it was composed from, and the bundle given must be that one; its catalog is the recipe's
+(``study_catalog``). The bundle's normalization record and normal grid scale each event's storm for its own move
+(``applied_by: stochastics``: no bias grid), its basin geometry gives the placements and the storm-centre anchor, and
+its unadjusted source catalog (``catalog/*.catalog``, found by the record's fingerprint) serves ``dss_grid_source:
+catalog``. A study recipe exported without its bundle is refused, as are the ``catalog``, ``normalization_record``,
+``normal_grid``, ``source_catalog``, ``watershed`` and ``transposition_domain`` inputs beside it.
+
+``temperature_source`` chooses the temperature an event's DSS holds: ``catalog-storm`` (SOP v1; with
+``dss_include_temperature``, the storm's AORC temperature) or ``event-lapse`` (SOP v2: the event's own temperature,
+transposed to its placement and lapse-adjusted, ``stochastics.exports.dss.export_event``, F part
+``EVENT<event_index>``). ``event-lapse`` needs the study bundle and ``storm_naming: hms-runner`` (one storm per
+event), and the event grid's temperature block names those records.
+
 The time and grid arithmetic is Stochastics': ``stochastics.identity.datetime_from_ticks`` (the recipe's
 ``event_start``), ``stochastics.exports.dss.storm_stamps`` and ``storm_grid_start`` (the first record's stamp and the
 grid start of the time shift), ``stochastics.archive.mirror.extract.grid_lower_left_cell`` and
@@ -183,6 +199,9 @@ It covers ``CONFIRMED_FORMATS`` under ``storm_naming: hms-runner`` (which requir
 block, the basin and control names and their fixed lines, the grid file's line 1, and the per-event storm DSS with
 its own temperature. A run that adds any other HEC-HMS format is ``QUALIFICATION`` and lists those formats."""
 
+# The per-event temperature (temperature_source event-lapse) is part of the confirmed route: the live v2 event's
+# DSS held its own daily temperature records (F part EVENT1), and HEC-HMS's sub-basin air temperature correlated
+# 0.957 with them.
 CONFIRMED_FORMATS = ("storms-csv", "hms-grid", "hms-met", "dss-precipitation")
 """The formats the live hms-runner run confirmed. ``hms-bias-grid`` is not among them: the bias-grid rule was
 confirmed live, but the file it needs is a GeoTIFF of the normal grid, which this format does not write."""
@@ -304,16 +323,23 @@ def _precheck_hms_runner(attributes: dict[str, Any], formats: list[str]) -> None
     if attributes["numbering"] == "exported" and "event_number_offset" in attributes:
         raise ConfigurationError("numbering 'exported' numbers the routed events from 1; event_number_offset "
                                  "applies to 'event-index' only.")
+    if attributes["temperature_source"] == "event-lapse":
+        if attributes["storm_naming"] != "hms-runner":
+            raise ConfigurationError("temperature_source 'event-lapse' gives every event its own temperature, so every "
+                                     "event is a storm of its own: set storm_naming 'hms-runner'.")
+        if attributes["dss_include_temperature"]:
+            raise ConfigurationError("temperature_source 'event-lapse' writes the event's own temperature; "
+                                     "dss_include_temperature adds the storm's AORC temperature: leave it false.")
     if attributes["storm_naming"] != "hms-runner":
         if attributes["grid_scope"] == "event":
             raise ConfigurationError("grid_scope 'event' names the grid after the event's storm: it needs "
                                      "storm_naming 'hms-runner'.")
         return
     if "hms-grid" in formats:
-        if not attributes["dss_include_temperature"]:
+        if not attributes["dss_include_temperature"] and attributes["temperature_source"] != "event-lapse":
             raise ConfigurationError("hms-runner's meteorologic model needs exactly one gridded temperature block per "
-                                     "storm, named after it: set dss_include_temperature true, so the event's DSS and "
-                                     "grid carry its temperature.")
+                                     "storm, named after it: set dss_include_temperature true (or temperature_source "
+                                     "'event-lapse'), so the event's DSS and grid carry its temperature.")
         if attributes["grid_schema"] != "hms-4.13":
             raise ConfigurationError("hms-runner overwrites lines 0 and 1 of the grid file with the Grid Manager name; "
                                      "set grid_schema 'hms-4.13', whose line 1 is that name, or the Version line is "
@@ -438,6 +464,7 @@ class _Study:
     _loaded: dict[str, Any] = field(default_factory=dict)
     row: int | None = None
     first_job_number: int | None = None
+    bundle: Any = None
 
     @property
     def attributes(self) -> dict[str, Any]:
@@ -560,7 +587,11 @@ class _Study:
         storm_paths = ["storm.dss"] * count if runner else self.storm_file_names()
         storm_types = ["1"] * count if runner else None
         if "watershed_anchor" not in self._loaded:
-            self._loaded["watershed_anchor"] = watershed_anchor(self.context, self.catalog)
+            if self.bundle is not None:
+                region = self.region()
+                self._loaded["watershed_anchor"] = (region.anchor_row, region.anchor_column)
+            else:
+                self._loaded["watershed_anchor"] = watershed_anchor(self.context, self.catalog)
         options: dict[str, Any] = {"watershed_anchor": self._loaded["watershed_anchor"]}
         if a["storm_center_rule"] == "grid-center-minus-offset":
             options["storm_centers"] = self.storm_centers()
@@ -669,6 +700,8 @@ class _Study:
 
     def source_catalog(self) -> tuple[Any, Any]:
         """The unadjusted catalog a normalized catalog was produced from: the ``source_catalog`` input, checked."""
+        if "source_catalog" not in self._loaded and self.bundle is not None:
+            self._loaded["source_catalog"] = _bundle_source_catalog(self.bundle, self.normalization)
         if "source_catalog" not in self._loaded:
             catalog, _, data_valid = load_catalog(_required_input(self.context, "source_catalog"))
             expected = self.normalization.source_catalog_fingerprint
@@ -681,6 +714,8 @@ class _Study:
 
     def normal_grid(self) -> Any:
         """The record's normal grid, read from the ``normal_grid`` raster onto the catalog grid and checked."""
+        if "normal_grid" not in self._loaded and self.bundle is not None:
+            self._loaded["normal_grid"] = self.bundle.normal_grid  # its fingerprint checked by read_study_bundle
         if "normal_grid" not in self._loaded:
             from stochastics.normalization import read_normal_grid
 
@@ -703,8 +738,31 @@ class _Study:
     def region(self) -> Any:
         """The valid placements of the watershed and transposition_domain inputs on the catalog (bound once)."""
         if "region" not in self._loaded:
-            self._loaded["region"] = bind_geometry(self.context, (self.catalog, self.data_valid)).region
+            self._loaded["region"] = (self.bundle.geometry.region if self.bundle is not None else
+                                      bind_geometry(self.context, (self.catalog, self.data_valid)).region)
         return self._loaded["region"]
+
+    def kernels(self) -> Any:
+        """The recipe's kernels from the study bundle: its catalog (``study_catalog``) over its basin geometry."""
+        if "kernels" not in self._loaded:
+            from stochastics.recipe.study import study_catalog
+            from stochastics.transposition.kernels import ResponseKernels
+
+            geometry = self.bundle.geometry
+            with refusals("the study's kernels"):
+                catalog = study_catalog(self.bundle, self.recipe.manifest.grid.unit_system)
+                self._loaded["kernels"] = ResponseKernels(catalog, geometry.watershed, geometry.region,
+                                                          list(geometry.sub_basins)).prepare()
+        return self._loaded["kernels"]
+
+    def event_temperature_pathname(self, event: _Event, storm_index: int) -> str:
+        """The first DSS pathname of the event's own temperature, as ``export_event`` writes it."""
+        months = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+        start = self.bundle.temperature.block_start(storm_index)
+        size_km = round(self.catalog.grid.cell_width / 1000.0)
+        label = f"{start.day:02d}{months[start.month - 1]}{start.year:04d}"
+        area = self.attributes["dss_area_name"].upper()
+        return f"/SHG{size_km}K/{area}/TEMPERATURE/{label}:0000/{label}:2400/EVENT{event.index}/"
 
     def displacement(self, event: _Event) -> tuple[int, int]:
         """How far the event's placement moves its storm (``storm_displacement`` over the bound placement region)."""
@@ -885,8 +943,12 @@ def _event_grid(study: _Study, target: Path, event: _Event) -> list[str]:
     first = dss.storm_stamps(storm.storm_date, 1)[0]
     with refusals("the .grid records"):
         precipitation = [dss.grid_pathname("precipitation", first, a["dss_area_name"], version=a["dss_version"])]
-        temperature = ([dss.grid_pathname("temperature", first, a["dss_area_name"], version=a["dss_version"])]
-                       if a["dss_include_temperature"] else None)
+        if a["temperature_source"] == "event-lapse":
+            temperature = [study.event_temperature_pathname(event, storm_index)]
+        elif a["dss_include_temperature"]:
+            temperature = [dss.grid_pathname("temperature", first, a["dss_area_name"], version=a["dss_version"])]
+        else:
+            temperature = None
         records = hms_grid.storm_grid_records([name], precipitation_pathnames=precipitation,
                                               temperature_pathnames=temperature, storm_centers=[(float(x), float(y))],
                                               dss_directory=a["grid_dss_directory"])
@@ -1122,10 +1184,13 @@ def _dss(study: _Study, target: Path, event: _Event) -> list[str]:
     temperature = _temperature(study, storm_index) if a["dss_include_temperature"] else None
     numbers = {"rank": int(rank), "duration_hours": study.duration_hours} if layout == "storm-cloud" else {}
     runner_name = study.runner_storm_name(event) if a["storm_naming"] == "hms-runner" else None
-    with refusals("the SHG grids of the storm"):
-        path = dss.export_storm(target, area_name=a["dss_area_name"], precipitation=grids, temperature=temperature,
-                                layout=layout, version=a["dss_version"], **numbers)
-    if runner_name is not None:
+    if a["temperature_source"] == "event-lapse":
+        path = _event_lapse_dss(study, target / f"{runner_name}.dss", event, grids)
+    else:
+        with refusals("the SHG grids of the storm"):
+            path = dss.export_storm(target, area_name=a["dss_area_name"], precipitation=grids,
+                                    temperature=temperature, layout=layout, version=a["dss_version"], **numbers)
+    if runner_name is not None and path.name != f"{runner_name}.dss":
         # hms-runner copies the file storms.csv names and filters the grids on that name.
         renamed = path.with_name(f"{runner_name}.dss")
         path.replace(renamed)
@@ -1142,15 +1207,56 @@ def _dss(study: _Study, target: Path, event: _Event) -> list[str]:
                                   version=a["gage_version"], interval_hours=int(a["gage_interval_hours"]))
         written.append(gages.name)
     context.summary["dss"] = {"storm_index": storm_index, "file": path.name, "steps": int(grids.steps),
-                              "grid_source": a["dss_grid_source"], "temperature": temperature is not None,
+                              "grid_source": a["dss_grid_source"],
+                              "temperature": temperature is not None or a["temperature_source"] == "event-lapse",
+                              "temperature_source": a["temperature_source"],
                               "normalized_by": None if study.normalization is None else
                               study.normalization.applied_by}
     return written
 
 
+def _check_event_lapse(attributes: dict[str, Any], bundle: Any) -> None:
+    """Refuse ``temperature_source: event-lapse`` without a SOP v2 study bundle whose catalog carries temperature.
+
+    Checked once, before any format: the event grid names the event's temperature records and the DSS writes them.
+    """
+    if attributes["temperature_source"] != "event-lapse":
+        return
+    if bundle is None:
+        raise ConfigurationError("temperature_source 'event-lapse' transposes the study's temperature: give the "
+                                 "study_bundle input.", data_source=BUNDLE_INPUT)
+    if bundle.arm != "sop-v2":
+        raise ConfigurationError(f"temperature_source 'event-lapse' is SOP v2's per-event temperature; this bundle is "
+                                 f"{bundle.arm}, whose events take the storm's own temperature (catalog-storm).",
+                                 data_source=BUNDLE_INPUT)
+    if bundle.temperature is None:
+        raise ConfigurationError("temperature_source 'event-lapse' transposes the study's temperature blocks, and "
+                                 "this bundle's catalog carries no temperature.", data_source=BUNDLE_INPUT)
+
+
+def _event_lapse_dss(study: _Study, path: Path, event: _Event, grids: Any) -> Path:
+    """Write the event's DSS through ``export_event``: its storm's precipitation, then its own temperature."""
+    dss = engine_module("dss-precipitation")
+    bundle, a = study.bundle, study.attributes
+    lapse = bool(_study_record(study.recipe)["temperature"]["lapse_adjusted"])
+    with refusals("the event's DSS"):
+        written = dss.export_event(path, study.recipe, study.kernels(), bundle.temperature, event_id=event.index,
+                                   precipitation=grids, area_name=a["dss_area_name"],
+                                   elevation=bundle.elevation if lapse else None,
+                                   lapse_rate=bundle.lapse_rate if lapse else None, version=a["dss_version"])
+    study.context.summary["event_temperature"] = {"records": len(written.temperature), "lapse_adjusted": lapse,
+                                                  "first": written.temperature[0]}
+    return written.path
+
+
 def _bias_grid(study: _Study, target: Path) -> list[str]:
     """Stage the normal grid HEC-HMS applies as its bias grid: the very file the catalog was normalized with."""
     normalization = engine_module("hms-bias-grid")
+    if study.bundle is not None:
+        raise ConfigurationError("hms-bias-grid stages a normal grid for HEC-HMS to apply as its bias grid. A study "
+                                 "bundle's catalog is scaled by the package (applied_by stochastics), so HEC-HMS gets "
+                                 "no bias grid, and the bundle's normal grid (.npz) is not a file HEC-HMS reads.",
+                                 data_source="study_bundle")
     if study.normalization is None:
         raise ConfigurationError("hms-bias-grid stages the normal grid of a normalized catalog; declare its "
                                  "normalization_record.", data_source="normalization_record")
@@ -1161,6 +1267,85 @@ def _bias_grid(study: _Study, target: Path) -> list[str]:
     study.context.summary["hms_bias_grid"] = {"file": path.name,
                                               "sha256": study.normalization.normal_grid_file_sha256}
     return [path.name]
+
+
+BUNDLE_INPUT = "study_bundle"
+"""The study-bundle input (kind ``study-bundle``)."""
+
+BUNDLE_REPLACES = ("catalog", "normalization_record", "normal_grid", "source_catalog", "watershed",
+                   "transposition_domain")
+"""The inputs a study bundle replaces, refused beside it."""
+
+
+def _study_record(recipe: Any) -> dict[str, Any] | None:
+    """The recipe's ``configuration.study_recipe`` record, or None for a recipe not composed from a study bundle."""
+    from stochastics.recipe.study import STUDY_RECIPE
+
+    record = dict(recipe.manifest.configuration).get(STUDY_RECIPE)
+    return None if record is None else dict(record)
+
+
+def _read_bundle(context: ActionContext, recipe: Any) -> tuple[Any, Any, Any, Any, Path]:
+    """Read the study bundle and check it is the recipe's; return it, its catalog, header, validity and blob path."""
+    from stochastics.recipe.study import read_study_bundle, study_catalog
+
+    beside = [name for name in BUNDLE_REPLACES if name in context.inputs]
+    if beside:
+        raise ConfigurationError(f"The study_bundle input replaces the inputs {beside}: the bundle holds the catalog, "
+                                 "its normalization, the normal grid, the source catalog and the basin geometry.",
+                                 data_source=BUNDLE_INPUT)
+    record = _study_record(recipe)
+    if record is None:
+        raise ConfigurationError("The study_bundle input serves a recipe composed from it (sample-events "
+                                 "study-recipe); this recipe records no study composition.", data_source="recipe")
+    folder = context.input(BUNDLE_INPUT)
+    with reading_input(BUNDLE_INPUT):
+        bundle = read_study_bundle(folder)
+    if dict(record.get("bundle") or {}) != dict(bundle.files):
+        raise InputError("The study_bundle is not the bundle the recipe was composed from: its files' SHA-256 "
+                         "differ from those the recipe's study_recipe record lists.", data_source=BUNDLE_INPUT)
+    with refusals("the study catalog"):
+        expected = study_catalog(bundle, recipe.manifest.grid.unit_system).content_fingerprint
+    recorded = recipe.manifest.inputs.get("catalog_fingerprint")
+    if recorded is not None and recorded != expected:
+        raise InputError(f"The study bundle's catalog (content fingerprint {expected}) is not the catalog the recipe "
+                         f"was decided on ({recorded}).", data_source=BUNDLE_INPUT)
+    blob = next(key for key, value in bundle.files.items() if str(value).startswith("content_fingerprint:"))
+    catalog, header, data_valid = load_catalog(folder / blob)
+    context.summary["study_bundle"] = {"arm": bundle.arm, "files": dict(bundle.files)}
+    return bundle, catalog, header, data_valid, folder / blob
+
+
+def _bundle_source_catalog(bundle: Any, record: Any) -> tuple[Any, Any]:
+    """The unadjusted catalog a bundle's catalog was normalized from: its ``catalog/*.catalog`` of that fingerprint."""
+    from stochastics.catalog.blob import read_blob_header
+
+    expected = record.source_catalog_fingerprint
+    for path in sorted((bundle.root / "catalog").glob("*.catalog")):
+        with reading_input(BUNDLE_INPUT):
+            fingerprint = read_blob_header(path).content_fingerprint
+        if fingerprint == expected:
+            catalog, _, data_valid = load_catalog(path)
+            return catalog, data_valid
+    raise InputError(f"The study_bundle holds no source catalog of content fingerprint {expected} under catalog/; "
+                     "dss_grid_source 'catalog' scales that catalog's storms. Index the source catalog with the "
+                     "bundle, "
+                     "or use dss_grid_source 'aorc-cache'.", data_source=BUNDLE_INPUT)
+
+
+def _bundle_normalization(context: ActionContext, bundle: Any) -> Any:
+    """The bundle's normalization record, applied exactly once (``require_single_application``)."""
+    record = bundle.normalization
+    if record is None:
+        return None
+    engine_module("normalized-dss")
+    from stochastics.normalization import require_single_application
+
+    with refusals("the normalization of the HEC-HMS run"):
+        require_single_application(record, hms_applies_bias=bool(context.attributes["hms_applies_bias_grid"]))
+    context.summary["normalization"] = {"applied_by": record.applied_by, "source": BUNDLE_INPUT,
+                                        "hms_applies_bias_grid": context.attributes["hms_applies_bias_grid"]}
+    return record
 
 
 def _normalization(context: ActionContext, catalog: Any) -> Any:
@@ -1374,12 +1559,24 @@ def run(context: ActionContext) -> None:
         if realization:
             raise ConfigurationError(f"Formats {realization} read every row of a realization; export them from the "
                                      "whole recipe input, not from one event job's slice.", data_source="recipe_slices")
-    catalog, header, data_valid = load_catalog(context.input("catalog"))
-    recorded = recipe.manifest.inputs.get("catalog_fingerprint")
-    if recorded is not None and recorded != catalog.content_fingerprint:
-        raise InputError(f"The catalog (content fingerprint {catalog.content_fingerprint}) is not the catalog the "
-                         f"recipe was decided on ({recorded}).", data_source="catalog")
-    normalization = _normalization(context, catalog)
+    bundle = None
+    if BUNDLE_INPUT in context.inputs:
+        bundle, catalog, header, data_valid, blob_path = _read_bundle(context, recipe)
+        _check_event_lapse(a, bundle)
+        normalization = _bundle_normalization(context, bundle)
+    else:
+        _check_event_lapse(a, None)
+        if _study_record(recipe) is not None:
+            raise ConfigurationError("The recipe was composed from a study bundle (sample-events study-recipe): give "
+                                     "that bundle as the study_bundle input, whose catalog, normalization and normal "
+                                     "grid scale each event's storm.", data_source=BUNDLE_INPUT)
+        blob_path = context.input("catalog")
+        catalog, header, data_valid = load_catalog(blob_path)
+        recorded = recipe.manifest.inputs.get("catalog_fingerprint")
+        if recorded is not None and recorded != catalog.content_fingerprint:
+            raise InputError(f"The catalog (content fingerprint {catalog.content_fingerprint}) is not the catalog "
+                             f"the recipe was decided on ({recorded}).", data_source="catalog")
+        normalization = _normalization(context, catalog)
     root = context.output("event_products")
     if plan.rows is None or len(plan.rows) == 1:
         units = [(None if plan.rows is None else plan.rows[0], root)]
@@ -1388,8 +1585,8 @@ def run(context: ActionContext) -> None:
     summaries = []
     for row, directory in units:
         directory.mkdir(parents=True, exist_ok=True)
-        study = _Study(context, recipe, catalog, header, data_valid, context.input("catalog"), normalization,
-                       row=row, first_job_number=plan.first_job_number)
+        study = _Study(context, recipe, catalog, header, data_valid, blob_path, normalization,
+                       row=row, first_job_number=plan.first_job_number, bundle=bundle)
         summaries.append(_export(study, directory, formats))
     if len(units) == 1:
         context.summary.update(summaries[0])
@@ -1403,7 +1600,8 @@ def run(context: ActionContext) -> None:
         # The live run had the hms-runner names, storm centres in metres and each storm's temperature in its DSS.
         confirmed = a["storm_naming"] == "hms-runner" and a.get("storm_center_unit") == "metre"
         provisional = [f for f in hms if not (confirmed and f in CONFIRMED_FORMATS)
-                       or (f == "dss-precipitation" and not a["dss_include_temperature"])]
+                       or (f == "dss-precipitation" and not a["dss_include_temperature"]
+                           and a["temperature_source"] != "event-lapse")]
         context.summary["qualification"] = QUALIFICATION if provisional else CONFIRMED_QUALIFICATION
         if provisional:
             context.summary["provisional_formats"] = provisional
