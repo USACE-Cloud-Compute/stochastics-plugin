@@ -161,7 +161,7 @@ ENGINE_EXPORTERS: dict[str, tuple[str, tuple[str, ...]]] = {
     "ffrd-seeds": ("stochastics.exports.ffrd", ("write_seeds_json",)),
     "failure-elevations": ("stochastics.exports.ffrd", ("write_failure_elevations",)),
 }
-"""Export format to (Stochastics module, the public names the plugin calls, HYDRO issue)."""
+"""Export format to (Stochastics module, the public names the plugin calls)."""
 
 NORMALIZATION_EXPORTERS: dict[str, tuple[str, tuple[str, ...]]] = {
     "normalized-dss": ("stochastics.normalization", ("IsopercentileNormalization", "NormalizedCatalog",

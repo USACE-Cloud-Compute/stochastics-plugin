@@ -1,10 +1,8 @@
 # hms-mutator parity inventory
 
-What `hms-mutator-plugin` does, what `hms-runner` consumes from it, and where the Stochastics
-package (and the split design's materialization profiles) stands against each capability. The
-plugin that replaces it is `stochastics-plugin` (this repository). This page is read-only analysis;
-no behaviour here is a commitment. Stochastics is the seed authority (split design §9.1): nothing in
-the sampling sections below is reproduced unless the owner decides so.
+What `hms-mutator-plugin` does, what `hms-runner` consumes from it, and how `stochastics-plugin` (this repository)
+and the Stochastics package replace each capability. Stochastics is the seed authority: hms-mutator's random draws
+are not reproduced, only the files its consumers read.
 
 ## Sources and citation keys
 
@@ -17,58 +15,28 @@ Every claim cites `file:line` at the commit below. Paths are relative to the rep
 | SG | `seed-generator-plugin` (Go) | bedc5f7 |
 | SC | `storm-cloud-plugin` | d754419 |
 | S | Stochastics (`USACE-RMC/Stochastics`, package `src/stochastics`) | dacd4ba |
-| SD | Hydrologics `docs/superpowers/specs/2026-10-17-stochastics-split-design.md` | 31d16e35 |
-| PP | Hydrologics `docs/plans/2026-10-13-four-repo-program-plan.md` | 31d16e35 |
 | CS | `cc-standards` `standards.md` | cc50e8b |
-| P | this plugin (`stochastics-plugin`), row R10 only | the commit that adds `assemble-frequency` |
+| P | this plugin (`stochastics-plugin`), row HR10 only | the commit that adds `assemble-frequency` |
 
 Format behaviour marked "(probe)" was confirmed by running M's `hms/{met,grid,control,mca}.go`
 (standard library only) unchanged in a throwaway `golang:1.23-alpine` container on synthetic inputs;
 the probe outputs are quoted in the format specification.
 
-## Status on 25 November 2026
+## How each row was checked
 
-This section replaces the **Status** column of the capability tables below, which records 22 October 2026, for
-every row it names. A row not named here is unchanged. Each row is now checked in one of three ways:
+Each row's status names how it was checked:
 
-- **confirmed live**: a run of hms-runner 6ebfd39 with HEC-HMS 4.13-beta.6 on the Duwamish model (25 November 2026)
-  used the file, and its outputs were checked. In every event, every sub-basin's precipitation equalled the storm
-  moved by the recorded shift, to within 1e-14 in, and the reversed shift missed by 1.4 to 4.4 in.
+- **confirmed live**: a run of hms-runner 6ebfd39 with HEC-HMS 4.13-beta.6 on the Duwamish model used the file, and
+  its outputs were checked. In every event, every sub-basin's precipitation equalled the storm moved by the recorded
+  shift, to within 1e-14 in, and the reversed shift missed by 1.4 to 4.4 in.
 - **layout-verified**: a test writes the file and checks its bytes or its decoded structure against the reader's
   layout.
 - **read from source**: read from the cited code only.
 
 The run reports of `export-event` record the same distinction: `"qualification": "hms-runner-confirmed"` for
-`storms-csv`, `hms-grid`, `hms-met` and `dss-precipitation` under `storm_naming: hms-runner` with metre centres
-(the DSS with its temperature), and
-`provisional-hms-contract` for every other HEC-HMS export ([export-event](../guide/export-event.md)).
-
-| # | Now | Status | Checked |
-|---|---|---|---|
-| A1 | the actions `build-domain`, `build-catalog`, `prepare`, `sample-events`, `export-event`, `resample-catalog` and `assemble-frequency` | equal | layout-verified |
-| A2 | inputs named exactly, refused when absent (exit 3) | exceeds | layout-verified |
-| A3 | a store that is not connected S3 is refused (`SdkObjectStore`, exit 2); S3 operations retry transient failures | exceeds | layout-verified (`tests/test_storage.py`) |
-| A4, A5 | `export-event` `ffrd-seeds` writes the seed generator's `seeds.json` from the recipe's master seed. `sample-events` draws every event from the recipe's own streams and does not read that file | equal (layout and cadence; the values are Stochastics') | layout-verified ([seed-generator parity](seed-generator-parity.md)) |
-| A6 | `export-event` `ffrd-blocks` writes `blocks.json`, one block per synthetic year | equal | layout-verified |
-| A7, A8 | the exit-code registry 0 to 7 (`exit_codes.classify`), and the run report as the terminal record | exceeds | layout-verified |
-| B1 | `hms-met`: the precipitation and temperature grid names, the storm centre in the unit given (`storm_center_unit` has no default), and `Time Shift Method: NORMALIZE` on the precipitation block. hms-runner forces `NORMALIZE` on the temperature block itself | equal | confirmed live (metres; HEC-HMS accepts the runner's rewrite of the centre keys and the forced `NORMALIZE`) |
-| B2 | `hms-grid` with `grid_scope: event` and `grid_schema: hms-4.13`: the event's own precipitation and temperature blocks, then the model grid's other blocks (snow states, `-Normal`) | equal | confirmed live (line 1 survives the runner's rewrite of lines 0 and 1) |
-| B3 | `dss-precipitation`: one DSS per event named `e<NNNNNN>_<YYYYMMDD>`, with no "st", so the runner's upper-cased copy and grid filter find it | equal | confirmed live |
-| B4 | temperature: the storm's AORC temperature in the storm DSS (v1), or the event's own temperature (v2) | equal | confirmed live (v2: HEC-HMS's air temperature correlates 0.957 with the event's file) |
-| B5 | controls: not written; the runner takes `<basin_path before "_">.control` from the basin-file pairs, start and end on lines 6 and 8 | equal (no writer needed) | confirmed live |
-| B7 | the shift: `storms.csv` x, y minus the grid block's storm centre, +x east, +y north | equal | confirmed live |
-| B8 | basin files: `basin_file_index` turns the recipe's `basin_file` column into `basin_path`; the parameter set is the recipe's own draw | equal | layout-verified (the pairs' names confirmed live) |
-| C3 | storm centres in the catalog's CRS and the unit given; metres for SHG models | equal | confirmed live (Duwamish, metres) |
-| C9 | the antecedent state and parameter set, as recipe columns (`parameter_set`, `basin_file`) | exceeds | layout-verified |
-| R1 | `storms-csv`: exactly seven columns, no quoting | equal | confirmed live |
-| R2 | events picked by storm name (`CC_EVENT_IDENTIFIER`); one storm per event | equal | confirmed live |
-| R3 | `storm_path` `e<NNNNNN>_<YYYYMMDD>.dss` | equal | confirmed live |
-| R4 | the grid filter keeps the event's blocks and every `-Normal` block | equal | confirmed live |
-| R5 | `NORMALIZE` forced on the temperature block | equal | confirmed live |
-| R6 | basin `<basin-prefix>/<basin_path>.basin`, control `<control-prefix>/<date>.control` | equal | confirmed live |
-| R8 | the normalization ratio. On `applied_by: stochastics` the package scales each event's storm and no bias grid is written. On `hec_hms`, HEC-HMS applies depth(dest) = depth(src) x bias(dest) / bias(src) from a `Precipitation-Normal` GeoTIFF block | equal (`stochastics`); partial (`hec_hms`: `hms-bias-grid` stages the normal-grid input unchanged, so that input must already be a GeoTIFF) | confirmed live (both rules) |
-| R9 | outputs keyed by the event number | equal | confirmed live |
-| R10 | `assemble-frequency` reads the merged peak table | equal | confirmed live |
+`storms-csv`, `hms-grid`, `hms-met` and `dss-precipitation` under `storm_naming: hms-runner` with metre centres (the
+DSS with its temperature), and `provisional-hms-contract` for every other HEC-HMS export
+([export-event](../guide/export-event.md)).
 
 hms-runner exports excess precipitation for the first 72 hours only (it rewrites the control end), while the
 simulation, its flows and the peak tables cover the whole window (confirmed live on a 143-hour storm group).
@@ -110,63 +78,63 @@ plain `compute_simulation` (R `actions/ComputeSimulationAction.java:13-31`).
 
 ## Capability table
 
-Status is the Stochastics stack (package plus this plugin as of 2026-10-22) against the hms-mutator
+Status is the Stochastics stack (the package and this plugin at the commits above) against the hms-mutator
 behaviour: **exceeds**, **equal**, **partial**, **gap**. Size: S (days, formatting or plumbing),
 M (a module with tests and goldens), L (new data path or cross-repository contract).
 
 ### A. Plugin plumbing, seeds, exit behaviour
 
-| # | hms-mutator behaviour (evidence) | Stochastics equivalent | Status | Size, reason | Issue |
-|---|---|---|---|---|---|
-| A1 | Action dispatch by `a.Type`, seven types (M `main.go:38-337`) | none yet; actions `build-domain`, `build-catalog`, `prepare`, `sample-events`, `export-event`, `resample-catalog` planned (`CLAUDE.md`) | gap | M, six action shells over existing package calls | HYDRO-2369, HYDRO-4001..4006 |
-| A2 | Input lookup by substring of the data source name ("HMS Model", "seeds", "TranspositionRegion", "WatershedBoundary", "DSS Grid Cache"); for an extension, the last path whose value contains it wins (M `main.go:348-374`) | none (plugin) | gap | S, the plugin names inputs exactly instead | HYDRO-4005 |
-| A3 | Store access is S3 only; a non-S3 store returns empty bytes with a nil error (M `utils/shim.go:12-28`, `18-21`) | none (plugin; `cc-py-sdk` stores) | gap | S, must fail with exit 3 instead (CS `standards.md:232-246`) | HYDRO-4007 |
-| A4 | Seeds, form 1: input whose name contains `seeds`, one JSON object `{"seeds": {"hms-mutator": {"event_seed", "block_seed", "realization_seed"}}}`, missing key is an error (M `main.go:387-415`, M `utils/seeds.go:77-84`); this is what SG's per-event action writes (SG `internal/actions/realization-seed-generation-action.go:47-65`, SG `internal/compute/seed-generator-model.go:9-33`, `91-107`) | `random.split_cc_seed` (S `random.py:384-403`); recipe manifest `cc_seeds` and `stream_layout = "cc-per-event"` validated (S `recipe/model.py:318-321`, S `recipe/schema.py:68`); SD §9.3 defines the layout | partial | M, no generator emits `cc-per-event` rows yet; the folded name `{name}#{high}` is "nothing composes the name yet" (S `streams.py:196`) | HYDRO-4004 |
-| A5 | Seeds, form 2: JSON array of the same objects, one per event in event order, or a TileDB dense array with metadata `seed_columns` (M `utils/seeds.go:24-74`, `101-116`, `139-179`); written by SG's block action (SG `internal/compute/seed-generator-model.go:55-89`, SG `internal/actions/block-all-seed-generation-action.go:178-188`) | none | gap | S, batched `sample-events` per block reads the array form; TileDB form only if HEC requires it | HYDRO-4004 |
-| A6 | Blocks: `blocks.json` array `{realization_index, block_index, block_event_count, block_event_start, block_event_end}` (inclusive), or TileDB recordset (M `utils/blocks.go:18-24`, `31-81`) | recipe `block_id` column (SD §6.2) | partial | S, reader plus mapping to `realization_id`/`block_id` | HYDRO-4004 |
-| A7 | Exit behaviour: every error path logs and `return`s from `main`, so the process exits 0 on failure (M `main.go:41-62`, `122-158`, `339-345`); Go panics (index out of range, `Int31n(0)`) exit 2; `Get*OrFail` behaviour lives in `cc-go-sdk` (not in the reference set) | none (plugin) | gap | S, the plugin maps failures to the registry 0-7 (CS `standards.md:232-246`) | HYDRO-4007 |
-| A8 | "complete 100 percent" logged as the success marker (M `main.go:343-345`) | none (plugin) | gap | S, structured log plus terminal record (CS `standards.md` STD-PLG-012) | HYDRO-4007 |
+| # | hms-mutator behaviour (evidence) | Stochastics equivalent | Status |
+|---|---|---|---|
+| A1 | Action dispatch by `a.Type`, seven types (M `main.go:38-337`) | the actions `build-domain`, `build-catalog`, `prepare`, `sample-events`, `export-event`, `resample-catalog` and `assemble-frequency` | equal (layout-verified) |
+| A2 | Input lookup by substring of the data source name ("HMS Model", "seeds", "TranspositionRegion", "WatershedBoundary", "DSS Grid Cache"); for an extension, the last path whose value contains it wins (M `main.go:348-374`) | inputs named exactly, refused when absent (exit 3) | exceeds (layout-verified) |
+| A3 | Store access is S3 only; a non-S3 store returns empty bytes with a nil error (M `utils/shim.go:12-28`, `18-21`) | a store that is not connected S3 is refused (`SdkObjectStore`, exit 2); S3 operations retry transient failures | exceeds (layout-verified (`tests/test_storage.py`)) |
+| A4 | Seeds, form 1: input whose name contains `seeds`, one JSON object `{"seeds": {"hms-mutator": {"event_seed", "block_seed", "realization_seed"}}}`, missing key is an error (M `main.go:387-415`, M `utils/seeds.go:77-84`); this is what SG's per-event action writes (SG `internal/actions/realization-seed-generation-action.go:47-65`, SG `internal/compute/seed-generator-model.go:9-33`, `91-107`) | `export-event` `ffrd-seeds` writes the seed generator's `seeds.json` from the recipe's master seed. `sample-events` draws every event from the recipe's own streams and does not read that file | equal (layout and cadence; the values are Stochastics') (layout-verified ([seed-generator parity](seed-generator-parity.md))) |
+| A5 | Seeds, form 2: JSON array of the same objects, one per event in event order, or a TileDB dense array with metadata `seed_columns` (M `utils/seeds.go:24-74`, `101-116`, `139-179`); written by SG's block action (SG `internal/compute/seed-generator-model.go:55-89`, SG `internal/actions/block-all-seed-generation-action.go:178-188`) | `export-event` `ffrd-seeds` writes the seed generator's `seeds.json` from the recipe's master seed. `sample-events` draws every event from the recipe's own streams and does not read that file | equal (layout and cadence; the values are Stochastics') (layout-verified ([seed-generator parity](seed-generator-parity.md))) |
+| A6 | Blocks: `blocks.json` array `{realization_index, block_index, block_event_count, block_event_start, block_event_end}` (inclusive), or TileDB recordset (M `utils/blocks.go:18-24`, `31-81`) | `export-event` `ffrd-blocks` writes `blocks.json`, one block per synthetic year | equal (layout-verified) |
+| A7 | Exit behaviour: every error path logs and `return`s from `main`, so the process exits 0 on failure (M `main.go:41-62`, `122-158`, `339-345`); Go panics (index out of range, `Int31n(0)`) exit 2; `Get*OrFail` behaviour lives in `cc-go-sdk` (not in the reference set) | the exit-code registry 0 to 7 (`exit_codes.classify`), and the run report as the terminal record | exceeds (layout-verified) |
+| A8 | "complete 100 percent" logged as the success marker (M `main.go:343-345`) | the exit-code registry 0 to 7 (`exit_codes.classify`), and the run report as the terminal record | exceeds (layout-verified) |
 
 ### B. HEC-HMS file handling
 
-| # | hms-mutator behaviour (evidence) | Stochastics equivalent | Status | Size, reason | Issue |
-|---|---|---|---|---|---|
-| B1 | Reads the `.met` (CRLF only), rewrites precip grid name, storm centre X/Y, time shift and method; regroups blocks (M `hms/met.go:31-267`); format in §F1 | none (SD §7.6 `hms-grid-dss` profile names "the mutated `.met`") | gap | M, byte-identical writer plus HMS acceptance test | HYDRO-2363 |
-| B2 | Reads the `.grid`, keeps the header and all non-precipitation grids, emits exactly one precipitation grid (the selected storm) with `DSS File Name: data/Storm.dss` (M `hms/grid.go:42-259`); format in §F2 | none | gap | M, writer for the single-storm grid and for the catalog grid (see storm-cloud page) | HYDRO-2362 |
-| B3 | `Storm.dss`: byte copy of the selected storm's catalog DSS (path = "DSS Grid Cache" root + that grid's original `DSS File Name`, `\` -> `/`) to output "Storm DSS File" (M `main.go:126-148`, M `hms/grid.go:201-208`) | no DSS writer (contracts §11.1 specified, S `docs/contracts.md:930-948`); `catalog.readers.read_stormhub_catalog` reads such DSS (S `catalog/readers.py:478-527`) | partial | S for the copy (no DSS parsing needed); the Stochastics-written DSS is the storm-cloud page's gap | HYDRO-2361, HYDRO-2362 |
-| B4 | Temperature grids: intended to be detected and rewritten to `data/Storm.dss` (M `hms/grid.go:89-93`, `220-229`) but never detected (cutset bug, §F2.3), so every catalog temperature grid is written verbatim with its original DSS file name (probe) | none | gap | S, decide the intended behaviour first (decision candidate C9) | HYDRO-2362, HYDRO-2371 |
-| B5 | `.control` read, `24:00` normalised to next day `00:00`, optional start shift by N hours, rewrite (M `hms/control.go:20-114`, M `actions/select_random_basin.go:83-106`) | none | gap | S, only needed if `select_random_basin` behaviour is kept; the runner chooses controls by storm date (R `actions/ComputeSimulationAllPlacementsAction.java:338-361`) | needs new issue |
-| B6 | `.mca` (Monte Carlo seed/realizations) reader/writer (M `hms/mca.go:20-77`); never called (no call sites outside tests) | none | gap (unused upstream) | S, no action unless HMS uncertainty analysis is in scope | none needed |
-| B7 | Time shift `round(-(control_start - grid_start) minutes) + start_time_offset`, HMS sign "negative is forward" (M `hms/met.go:19`, `141-176`); `control_start` defaults to `time.Now()` unless `select_random_basin` ran earlier in the same payload (M `main.go:37`, `58`) | recipe `event_start` is a month anchor, not a storm date (S `recipe/sst.py:619`) | gap | S, part of the `.met` writer; the wall-clock default must not be reproduced | HYDRO-2363 |
-| B8 | Basin selection: `Int31n(maxBasinId)` from `event_seed`, copy `<root>/<id>.<basinExtension>` to `<root>/<targetBasinFileName>.<basinExtension>` and the same for the control (M `actions/select_random_basin.go:35-107`) | model-held `row__<slot>` columns (SD §6.3), random-slot documents (S `contracts/random_slots.py:71`) | partial | S, a declared row slot drawn by Stochastics; copy done by the plugin | HYDRO-4004, HYDRO-4005 |
+| # | hms-mutator behaviour (evidence) | Stochastics equivalent | Status |
+|---|---|---|---|
+| B1 | Reads the `.met` (CRLF only), rewrites precip grid name, storm centre X/Y, time shift and method; regroups blocks (M `hms/met.go:31-267`); format in §F1 | `hms-met`: the precipitation and temperature grid names, the storm centre in the unit given (`storm_center_unit` has no default), and `Time Shift Method: NORMALIZE` on the precipitation block. hms-runner forces `NORMALIZE` on the temperature block itself | equal (confirmed live (metres; HEC-HMS accepts the runner's rewrite of the centre keys and the forced `NORMALIZE`)) |
+| B2 | Reads the `.grid`, keeps the header and all non-precipitation grids, emits exactly one precipitation grid (the selected storm) with `DSS File Name: data/Storm.dss` (M `hms/grid.go:42-259`); format in §F2 | `hms-grid` with `grid_scope: event` and `grid_schema: hms-4.13`: the event's own precipitation and temperature blocks, then the model grid's other blocks (snow states, `-Normal`) | equal (confirmed live (line 1 survives the runner's rewrite of lines 0 and 1)) |
+| B3 | `Storm.dss`: byte copy of the selected storm's catalog DSS (path = "DSS Grid Cache" root + that grid's original `DSS File Name`, `\` -> `/`) to output "Storm DSS File" (M `main.go:126-148`, M `hms/grid.go:201-208`) | `dss-precipitation`: one DSS per event named `e<NNNNNN>_<YYYYMMDD>`, with no "st", so the runner's upper-cased copy and grid filter find it | equal (confirmed live) |
+| B4 | Temperature grids: intended to be detected and rewritten to `data/Storm.dss` (M `hms/grid.go:89-93`, `220-229`) but never detected (cutset bug, §F2.3), so every catalog temperature grid is written verbatim with its original DSS file name (probe) | temperature: the storm's AORC temperature in the storm DSS (v1), or the event's own temperature (v2) | equal (confirmed live (v2: HEC-HMS's air temperature correlates 0.957 with the event's file)) |
+| B5 | `.control` read, `24:00` normalised to next day `00:00`, optional start shift by N hours, rewrite (M `hms/control.go:20-114`, M `actions/select_random_basin.go:83-106`) | controls: not written; the runner takes `<basin_path before "_">.control` from the basin-file pairs, start and end on lines 6 and 8 | equal (no writer needed) (confirmed live) |
+| B6 | `.mca` (Monte Carlo seed/realizations) reader/writer (M `hms/mca.go:20-77`); never called (no call sites outside tests) | none | gap (unused upstream) |
+| B7 | Time shift `round(-(control_start - grid_start) minutes) + start_time_offset`, HMS sign "negative is forward" (M `hms/met.go:19`, `141-176`); `control_start` defaults to `time.Now()` unless `select_random_basin` ran earlier in the same payload (M `main.go:37`, `58`) | the shift: `storms.csv` x, y minus the grid block's storm centre, +x east, +y north | equal (confirmed live) |
+| B8 | Basin selection: `Int31n(maxBasinId)` from `event_seed`, copy `<root>/<id>.<basinExtension>` to `<root>/<targetBasinFileName>.<basinExtension>` and the same for the control (M `actions/select_random_basin.go:35-107`) | basin files: `basin_file_index` turns the recipe's `basin_file` column into `basin_path`; the parameter set is the recipe's own draw | equal (layout-verified (the pairs' names confirmed live)) |
 
 ### C. Sampling (informative; Stochastics is the seed authority)
 
-| # | hms-mutator behaviour (evidence) | Stochastics equivalent | Status | Size, reason | Issue |
-|---|---|---|---|---|---|
-| C1 | Storm selection, single SST: `nvrng = rand(event_seed)`, `stormSeed = nvrng.Int63()`, storm = `rand(stormSeed).Int31n(n)` uniform over grid events (M `transposition/compute.go:31-34`, M `hms/grid.go:184-196`) | `UniformTranspositionDesign.sample_storm`: exposure-weighted (`a_i = 1/exposure_years`) within K depth strata (S `transposition/designs.py:462-652`, S `transposition/selection.py:59`) | exceeds | S, uniform storms are the K=1, uniform-exposure case | HYDRO-4004 |
-| C2 | Placement, single SST: `transpositionSeed = nvrng.Int63()`; rejection loop drawing x, y uniform over the transposition layer's envelope, each from a fresh `rand(r.Int63())`; accept when the point is inside the first feature and the watershed shifted by `-(x - centre_x, y - centre_y)` is GDAL-`Contains`ed (M `transposition/transposition.go:30-65`, `66-147`); continuous coordinates, no data-coverage check, unbounded loop | `geometry.placements.valid_placements` (per-cell cover rule, cell-quantized) composed with each storm's footprint coverage, uniform over the composed set (S `geometry/placements.py:1-30`, `131`; S `transposition/kernels.py:1-14`; S `transposition/designs.py:652`) | exceeds | S, plus decision C2/C3 below | HYDRO-4003 |
-| C3 | Storm-centre coordinates are written in whatever CRS the GeoPackages carry; the docs require the grid file's CRS (M `actions/stratifiedlocations.md:82-83`); the fishnet path assumes EPSG:5070 for grid storm centres (M `actions/stratifiedlocations.go:203-204`, `222-228`) | grid CRS token is opaque, the package never transforms (S `geometry/grid.py:1-8`) | partial | M, placement -> storm-centre conversion and the feet/metre question (storm-cloud writes US survey feet) | HYDRO-2362, HYDRO-2371 |
-| C4 | Catalog bootstrap (single SST, `bootstrap_catalog`): storms resampled with replacement by `rand(rand(realization_seed).Int63())` (M `transposition/compute.go:35-44`, M `hms/grid.go:170-183`); with `bootstrap_catalog_length < n` the tail of the list stays zero-valued and can be selected, failing the date parse (M `hms/grid.go:173-176`, M `actions/single_stochastic_transposition.go:61-65`) | `catalog.bootstrap.StormCatalogSource`: year-block bootstrap, storms travel with their calendar year, drawn from `Catalog.Uncertainty` (S `catalog/bootstrap.py:1-24`, `60`) | exceeds | S, different resampling unit (decision C6) | HYDRO-4006 |
-| C5 | Full-simulation catalog samplers `best_estimate` / `bootstrap` / `jackknife`, refreshed per `block` / `realization` / `event` (M `actions/full_simulation_sst.go:126-148`, `241-269`; M `utils/sampler.go:82-283`) | year-block bootstrap only (S `catalog/bootstrap.py:60`); jackknife exists for results, not catalogs (S `uncertainty/jackknife.py:282`) | partial | M, a water-year leave-k-out catalog source if the owner wants it (C8) | HYDRO-4006 |
-| C6 | Per-event draws from `rand(seeds[en-1].event_seed)` in this order: storm `Int31n(pool)`, calibration event `Intn`, fishnet point `Intn`, day of year `Float64` -> empirical CDF, year `Intn(yearCount+1)` rejection (M `actions/full_simulation_sst.go:258-337`) | `Storms`, `Placements`, `Multipliers` streams through `derive_seed` + MT19937 (S `random.py:1-17`; SD §9.2-9.3) | exceeds | S, no reproduction (decision C1) | HYDRO-4004 |
-| C7 | Seasonality: per storm type, a discrete empirical day-of-year CDF read from `<type>.csv` (`bin_start,cumulative_probability`, CRLF, header skipped), sampled as the first bin with cumulative >= u, no within-bin interpolation (M `utils/discrete_empirical.go:22-58`, `59-110`) | none for SST (recipe month anchor only, S `recipe/sst.py:619`); `chains.season` serves chains (S `chains/season.py:83`, `111`) | gap | M, a storm-date resampler if adopted; source of the distributions is a HEC question | HYDRO-2371; needs new issue if adopted |
-| C8 | Storm typing: field 3 of `yyyymmdd_xxhr_<type>_<rank>`; every `st` substring replaced by `ST` for fishnet lookup (M `actions/full_simulation_sst.go:274`, `281-287`) | none | gap | S, a catalog attribute if adopted | HYDRO-2371 |
-| C9 | Antecedent conditions: calibration event uniform from `calibration_event_names`; basin path `<basin_root>/<yyyy-mm-dd>_<basin_name>_<calibration_event>` from the sampled date (M `actions/full_simulation_sst.go:276`, `340-348`) | model-held row slot (SD §6.3) | partial | S, a declared slot plus the path composer in `export-event` | HYDRO-4004, HYDRO-4005 |
-| C10 | Fishnet placement: uniform pick from the storm's (or type's, or a named) fishnet CSV (M `actions/full_simulation_sst.go:283-294`, M `utils/coordinates.go:52-189`) | per-storm composed placement set (S `transposition/kernels.py:1-14`) | exceeds | S, the composed set is the exact, cell-resolution fishnet | HYDRO-4003 |
-| C11 | Events beyond `len(seeds)` silently skipped (M `actions/full_simulation_sst.go:262`) | recipe refuses gaps (status codes, SD §6.2) | exceeds | S | HYDRO-4004 |
-| C12 | No event weights, no arrival rate: a fixed count of events per block | Poisson `lambda_basin`, weights and scopes (S `transposition/rate.py:1-14`; contracts §10, §28, S `docs/contracts.md:887-926`, `1712-1751`) | exceeds | M on the HMS side: `storms.csv` has no `weight`/`multiplier` columns (PP §8 E4, PP §11 Q2) | HYDRO-2362, HYDRO-2371 |
+| # | hms-mutator behaviour (evidence) | Stochastics equivalent | Status |
+|---|---|---|---|
+| C1 | Storm selection, single SST: `nvrng = rand(event_seed)`, `stormSeed = nvrng.Int63()`, storm = `rand(stormSeed).Int31n(n)` uniform over grid events (M `transposition/compute.go:31-34`, M `hms/grid.go:184-196`) | `UniformTranspositionDesign.sample_storm`: exposure-weighted (`a_i = 1/exposure_years`) within K depth strata (S `transposition/designs.py:462-652`, S `transposition/selection.py:59`) | exceeds |
+| C2 | Placement, single SST: `transpositionSeed = nvrng.Int63()`; rejection loop drawing x, y uniform over the transposition layer's envelope, each from a fresh `rand(r.Int63())`; accept when the point is inside the first feature and the watershed shifted by `-(x - centre_x, y - centre_y)` is GDAL-`Contains`ed (M `transposition/transposition.go:30-65`, `66-147`); continuous coordinates, no data-coverage check, unbounded loop | `geometry.placements.valid_placements` (per-cell cover rule, cell-quantized) composed with each storm's footprint coverage, uniform over the composed set (S `geometry/placements.py:1-30`, `131`; S `transposition/kernels.py:1-14`; S `transposition/designs.py:652`) | exceeds |
+| C3 | Storm-centre coordinates are written in whatever CRS the GeoPackages carry; the docs require the grid file's CRS (M `actions/stratifiedlocations.md:82-83`); the fishnet path assumes EPSG:5070 for grid storm centres (M `actions/stratifiedlocations.go:203-204`, `222-228`) | storm centres in the catalog's CRS and the unit given; metres for SHG models | equal (confirmed live (Duwamish, metres)) |
+| C4 | Catalog bootstrap (single SST, `bootstrap_catalog`): storms resampled with replacement by `rand(rand(realization_seed).Int63())` (M `transposition/compute.go:35-44`, M `hms/grid.go:170-183`); with `bootstrap_catalog_length < n` the tail of the list stays zero-valued and can be selected, failing the date parse (M `hms/grid.go:173-176`, M `actions/single_stochastic_transposition.go:61-65`) | `catalog.bootstrap.StormCatalogSource`: year-block bootstrap, storms travel with their calendar year, drawn from `Catalog.Uncertainty` (S `catalog/bootstrap.py:1-24`, `60`) | exceeds |
+| C5 | Full-simulation catalog samplers `best_estimate` / `bootstrap` / `jackknife`, refreshed per `block` / `realization` / `event` (M `actions/full_simulation_sst.go:126-148`, `241-269`; M `utils/sampler.go:82-283`) | year-block bootstrap only (S `catalog/bootstrap.py:60`); jackknife exists for results, not catalogs (S `uncertainty/jackknife.py:282`) | partial |
+| C6 | Per-event draws from `rand(seeds[en-1].event_seed)` in this order: storm `Int31n(pool)`, calibration event `Intn`, fishnet point `Intn`, day of year `Float64` -> empirical CDF, year `Intn(yearCount+1)` rejection (M `actions/full_simulation_sst.go:258-337`) | `Storms`, `Placements`, `Multipliers` streams through `derive_seed` + MT19937 (S `random.py:1-17`) | exceeds |
+| C7 | Seasonality: per storm type, a discrete empirical day-of-year CDF read from `<type>.csv` (`bin_start,cumulative_probability`, CRLF, header skipped), sampled as the first bin with cumulative >= u, no within-bin interpolation (M `utils/discrete_empirical.go:22-58`, `59-110`) | none for SST (recipe month anchor only, S `recipe/sst.py:619`); `chains.season` serves chains (S `chains/season.py:83`, `111`) | gap |
+| C8 | Storm typing: field 3 of `yyyymmdd_xxhr_<type>_<rank>`; every `st` substring replaced by `ST` for fishnet lookup (M `actions/full_simulation_sst.go:274`, `281-287`) | none | gap |
+| C9 | Antecedent conditions: calibration event uniform from `calibration_event_names`; basin path `<basin_root>/<yyyy-mm-dd>_<basin_name>_<calibration_event>` from the sampled date (M `actions/full_simulation_sst.go:276`, `340-348`) | the antecedent state and parameter set, as recipe columns (`parameter_set`, `basin_file`) | exceeds (layout-verified) |
+| C10 | Fishnet placement: uniform pick from the storm's (or type's, or a named) fishnet CSV (M `actions/full_simulation_sst.go:283-294`, M `utils/coordinates.go:52-189`) | per-storm composed placement set (S `transposition/kernels.py:1-14`) | exceeds |
+| C11 | Events beyond `len(seeds)` silently skipped (M `actions/full_simulation_sst.go:262`) | recipe refuses gaps (status codes,) | exceeds |
+| C12 | No event weights, no arrival rate: a fixed count of events per block | Poisson `lambda_basin`, weights and scopes (S `transposition/rate.py:1-14`; contracts §10, §28, S `docs/contracts.md:887-926`, `1712-1751`) | exceeds |
 
-### D. Fishnets and locations
+### L. Fishnets and locations
 
-| # | hms-mutator behaviour (evidence) | Stochastics equivalent | Status | Size, reason | Issue |
-|---|---|---|---|---|---|
-| D1 | Uniform candidate lattice: `xSteps = floor(width/s)`, `ySteps = floor(height/s)`; first point at `(MinX + 1.5 s, MaxY + 0.5 s)` (x is incremented before first use, the first row lies above the envelope), points kept when inside layer feature FID 1 (M `actions/stratifiedlocations.go:384-438`) | placements on the catalog grid lattice (S `geometry/placements.py:131`) | exceeds | S | HYDRO-4003 |
-| D2 | Valid locations: candidate kept when the watershed, shifted by `-(candidate - storm_centre)`, is `Contains`ed by the transposition polygon; seven goroutines; per-storm CSV `<ValidLocations root>/<storm name>.csv` (M `actions/stratifiedlocations.go:176-302`); `AllStormsAllLocations.csv` keeps only the last candidate per storm (`allStormsAllLocations[num]` is overwritten, M `actions/stratifiedlocations.go:271`) and its header has no line break (M `main.go:248-263`); rows shuffled with fixed seed 945631 (M `main.go:252-260`) | composed valid placements (S `transposition/kernels.py:1-14`) | exceeds | S, fishnet CSV export only if a consumer still needs it | HYDRO-4003 |
-| D3 | Depth-acceptance validation against a COG per storm date (unused path; the dispatcher calls the "Quickly" variant) (M `actions/stratifiedlocations.go:83-172`, M `main.go:242`) | storm footprint coverage exclusion (S `geometry/placements.py:10-12`) | exceeds | S | HYDRO-4003 |
-| D4 | Normal-density kernel locations: `radius`, `alpha`, `count`, `seed`, `stormTypes` (M `actions/stratifiedlocations.go:303-378`, M `utils/coordinates.go:218-261`) | none | gap | S, see defects in decision C11; probably drop | needs new issue (only if kept) |
-| D5 | Per-storm grid files `<name>GridFile.grid` written as `<dir>/<name>GridFile.grid.grid` (M `actions/stratifiedlocations.go:444-457`, M `main.go:199-208`); produced only for precipitation grids with a matching temperature grid, which is never found (§F2.3), so nothing is written | none | gap (dead upstream) | S | none needed |
-| D6 | Fishnet CSV format `x,y\r\n` then `%v,%v\r\n` per point (M `utils/coordinates.go:36-51`) | none | gap | S, only with D2 | HYDRO-4003 |
+| # | hms-mutator behaviour (evidence) | Stochastics equivalent | Status |
+|---|---|---|---|
+| L1 | Uniform candidate lattice: `xSteps = floor(width/s)`, `ySteps = floor(height/s)`; first point at `(MinX + 1.5 s, MaxY + 0.5 s)` (x is incremented before first use, the first row lies above the envelope), points kept when inside layer feature FID 1 (M `actions/stratifiedlocations.go:384-438`) | placements on the catalog grid lattice (S `geometry/placements.py:131`) | exceeds |
+| L2 | Valid locations: candidate kept when the watershed, shifted by `-(candidate - storm_centre)`, is `Contains`ed by the transposition polygon; seven goroutines; per-storm CSV `<ValidLocations root>/<storm name>.csv` (M `actions/stratifiedlocations.go:176-302`); `AllStormsAllLocations.csv` keeps only the last candidate per storm (`allStormsAllLocations[num]` is overwritten, M `actions/stratifiedlocations.go:271`) and its header has no line break (M `main.go:248-263`); rows shuffled with fixed seed 945631 (M `main.go:252-260`) | composed valid placements (S `transposition/kernels.py:1-14`) | exceeds |
+| L3 | Depth-acceptance validation against a COG per storm date (unused path; the dispatcher calls the "Quickly" variant) (M `actions/stratifiedlocations.go:83-172`, M `main.go:242`) | storm footprint coverage exclusion (S `geometry/placements.py:10-12`) | exceeds |
+| L4 | Normal-density kernel locations: `radius`, `alpha`, `count`, `seed`, `stormTypes` (M `actions/stratifiedlocations.go:303-378`, M `utils/coordinates.go:218-261`) | none | gap |
+| L5 | Per-storm grid files `<name>GridFile.grid` written as `<dir>/<name>GridFile.grid.grid` (M `actions/stratifiedlocations.go:444-457`, M `main.go:199-208`); produced only for precipitation grids with a matching temperature grid, which is never found (§F2.3), so nothing is written | none | gap (dead upstream) |
+| L6 | Fishnet CSV format `x,y\r\n` then `%v,%v\r\n` per point (M `utils/coordinates.go:36-51`) | none | gap |
 
 ### E. Outputs written to the store
 
@@ -174,7 +142,7 @@ M (a module with tests and goldens), L (new data path or cross-repository contra
 |---|---|---|
 | `single_stochastic_transposition` | "Storm DSS File" `default`; "Grid File" `default`; "Met File" `default` | M `main.go:144-158`, `375-385` |
 | `select_random_basin` | "Output_Basin_Directory" `default` + `/<targetBasinFileName>.<basinExtension>` and `/<targetControlFileName>.<controlExtension>` (input `Input_Basin_Directory` `/<id>.<ext>`) | M `main.go:46-56`, M `actions/select_random_basin.go:59-72`, `99-104` |
-| `stratified_locations` | "Locations" `default` (CSV of D6); "GridFile" `dirname(default)/<name>GridFile.grid.grid` | M `main.go:193-208` |
+| `stratified_locations` | "Locations" `default` (CSV of L6); "GridFile" `dirname(default)/<name>GridFile.grid.grid` | M `main.go:193-208` |
 | `valid_stratified_locations` | "ValidLocations" `default` + `/<storm name>.csv` per storm and `/AllStormsAllLocations.csv` | M `actions/stratifiedlocations.go:178-182`, `275-280`; M `main.go:237-264` |
 | `*_normal_density_locations` | "Locations" `default` + `/<type>.csv` or `/all_normal_scramble.csv` | M `actions/stratifiedlocations.go:304-308`, `338-339`, `375-376` |
 | `full_simulation_sst` | data source named by attribute `output_data_source`; TileDB recordset when its store name is `store`, else CSV (§F4) via `Put`, or `os.WriteFile(<root>/<path>, 0600)` for an FS store | M `actions/full_simulation_sst.go:113-117`, `202-207`, `358-410` |
@@ -188,20 +156,20 @@ only `spacing` (M `actions/stratifiedlocations.go:62-63`, M `actions/stratifiedl
 `radius`, `alpha`, `count`, `seed`, `stormTypes` (M `actions/stratifiedlocations.go:312-316`);
 the `full_simulation_sst` set (M `actions/full_simulation_sst.go:44-59`, `102-197`).
 
-### R. What hms-runner consumes
+### HR. What hms-runner consumes
 
-| # | Runner behaviour (evidence) | Stochastics equivalent | Status | Size, reason | Issue |
-|---|---|---|---|---|---|
-| R1 | `storms.csv` parse: split on `\n`, header skipped, a row is used only with exactly 7 comma fields (no quoting), `Integer.parseInt(event_number)`, `Double.parseDouble(x, y)`; a short row leaves a null that later throws (R `model/SSTTable.java:11-38`, `42-54`) | §10 event manifest Parquet/CSV (S `archive/manifest.py:296`), recipe | gap | S, writer per §F4 | HYDRO-2362 |
-| R2 | Event selection by `CC_EVENT_IDENTIFIER`: integer -> that event; otherwise a storm name matched by substring of `storm_path` (R `actions/ComputeSimulationAllPlacementsAction.java:43-51`, `152-187`) | recipe `event_index` (SD §6.2) | partial | S, `export-event` keys rows by event number | HYDRO-4009 |
-| R3 | Storm file: `storm_path` minus its last 4 characters (`.dss`), `st` -> `ST`, copied from "storm-catalog" to `/model/<model>/data/<NAME>.dss` (R `...AllPlacementsAction.java:155-165`, `189-200`) | none | gap | S, `storm_path` must keep the `.dss` suffix and the lowercase `st` (decision C10) | HYDRO-2362, HYDRO-4009 |
-| R4 | Grid: keeps all non-precipitation, non-temperature blocks, then the precipitation block(s) and temperature block(s) whose `Grid: ` line contains the upper-cased storm name; `-Normal` precipitation types stay with "everything else"; lines 0 and 1 overwritten with `Grid Manager: <model>` (R `model/GridFileManager.java:13-111`, R `...AllPlacementsAction.java:257-293`) | none | gap | S, informative: the runner does its own grid filtering | HYDRO-4009 |
-| R5 | Met: requires exactly one gridded precipitation block with `NORMALIZE` and one `Air Temperature Method Parameters: Grid...` block with `NONE` or `NORMALIZE`, else a null-pointer failure; X/Y lines rebuilt as `"     " + concat(split(" "))` with the last token replaced by Java `Double.toString` (so `     StormCenterX-coordinate:361986.0`), precip and temperature grid names set to `storm_path` without `.dss` (lowercase), temperature method forced to `NORMALIZE` (R `model/MetFileManager.java:16-157`) | none | gap | S, informative; whether HMS accepts the de-spaced key is a HEC question | HYDRO-2371 |
-| R6 | Control and basin: control `<control-prefix>/<first "_" field of basin file name>.control` (the `yyyy-mm-dd` of `basin_path`), line 0 set to `Control: <name>`; basin `<basin-prefix>/<basin_path>.basin`, `.sqlite` name replaced, line 0 `Basin: <name>`; after the run the control end is set to start + 72 h for the excess-precip export (R `...AllPlacementsAction.java:338-384`, `420-440`) | none | gap | S, `basin_path` encodes the storm date the control is keyed on | HYDRO-4009 |
-| R7 | `storm_date` and `storm_type` columns are parsed but never used (R `model/SSTTable.java:28-29`; no other reference) | n/a | n/a | n/a | none |
-| R8 | Normalization grid: `hms-data` `normalization-file` (`trinity_72hr_100yr_in.tif`) is only staged into `data/` (R `...AllPlacementsAction.java:235-256`, R `actions/ComputeSimulationAllPlacementsAction.md:174-180`); any bias is applied inside HMS | `StormCatalog.climatology_adjustment` dense grid (S `catalog/catalog.py:265`, `327-356`, `439`); no isopercentile producer | partial | M, PP §8 E3; which side applies the bias is a HEC question (PP §11 Q1) | HYDRO-2360, HYDRO-2371 |
-| R9 | Outputs keyed by `$<eventnumber>` and `{ENV::CC_EVENT_IDENTIFIER}` (R `...AllPlacementsAction.java:709-740`, R `actions/ComputeSimulationAllPlacementsAction.md:211-243`) | none | gap | S | HYDRO-4009 |
-| R10 | Peak tables: one CSV per exported duration D (model time steps), header `eventNumber,<DSS pathname>,...`, one row per computed event `<n>,<value>,...,` (trailing comma, Java `Double.toString`), the value the largest D-step moving mean; a failed event writes no row; per event `{D}h_peaks_{ENV::CC_EVENT_IDENTIFIER}.csv` or one file upserted by event number (R `...AllPlacementsAction.java:505-588`, `652-700`; R `actions/ComputeSimulationAllPlacementsAction.md:45-46`, `226-233`) | `assemble-frequency` reads them as `stochastics.responses` 1.0 (`peaks` merged or `event_peaks` per event; target `B/C@D`; an absent row is a failed event) and fans the run in through `stochastics.postprocess` (P `src/stochastics_plugin/actions/_peaks.py`, `src/stochastics_plugin/actions/assemble_frequency.py`) | equal | S | HYDRO-4010 |
+| # | Runner behaviour (evidence) | Stochastics equivalent | Status |
+|---|---|---|---|
+| HR1 | `storms.csv` parse: split on `\n`, header skipped, a row is used only with exactly 7 comma fields (no quoting), `Integer.parseInt(event_number)`, `Double.parseDouble(x, y)`; a short row leaves a null that later throws (R `model/SSTTable.java:11-38`, `42-54`) | `storms-csv`: exactly seven columns, no quoting | equal (confirmed live) |
+| HR2 | Event selection by `CC_EVENT_IDENTIFIER`: integer -> that event; otherwise a storm name matched by substring of `storm_path` (R `actions/ComputeSimulationAllPlacementsAction.java:43-51`, `152-187`) | events picked by storm name (`CC_EVENT_IDENTIFIER`); one storm per event | equal (confirmed live) |
+| HR3 | Storm file: `storm_path` minus its last 4 characters (`.dss`), `st` -> `ST`, copied from "storm-catalog" to `/model/<model>/data/<NAME>.dss` (R `...AllPlacementsAction.java:155-165`, `189-200`) | `storm_path` `e<NNNNNN>_<YYYYMMDD>.dss` | equal (confirmed live) |
+| HR4 | Grid: keeps all non-precipitation, non-temperature blocks, then the precipitation block(s) and temperature block(s) whose `Grid: ` line contains the upper-cased storm name; `-Normal` precipitation types stay with "everything else"; lines 0 and 1 overwritten with `Grid Manager: <model>` (R `model/GridFileManager.java:13-111`, R `...AllPlacementsAction.java:257-293`) | the grid filter keeps the event's blocks and every `-Normal` block | equal (confirmed live) |
+| HR5 | Met: requires exactly one gridded precipitation block with `NORMALIZE` and one `Air Temperature Method Parameters: Grid...` block with `NONE` or `NORMALIZE`, else a null-pointer failure; X/Y lines rebuilt as `"     " + concat(split(" "))` with the last token replaced by Java `Double.toString` (so `     StormCenterX-coordinate:361986.0`), precip and temperature grid names set to `storm_path` without `.dss` (lowercase), temperature method forced to `NORMALIZE` (R `model/MetFileManager.java:16-157`) | `NORMALIZE` forced on the temperature block | equal (confirmed live) |
+| HR6 | Control and basin: control `<control-prefix>/<first "_" field of basin file name>.control` (the `yyyy-mm-dd` of `basin_path`), line 0 set to `Control: <name>`; basin `<basin-prefix>/<basin_path>.basin`, `.sqlite` name replaced, line 0 `Basin: <name>`; after the run the control end is set to start + 72 h for the excess-precip export (R `...AllPlacementsAction.java:338-384`, `420-440`) | basin `<basin-prefix>/<basin_path>.basin`, control `<control-prefix>/<date>.control` | equal (confirmed live) |
+| HR7 | `storm_date` and `storm_type` columns are parsed but never used (R `model/SSTTable.java:28-29`; no other reference) | n/a | n/a |
+| HR8 | Normalization grid: `hms-data` `normalization-file` (`trinity_72hr_100yr_in.tif`) is only staged into `data/` (R `...AllPlacementsAction.java:235-256`, R `actions/ComputeSimulationAllPlacementsAction.md:174-180`); any bias is applied inside HMS | the normalization ratio. On `applied_by: stochastics` the package scales each event's storm and no bias grid is written. On `hec_hms`, HEC-HMS applies depth(dest) = depth(src) x bias(dest) / bias(src) from a `Precipitation-Normal` GeoTIFF block | equal (`stochastics`); partial (`hec_hms`: `hms-bias-grid` stages the normal-grid input unchanged, so that input must already be a GeoTIFF) (confirmed live (both rules)) |
+| HR9 | Outputs keyed by `$<eventnumber>` and `{ENV::CC_EVENT_IDENTIFIER}` (R `...AllPlacementsAction.java:709-740`, R `actions/ComputeSimulationAllPlacementsAction.md:211-243`) | outputs keyed by the event number | equal (confirmed live) |
+| HR10 | Peak tables: one CSV per exported duration D (model time steps), header `eventNumber,<DSS pathname>,...`, one row per computed event `<n>,<value>,...,` (trailing comma, Java `Double.toString`), the value the largest D-step moving mean; a failed event writes no row; per event `{D}h_peaks_{ENV::CC_EVENT_IDENTIFIER}.csv` or one file upserted by event number (R `...AllPlacementsAction.java:505-588`, `652-700`; R `actions/ComputeSimulationAllPlacementsAction.md:45-46`, `226-233`) | `assemble-frequency` reads the merged peak table | equal (confirmed live) |
 
 ## F. Format specification (byte level)
 
@@ -328,7 +296,7 @@ plus a precip grid without centres):
 storm-cloud catalog, SC `src/actions/create_grid_file.py:263-272`) stays in the output with its
 original `DSS File Name`, so a mutated grid lists the selected storm's precipitation plus all
 temperature grids, and only `Storm.dss` is staged. Whether HMS needs those other DSS files depends on
-the `.met` temperature method; this is decision candidate C9.
+the `.met` temperature method. Stochastics writes each event's own temperature grid instead (`grid_scope: event`).
 
 ### F3. `Storm.dss`
 
@@ -366,23 +334,23 @@ Per block run (SG block action, JSON form): a JSON array of those objects in eve
 
 ## Numerical and sampling behaviours that differ from Stochastics' SST designs
 
-Informative only. Stochastics is the seed authority (SD §9.1, §9.4); each item is a decision
-candidate for the owner, not a defect list for Stochastics.
+Informative only. Stochastics is the seed authority; each row says what the plugin does instead.
 
-| # | hms-mutator behaviour | Stochastics design | Decision candidate |
+
+| # | hms-mutator behaviour | Stochastics design | What the plugin does |
 |---|---|---|---|
-| C1 | Go `math/rand` (`rand.NewSource`, the lagged-Fibonacci source) seeded directly with `event_seed`, with nested `Int63` sub-seeds (M `transposition/compute.go:32-34`, M `transposition/transposition.go:67`, `100-101`) | `derive_seed` + MT19937 or PCG64 (S `random.py:1-17`), `cc-per-event` folding (SD §9.3) | Confirm no draw-for-draw reproduction of hms-mutator. |
-| C2 | Continuous storm centres (any real x, y) | cell-quantized placements (S `geometry/placements.py:8-10`) | Accept cell quantization for HMS: the met centre becomes `grid_centre - offset_cells * cell_size` (exact multiples). Needs the HMS sign convention confirmed (shift = met centre - grid centre, implied by M `transposition/transposition.go:113-138`). |
-| C3 | Vector containment of the shifted watershed (GDAL `Contains`), no data-coverage test in the single-SST path | per-cell cover rule (tolerance 1e-12) plus storm footprint coverage (S `geometry/placements.py:1-12`) | Keep the Stochastics rule; note that boundary placements differ. |
-| C4 | Storms uniform over the catalog | exposure-weighted, K strata | Keep; storms.csv consumers need weights (PP §11 Q2). |
-| C5 | Placement points from a lattice with origin `(MinX + 1.5 s, MaxY + 0.5 s)` at user spacing | catalog-grid lattice | Keep; drop fishnet files unless HEC needs them. |
-| C6 | SST bootstrap resamples storms with replacement; tail bug when `bootstrap_catalog_length < n` | calendar-year block bootstrap per knowledge realization | Keep the year-block design. |
-| C7 | Full-simulation bootstrap: water years (a storm on or after the POR start's day-of-year counts toward the next year, leap-day shift ignored), years drawn uniformly over `[minYear, maxYear]` with `minYear` initialised to the POR start year, years appended until N storms (last year truncated); seeded by `seeds[event]` where `event` is the 1-based block-start or event number, i.e. the next event's seed, so it reuses that event's stream, and at the last event of the seeds array the `event` level indexes out of range (M `utils/sampler.go:82-119`, `148-171`; M `actions/full_simulation_sst.go:244`, `252`, `262-268`) | year multiset from `Catalog.Uncertainty` | Decide water-year vs calendar-year blocks; never reproduce the seed reuse. |
-| C8 | Jackknife leaves out a 5-water-year window rotated by realization; the window starts at `minYear + (r mod delta) - 1`, so realization 0 omits only four real years; panics when the span is 5 years or less (M `utils/sampler.go:217-241`) | no catalog jackknife | Decide whether a catalog leave-k-out source is wanted. |
-| C9 | Temperature grids never recognised; only precipitation transposed; temperature time shift never updated | n/a (no HMS writer yet) | Decide: transpose temperature with precipitation, keep it fixed, or omit it (affects `hms-grid-dss`). |
-| C10 | Storm names `yyyymmdd_xxhr_st<k>_r<rank>` with lowercase `st` from storm-cloud (SC `src/actions/__init__.py:48-56`) and `st`->`ST` normalisation in M and R | catalog storm index and date | Decide the canonical storm name and case for `storm_path`, grid names and DSS file names. |
-| C11 | Normal-density locations: angle drawn uniform on [1, 360] but used as radians in `cos`/`sin`; radius `InvCDF(0.5 + 0.9 u)` leaves (0, 1) for `u > 5/9`; points are offsets around (0, 0), the storm centre is never added; storms of other types contribute (0, 0) centres (M `utils/coordinates.go:218-246`, M `actions/stratifiedlocations.go:322-334`) | none | Drop; do not port. |
-| C12 | Storm date resampled from a storm-type seasonal CDF and a uniform POR year; first and last POR years bounded by day of year, interior years unbounded; date built in `time.Local` at 01:01:01 (M `actions/full_simulation_sst.go:296-337`) | storm keeps its catalog date; recipe month anchor | Decide whether storm-date resampling (and the antecedent basin it selects) enters Stochastics. |
-| C13 | Calibration-event (antecedent) choice uniform per event | model-held slot | Decide slot name and cadence (event). |
-| C14 | Time shift from wall clock when no control was read (M `main.go:37`) | n/a | Never reproduce; the plugin always reads the control. |
-| C15 | Fixed events per block, no weights, no multiplier | weights, scopes, parametric multiplier | `storms.csv` gains `multiplier` and `weight` (PP §8 E4) only with HEC agreement. |
+| C1 | Go `math/rand` (`rand.NewSource`, the lagged-Fibonacci source) seeded directly with `event_seed`, with nested `Int63` sub-seeds (M `transposition/compute.go:32-34`, M `transposition/transposition.go:67`, `100-101`) | `derive_seed` + MT19937 or PCG64 (S `random.py:1-17`), `cc-per-event` folding | No draw-for-draw reproduction: every draw is Stochastics'. |
+| C2 | Continuous storm centres (any real x, y) | cell-quantized placements (S `geometry/placements.py:8-10`) | Cell-quantized placements; the storm-centre shift convention was confirmed live on hms-runner (HR5, HR6). |
+| C3 | Vector containment of the shifted watershed (GDAL `Contains`), no data-coverage test in the single-SST path | per-cell cover rule (tolerance 1e-12) plus storm footprint coverage (S `geometry/placements.py:1-12`) | The Stochastics rule; placements at the domain boundary differ. |
+| C4 | Storms uniform over the catalog | exposure-weighted, K strata | Exposure-weighted storms; the weights travel in `storms.weights.csv` beside `storms.csv`. |
+| C5 | Placement points from a lattice with origin `(MinX + 1.5 s, MaxY + 0.5 s)` at user spacing | catalog-grid lattice | The catalog-grid lattice; no fishnet file is written or needed. |
+| C6 | SST bootstrap resamples storms with replacement; tail bug when `bootstrap_catalog_length < n` | calendar-year block bootstrap per knowledge realization | The calendar-year block bootstrap. |
+| C7 | Full-simulation bootstrap: water years (a storm on or after the POR start's day-of-year counts toward the next year, leap-day shift ignored), years drawn uniformly over `[minYear, maxYear]` with `minYear` initialised to the POR start year, years appended until N storms (last year truncated); seeded by `seeds[event]` where `event` is the 1-based block-start or event number, i.e. the next event's seed, so it reuses that event's stream, and at the last event of the seeds array the `event` level indexes out of range (M `utils/sampler.go:82-119`, `148-171`; M `actions/full_simulation_sst.go:244`, `252`, `262-268`) | year multiset from `Catalog.Uncertainty` | Calendar-year blocks; the seed reuse is not reproduced. |
+| C8 | Jackknife leaves out a 5-water-year window rotated by realization; the window starts at `minYear + (r mod delta) - 1`, so realization 0 omits only four real years; panics when the span is 5 years or less (M `utils/sampler.go:217-241`) | no catalog jackknife | No catalog leave-k-out source; jackknife applies to results. |
+| C9 | Temperature grids never recognised; only precipitation transposed; temperature time shift never updated | n/a (no HMS writer yet) | SOP v1 events keep the storm's own AORC temperature; SOP v2 events get their own transposed temperature (`temperature_source: event-lapse`), named in the event grid. |
+| C10 | Storm names `yyyymmdd_xxhr_st<k>_r<rank>` with lowercase `st` from storm-cloud (SC `src/actions/__init__.py:48-56`) and `st`->`ST` normalisation in M and R | catalog storm index and date | `storm_naming: hms-runner` names each event's storm `e<NNNNNN>_<YYYYMMDD>`, with no "st", in `storm_path`, the DSS file and the grid alike. |
+| C11 | Normal-density locations: angle drawn uniform on [1, 360] but used as radians in `cos`/`sin`; radius `InvCDF(0.5 + 0.9 u)` leaves (0, 1) for `u > 5/9`; points are offsets around (0, 0), the storm centre is never added; storms of other types contribute (0, 0) centres (M `utils/coordinates.go:218-246`, M `actions/stratifiedlocations.go:322-334`) | none | Not ported. |
+| C12 | Storm date resampled from a storm-type seasonal CDF and a uniform POR year; first and last POR years bounded by day of year, interior years unbounded; date built in `time.Local` at 01:01:01 (M `actions/full_simulation_sst.go:296-337`) | storm keeps its catalog date; recipe month anchor | Not adopted: starting states come from a state record (`add_initial_conditions`) and basin files by date (`basin_file_index`). |
+| C13 | Calibration-event (antecedent) choice uniform per event | model-held slot | A calibrated parameter set per event (`add_parameter_sets`, stream `ParameterSet.Event`). |
+| C14 | Time shift from wall clock when no control was read (M `main.go:37`) | n/a | Not reproduced; the plugin reads the control. |
+| C15 | Fixed events per block, no weights, no multiplier | weights, scopes, parametric multiplier | `storms.csv` keeps the seven columns hms-runner requires; the weights are in `storms.weights.csv`. |

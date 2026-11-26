@@ -179,7 +179,7 @@ The receipt above predates the current source pin and is not current qualificati
 
 ## Planner qualification and limits
 
-### Session 10 qualification
+### Planner qualification run
 
 The current concurrent planner was exercised with the locally patched
 [cccli build](../tools/cccli/README.md), provider concurrency 2, on Windows Docker

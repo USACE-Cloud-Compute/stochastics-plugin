@@ -87,7 +87,7 @@ normalization record identify which side applies it. See
 ## Storage and remaining qualification
 
 The [pinned HMS runner build](../tools/hms-runner/README.md) records the compatible
-runtime, SDK source and build-only TileDB override. Session 10 froze the existing
+runtime, SDK source and build-only TileDB override. A qualification run froze the existing
 Blakely `0.1_1982_HIGH` run, its `Basin_HIGH`, `MET1982`, `a_0.1` control and all
 input hashes. Fresh direct and runner execution use the same runtime and inputs;
 the selected cached output is excluded. Exact routed-series equality establishes

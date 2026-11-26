@@ -38,3 +38,8 @@ def test_the_plugin_manifest_names_this_versions_image() -> None:
 def test_the_citation_names_this_version() -> None:
     text = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
     assert f'version: "{stochastics_plugin.__version__}"' in text
+
+
+def test_the_readme_names_this_version() -> None:
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"`stochastics-plugin` {stochastics_plugin.__version__}," in text

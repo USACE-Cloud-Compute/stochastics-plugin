@@ -28,7 +28,7 @@ output series' values, dates, units, intervals and types; binary DSS file hashes
 alone are not a value comparison. Inspect HMS diagnostics even when Java exits
 zero. Missing forcing or HMS default substitutions remain scientific limitations.
 
-The Session 10 Blakely rehearsal compares 171 output series on Windows Docker
+The Blakely rehearsal compares 171 output series on Windows Docker
 Desktop and a separate Ubuntu daemon. A derived 192-hour gage export uses only
 the original finite rainfall and an explicitly shorter control; the unchanged
 576-hour baseline and its missing-rainfall warnings remain separately recorded.
