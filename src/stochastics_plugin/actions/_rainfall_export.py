@@ -18,11 +18,16 @@ from typing import Any
 from stochastics_plugin.errors import ConfigurationError, InputError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 
-__all__ = ["QUALIFICATION", "precheck", "requested", "run", "specified_hyetograph_met"]
+__all__ = ["GAGE_ROUTE_FORMATS", "QUALIFICATION", "precheck", "requested", "run", "specified_hyetograph_met"]
 
 QUALIFICATION = "provisional-hms-contract"
 """The qualification the run report and ``delivery.json`` record: the HEC-HMS export contract awaits confirmation by
 HEC (``export_event.QUALIFICATION``)."""
+
+GAGE_ROUTE_FORMATS = ("hms-gage-dss", "hms-specified-hyetograph")
+"""The Mode 2 gage formats: the gage DSS, ``.gage`` file, control and ``delivery.json``, with the meteorologic model
+supplied (``hms-gage-dss``, the ``meteorologic_model`` input) or written (``hms-specified-hyetograph``,
+``specified_hyetograph_met`` as ``<hms_met_name>.met``)."""
 
 
 def specified_hyetograph_met(recipe: Any, rainfall_gages: dict[str, str], *, name: str, modified: datetime,
@@ -84,9 +89,9 @@ def requested(attributes: dict[str, Any]) -> bool:
     Returns
     -------
     bool
-        Whether the format list contains hms-gage-dss.
+        Whether the format list contains hms-gage-dss or hms-specified-hyetograph.
     """
-    return "hms-gage-dss" in attributes["export_formats"]
+    return any(f in GAGE_ROUTE_FORMATS for f in attributes["export_formats"])
 
 
 def precheck(attributes: dict[str, Any]) -> None:
@@ -102,11 +107,15 @@ def precheck(attributes: dict[str, Any]) -> None:
     ConfigurationError
         For missing required attributes, duplicate gages or invalid forced dates.
     """
-    if attributes["export_formats"] != ["hms-gage-dss"]:
-        raise ConfigurationError("hms-gage-dss must be requested alone.")
-    for name in ("event_index", "rainfall_gages", "gage_modified_time"):
+    formats = list(attributes["export_formats"])
+    if len(formats) != 1 or formats[0] not in GAGE_ROUTE_FORMATS:
+        raise ConfigurationError(f"{' or '.join(GAGE_ROUTE_FORMATS)} must be requested alone; got {formats}.")
+    required = ("event_index", "rainfall_gages", "gage_modified_time")
+    if formats[0] == "hms-specified-hyetograph":
+        required += ("hms_met_name",)
+    for name in required:
         if name not in attributes:
-            raise ConfigurationError(f"hms-gage-dss requires {name}.")
+            raise ConfigurationError(f"{formats[0]} requires {name}.")
     names = list(attributes["rainfall_gages"].values())
     if (
         not names
@@ -154,24 +163,35 @@ def run(context: ActionContext, plan: Any) -> None:
     from stochastics_plugin.actions.export_event import _event, _read_text, _row_index
 
     a, recipe = context.attributes, plan.recipe
+    export_format = a["export_formats"][0]
     if not recipe.manifest.grid.time_step_hours.is_integer():
-        raise ConfigurationError("hms-gage-dss requires an integral-hour precipitation interval.")
+        raise ConfigurationError(f"{export_format} requires an integral-hour precipitation interval.")
     if recipe.manifest.design == "rainfall-single-quantile":
-        raise ConfigurationError("hms-gage-dss cannot deliver a rainfall-single-quantile recipe yet: Stochastics "
+        raise ConfigurationError(f"{export_format} cannot deliver a rainfall-single-quantile recipe yet: Stochastics "
                                  "materializes rainfall-frequency events only "
                                  "(stochastics.apply.write_rainfall_event). "
                                  "Route its events with the model's own forcing, and give assemble-frequency the "
                                  "responses.")
     if "catalog" in context.inputs or recipe.manifest.design != "rainfall-frequency":
-        raise ConfigurationError("hms-gage-dss requires a rainfall-frequency recipe and no catalog.")
+        raise ConfigurationError(f"{export_format} requires a rainfall-frequency recipe and no catalog.")
     with reading_input("rainfall_patterns"):
         patterns = PatternsArchive.read(context.input("rainfall_patterns")).prepared
     units = recipe.units
     mapping = a["rainfall_gages"]
     if set(mapping) != set(units["unit_id"]):
         raise InputError("rainfall_gages must name every recipe forcing unit exactly once.")
-    met_path = context.input("meteorologic_model")
-    met = _read_text(met_path, "meteorologic_model")
+    if export_format == "hms-specified-hyetograph":
+        if "meteorologic_model" in context.inputs:
+            raise ConfigurationError("hms-specified-hyetograph writes the meteorologic model; give no "
+                                     "meteorologic_model input (hms-gage-dss delivers a supplied one).",
+                                     data_source="meteorologic_model")
+        met = specified_hyetograph_met(recipe, mapping, name=a["hms_met_name"], modified=_modified_time(a),
+                                       basin_models=tuple(a.get("hms_basin_models", ())))
+        met_name, met_bytes = f"{a['hms_met_name']}.met", met.encode("utf-8")
+    else:
+        met_path = context.input("meteorologic_model")
+        met = _read_text(met_path, "meteorologic_model")
+        met_name, met_bytes = met_path.name, met_path.read_bytes()
     pairs = re.findall(r"^Subbasin: ([^\r\n]+)\r?\n(?:(?!^End:).)*?^\s*Gage: ([^\r\n]+)", met, re.M | re.S)
     expected = [(str(name), mapping[str(unit)]) for name, unit in zip(units["name"], units["unit_id"], strict=True)]
     unit_system = "Metric" if recipe.manifest.grid.unit_system == "Metric" else "English"
@@ -192,19 +212,19 @@ def run(context: ActionContext, plan: Any) -> None:
         target = context.output("event_products")
         if len(rows) > 1:
             target = target / f"row-{row}"
-        target = target / "hms-gage-dss"
+        target = target / export_format
         target.mkdir(parents=True, exist_ok=True)
         stem = f"{a['output_stem']}-event-{row}"
         stored_plan = recipe.manifest.inputs.get("sampling_plan")
         event = _event(recipe, row)
         if event.status != 0:
-            notice = {"event_index": row, "status": event.status, "formats": ["hms-gage-dss"]}
+            notice = {"event_index": row, "status": event.status, "formats": [export_format]}
             path = target / (stem + ".not-routed.json")
             path.write_text(json.dumps(notice, sort_keys=True, indent=2) + "\n", encoding="utf-8")
             summaries.append(
                 dict(
-                    formats=["hms-gage-dss"],
-                    files=["hms-gage-dss/" + path.name],
+                    formats=[export_format],
+                    files=[f"{export_format}/{path.name}"],
                     not_routed=notice,
                     recipe_fingerprint=recipe.manifest.fingerprint,
                     event_row=row,
@@ -248,12 +268,12 @@ def run(context: ActionContext, plan: Any) -> None:
             # HMS initializes at start; gage stamps instead mark interval ends.
             rewritten = rewrite_control(control, start=start, end=end)
         (target / (a["output_stem"] + ".gage")).write_bytes(gage.encode("utf-8"))
-        (target / met_path.name).write_bytes(met_path.read_bytes())
+        (target / met_name).write_bytes(met_bytes)
         (target / control_path.name).write_bytes(rewritten.encode("utf-8"))
         stored_plan = recipe.manifest.inputs.get("sampling_plan")
         summary = dict(
             qualification=QUALIFICATION,
-            formats=["hms-gage-dss"],
+            formats=[export_format],
             recipe_fingerprint=recipe.manifest.fingerprint,
             sampling_plan_identity=None if stored_plan is None else stored_plan["identity"],
             event_row=row,
@@ -263,15 +283,15 @@ def run(context: ActionContext, plan: Any) -> None:
             pathnames=list(paths),
             materialized_fingerprint=forcing.fingerprint,
             files=[
-                f"hms-gage-dss/{name}"
-                for name in (stem + ".dss", a["output_stem"] + ".gage", met_path.name, control_path.name)
+                f"{export_format}/{name}"
+                for name in (stem + ".dss", a["output_stem"] + ".gage", met_name, control_path.name)
             ],
         )
         (target / "delivery.json").write_text(json.dumps(summary, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-        summary["files"].append("hms-gage-dss/delivery.json")
+        summary["files"].append(f"{export_format}/delivery.json")
         summaries.append(summary)
     context.summary.update(
-        summaries[0] if len(rows) == 1 else {"formats": ["hms-gage-dss"], "events": summaries, "rows": rows}
+        summaries[0] if len(rows) == 1 else {"formats": [export_format], "events": summaries, "rows": rows}
     )
     context.summary["qualification"] = QUALIFICATION
     if plan.job is not None:

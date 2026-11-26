@@ -185,6 +185,15 @@ It replaces `catalog`, `normalization_record`, `normal_grid`, `source_catalog`, 
     temperature block names them. It needs the study bundle and `storm_naming: hms-runner`, and refuses
     `dss_include_temperature`.
 
+- **SOP v2+** (a study under the parametric design, `sop-v2plus`): the recipe is decided on the parametric fit's
+  catalog (the bundle's catalog at its law, re-rated to the parent's arrival rate), which is the catalog checked.
+  `event-lapse` serves SOP v2 and SOP v2+.
+
+Every storm-transposition event that carries a `multiplier` (a parametric or enumerated-depth design scales the whole
+pattern; the SOP v2+ arm's parametric magnitudes) has its DSS storm multiplied by it, after the isopercentile ratio,
+in binary64 and cast to binary32 once on write. The temperature is never scaled. An event of multiplier 1 is written
+unchanged.
+
 The live Duwamish run confirmed this route: one scaled DSS per event, no bias grid, and a v2 event's own temperature
 read by HEC-HMS. A run of it records `"qualification": "hms-runner-confirmed"`.
 
@@ -219,6 +228,12 @@ gage name. The meteorologic model must assign those names to the corresponding
 subbasins and declare the recipe's unit system. Stale patterns, missing or
 duplicate mappings, unsupported intervals and incompatible inputs are refused.
 Depth overrides must be disabled so HMS cannot rescale the decided rainfall.
+
+`export_formats: ["hms-specified-hyetograph"]` delivers the same files without a `meteorologic_model` input: the
+plugin writes the Specified-Hyetograph model itself (`specified_hyetograph_met`), binding every recipe sub-basin to
+its `rainfall_gages` gage in the recipe's unit system with depth overrides off, as `<hms_met_name>.met`
+(`hms_met_name` required; `hms_basin_models` optional, its `Use Basin Model` lines). Its files sit under
+`hms-specified-hyetograph/`. A supplied `meteorologic_model` is refused with it.
 
 The action materializes the decided pattern and scale, then writes a DSS file,
 `<output_stem>.gage`, the unchanged `.met`, a rewritten `.control` and

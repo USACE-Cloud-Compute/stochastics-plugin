@@ -100,8 +100,12 @@ def _storms(seed: int, footprint_rows: int = ROWS, lattice: bool = False) -> lis
     return out
 
 
-def _masks(whole_basin: bool = False, fractions: bool = False) -> dict[str, tuple[np.ndarray, np.ndarray, float]]:
-    """The geometry members: cells, weights and area of each mask (two sub-basins, a row each, or the basin whole)."""
+def _masks(whole_basin: bool = False, fractions: bool = False,
+           cell_area: float = 1e6) -> dict[str, tuple[np.ndarray, np.ndarray, float]]:
+    """The geometry members: cells, weights and area of each mask (two sub-basins, a row each, or the basin whole).
+
+    ``cell_area`` is the grid's cell area in square metres (1 km cells by default; 16 km2 on the SHG grid).
+    """
     def cells(pairs):
         return np.array([r * COLUMNS + c for r, c in pairs], dtype=np.int32)
 
@@ -110,7 +114,8 @@ def _masks(whole_basin: bool = False, fractions: bool = False) -> dict[str, tupl
     out = {"watershed": watershed, "domain": whole, "region_watershed": watershed}
     out |= {"sub0": watershed} if whole_basin else {"sub0": [(5, 4), (5, 5)], "sub1": [(4, 4), (4, 5)]}
     # fractions: each cell's weight the fraction of it inside, as a study's geometry step writes (the SOP v2+ arm's)
-    return {k: (cells(v), np.full(len(v), 1.0 if fractions else 1e6), 1e6 * len(v)) for k, v in out.items()}
+    return {k: (cells(v), np.full(len(v), 1.0 if fractions else cell_area), cell_area * len(v))
+            for k, v in out.items()}
 
 
 def write_bundle(root: Path, *, arm: str = "sop-v2", seed: int = 3, lapse: bool = True, codec: str = "float32",
@@ -196,7 +201,8 @@ def write_bundle(root: Path, *, arm: str = "sop-v2", seed: int = 3, lapse: bool 
         (folder / "elevation" / "lapse-0123456789abcdef01234567.json").write_text(json.dumps(exact.to_dict()),
                                                                                    encoding="utf-8")
     arrays = {"names": np.array(["Whole basin"] if whole_basin else ["South", "North"])}
-    for key, (cells, weights, area) in _masks(whole_basin, fractions=arm == "sop-v2plus").items():
+    masks = _masks(whole_basin, fractions=arm == "sop-v2plus", cell_area=g.cell_width * g.cell_height)
+    for key, (cells, weights, area) in masks.items():
         arrays[f"{key}_cells"], arrays[f"{key}_weights"], arrays[f"{key}_area"] = cells, weights, np.array([area])
     np.savez(folder / "geometry.npz", **arrays)
     if arm == "sop-v2plus":
