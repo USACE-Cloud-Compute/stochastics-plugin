@@ -3,7 +3,7 @@
 ## Runtime
 
 - Python 3.12 on `python:3.12-slim` (Linux), with the **.NET 10 runtime** (RMC.Numerics through `pynumerics`).
-- `hydrostochastics` 0.2.0 from Stochastics commit `47d70825e96cf659f3b0153b44b1c8172b12dee6` (staged by `scripts/stage_stochastics.py`, recorded
+- `hydrostochastics` 0.2.0 from Stochastics commit `b67c818309c59360b74b01924f7f9b40817ef4f0` (staged by `scripts/stage_stochastics.py`, recorded
   in the image as `/opt/stochastics-plugin/STOCHASTICS_COMMIT`) until 0.3.0 is released, with the `archive`,
   `catalogs`, `domain`, `geo` and `netcdf` extras (`hecdss` for DSS, `netCDF4` for the RainyDay archive); `pynumerics`
   2.3.0; `cc-py-sdk` at commit `05aa719`; transitive pins in
@@ -115,7 +115,7 @@ The development environment needs the .NET 10 runtime and a Stochastics checkout
 PyPI:
 
 ```
-python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit 47d70825e96cf659f3b0153b44b1c8172b12dee6
+python scripts/stage_stochastics.py --repository <Stochastics checkout> --commit b67c818309c59360b74b01924f7f9b40817ef4f0
 py -3.12 -m venv .venv
 .venv/Scripts/python -m pip install "./build/stochastics-src[archive,catalogs,domain,geo,netcdf]"
 .venv/Scripts/python -m pip install -e ".[test]"
