@@ -72,18 +72,44 @@ def _run(document: dict[str, Any], store: Path, work: Path) -> Any:
     return cli.run_payload(cli.load_payload_file(path), cli.local_store_factory(store), work_root=work)
 
 
-def _bundle_steps(ran: list[str], arm: str = "sop-v2", *, gate: str | None = None):
-    """Fake study steps: the catalog step writes the bundle fixture into the data folder; ``gate`` fails a gate."""
+def _bundle_steps(ran: list[str], arm: str = "sop-v2", *, gate: str | None = None, retry: bool = False,
+                  overflow: bool = False, broken: bool = False):
+    """Fake study steps laying the bundle fixture out as the real steps do.
+
+    The catalog step writes the tables to the study's ``out_dir/rainfall``, the normalized blob beside the source
+    catalog (or, with ``overflow``, in an overflow folder outside the study, which ``normalized_catalog.json`` names)
+    and the rest in the data folder. ``gate`` fails a gate of that name; ``retry`` defers the step's work with a
+    retrying warning; ``broken`` raises a ValueError from inside the step.
+    """
     from stochastics.study.sst_run import GateVerdict, Step
 
     def catalog(study, progress):
         ran.append("catalog")
+        if broken:
+            raise ValueError("a corrupt array inside the step")
         scratch = study.data_dir.parent / "scratch"
-        shutil.copytree(write_bundle(scratch, arm=arm), study.data_dir, dirs_exist_ok=True)
+        folder = write_bundle(scratch, arm=arm)
+        study.tables.mkdir(parents=True, exist_ok=True)
+        for table in sorted((folder / "out" / "rainfall").iterdir()):
+            shutil.move(table, study.tables / table.name)
+        home = scratch.parent / "overflow" if overflow else study.catalog.parent
+        home.mkdir(parents=True, exist_ok=True)
+        for blob in sorted((folder / "catalog").iterdir()):
+            shutil.move(blob, home / blob.name)
+        if overflow:
+            record = study.tables / "normalized_catalog.json"
+            record.write_text(json.dumps(json.loads(record.read_text("utf-8")) | {"folder": str(home)}),
+                              encoding="utf-8")
+        shutil.rmtree(folder / "out")
+        shutil.rmtree(folder / "catalog")
+        shutil.copytree(folder, study.data_dir, dirs_exist_ok=True)
         shutil.rmtree(scratch)
         if gate:
             return [GateVerdict(gate, "fixture-check", "Fixture check", "fail", 1.0, "fails at 1", "It failed.",
                                 "Fix the fixture.")]
+        if retry:
+            return [GateVerdict("catalog", "fixture-disk", "Fixture disk", "warn", None, "warn and retry",
+                                "Too little free disk.", "Free some disk.", retry=True)]
         return None
 
     def report(study, progress):
@@ -121,6 +147,7 @@ def test_the_published_bundle_is_the_one_the_package_reads(steps, tmp_path):
     listed = sorted(e["path"] for e in json.loads((bundle / ".files.json").read_text("utf-8"))["files"])
     assert "rainfall/working-array.npz" not in listed and not any(p.startswith("recipe-stamps") for p in listed)
     assert "out/rainfall/recipe.json" in listed and "catalog/fixture-sop-v2.normalized.catalog" in listed
+    assert "catalog/fixture.catalog" in listed and "geometry.npz" in listed
     read = read_study_bundle(bundle)
     assert read.arrival_rate == pytest.approx(3.25)
     assert outcome.summary["study"] == "fixture"
@@ -196,7 +223,7 @@ def test_chosen_steps_and_force_reach_the_runner(steps, tmp_path, monkeypatch):
     assert seen["only"] == ["catalog", "report"] and seen["force"] is True
 
 
-def test_an_unknown_step_is_refused_by_the_runner(steps, tmp_path):
+def test_an_unknown_step_is_refused_before_the_run(steps, tmp_path):
     # Arrange
     steps()
     # Act / Assert
@@ -241,25 +268,68 @@ def test_a_run_without_the_run_record_output_publishes_the_bundle_alone(steps, t
     assert not (store / "FFRD" / OUTPUT / "study" / "run").exists()
 
 
-def test_an_out_folder_outside_the_data_folder_is_published_as_the_bundles_tables(tmp_path, monkeypatch):
-    # Arrange: the study writes its tables to out/, a sibling of data/
+@pytest.mark.parametrize("out_dir", ["out", "data/results", "data"])
+def test_the_tables_are_published_wherever_the_study_writes_them(steps, tmp_path, out_dir):
+    """An out folder beside the data folder, inside it under another name, or the data folder itself (where the
+    tables share the working-file folder)."""
+    # Arrange
     from stochastics.recipe.study import read_study_bundle
 
-    ran: list[str] = []
-    base = _bundle_steps(ran)
-
-    def catalog(study, progress):
-        base[0].run(study, progress)
-        study.out_dir.mkdir(parents=True, exist_ok=True)
-        shutil.move(study.data_dir / "out" / "rainfall", study.out_dir / "rainfall")
-
-    from stochastics.study.sst_run import Step
-
-    action_steps = [Step("catalog", "materializing", catalog), base[1]]
-    store = _store(tmp_path, out_dir="out")
-    monkeypatch.setattr(action, "_steps", lambda: action_steps)
+    steps()
+    store = _store(tmp_path, out_dir=out_dir)
     # Act
     outcome, = _run(_payload(), store, tmp_path / "work")
     # Assert
     assert outcome.status, outcome
-    assert read_study_bundle(store / "FFRD" / OUTPUT / "study" / "bundle").arrival_rate == pytest.approx(3.25)
+    bundle = store / "FFRD" / OUTPUT / "study" / "bundle"
+    listed = {e["path"] for e in json.loads((bundle / ".files.json").read_text("utf-8"))["files"]}
+    assert "out/rainfall/recipe.json" in listed and "rainfall/working-array.npz" not in listed
+    assert read_study_bundle(bundle).arrival_rate == pytest.approx(3.25)
+
+
+def test_a_blob_in_the_overflow_folder_is_published_beside_the_catalog(steps, tmp_path):
+    # Arrange
+    from stochastics.recipe.study import read_study_bundle
+
+    steps(overflow=True)
+    store = _store(tmp_path)
+    # Act
+    outcome, = _run(_payload(), store, tmp_path / "work")
+    # Assert
+    assert outcome.status, outcome
+    bundle = store / "FFRD" / OUTPUT / "study" / "bundle"
+    record = json.loads((bundle / "out" / "rainfall" / "normalized_catalog.json").read_text("utf-8"))
+    assert record["folder"] is None
+    assert (bundle / "catalog" / record["catalog"]).is_file()
+    assert read_study_bundle(bundle).arrival_rate == pytest.approx(3.25)
+
+
+def test_a_deferred_step_is_refused_and_nothing_is_published(steps, tmp_path):
+    # Arrange
+    steps(retry=True)
+    store = _store(tmp_path)
+    # Act / Assert
+    with pytest.raises(InputError, match=r"deferred the work of the catalog step.*Too little free disk\. Free some"):
+        _run(_payload(), store, tmp_path / "work")
+    assert not (store / "FFRD" / OUTPUT / "study" / "bundle").exists()
+
+
+def test_a_failure_inside_a_step_is_not_a_configuration_refusal(steps, tmp_path):
+    # Arrange
+    steps(broken=True)
+    # Act / Assert
+    with pytest.raises(Exception, match="corrupt array") as raised:
+        _run(_payload(), _store(tmp_path), tmp_path / "work")
+    assert not isinstance(raised.value, ConfigurationError)
+
+
+def test_the_refusal_names_the_gate_of_the_step_that_stopped(tmp_path):
+    """An earlier step's stamped failure, kept in the receipt, is not the gate that stopped this run."""
+    # Arrange
+    gates = [{"gate": "inputs", "step": "older", "grade": "fail", "label": "Old", "detail": "old.", "fix": ""},
+             {"gate": "catalog", "step": "catalog", "grade": "fail", "label": "New", "detail": "new.", "fix": "Fix."}]
+    (tmp_path / "run_receipt.json").write_text(json.dumps({"stopped_at": "catalog", "gates": gates}), "utf-8")
+    # Act
+    refusal = action._refusal(tmp_path)
+    # Assert
+    assert refusal == "The study stopped at the catalog gate in the catalog step. New: new. Fix."
