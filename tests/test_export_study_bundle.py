@@ -339,3 +339,24 @@ def test_a_process_builds_a_studys_catalog_once_and_never_for_another_bundle(stu
     assert export_event._read_bundle(context("sop-v2"), v2) is first and len(calls) == 2
     other = export_event._read_bundle(context("sop-v1"), study["arms"]["sop-v1"]["recipe"])
     assert other is not first and len(calls) == 3 and len(export_event._STUDY_CACHE) == 1
+
+
+@pytest.mark.parametrize("arm, formats, attributes", [
+    ("sop-v2", ["dss-precipitation", "hms-grid"], {"temperature_source": "event-lapse"}),
+    ("sop-v1", ["dss-precipitation", "storms-csv"], {}),
+])
+def test_a_bundle_export_never_decodes_a_whole_catalog(study, tmp_path, monkeypatch, arm, formats, attributes):
+    import stochastics.catalog.blob as blob
+
+    import stochastics_plugin.actions.export_event as export_event
+
+    # A study's catalog is gigabytes decoded. Every blob an export reads (the bundle's, the source catalog) is loaded
+    # with its storms decoded on demand, so a worker holds only the storms its events place.
+    loads = []
+    original = blob.load_blob
+    monkeypatch.setattr(blob, "load_blob", lambda *a, **k: loads.append(k) or original(*a, **k))
+    export_event._STUDY_CACHE.clear()
+    _run(_document(arm, formats, f"lazy-{arm}", **attributes), study, tmp_path / "work")
+    assert loads and all(k.get("mapped") is True and k.get("verified_fingerprint") for k in loads), loads
+    entry = next(iter(export_event._STUDY_CACHE.values()))
+    assert entry["catalog"] is entry["bundle"].catalog  # the reader's on-demand catalog, not a second resident copy
