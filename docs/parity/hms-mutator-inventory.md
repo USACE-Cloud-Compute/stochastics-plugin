@@ -26,6 +26,53 @@ Format behaviour marked "(probe)" was confirmed by running M's `hms/{met,grid,co
 (standard library only) unchanged in a throwaway `golang:1.23-alpine` container on synthetic inputs;
 the probe outputs are quoted in the format specification.
 
+## Status on 25 November 2026
+
+This section replaces the **Status** column of the capability tables below, which records 22 October 2026, for
+every row it names. A row not named here is unchanged. Each row is now checked in one of three ways:
+
+- **confirmed live**: a run of hms-runner 6ebfd39 with HEC-HMS 4.13-beta.6 on the Duwamish model (25 November 2026)
+  used the file, and its outputs were checked. In every event, every sub-basin's precipitation equalled the storm
+  moved by the recorded shift, to within 1e-14 in, and the reversed shift missed by 1.4 to 4.4 in.
+- **layout-verified**: a test writes the file and checks its bytes or its decoded structure against the reader's
+  layout.
+- **read from source**: read from the cited code only.
+
+The run reports of `export-event` record the same distinction: `"qualification": "hms-runner-confirmed"` for
+`storms-csv`, `hms-grid`, `hms-met` and `dss-precipitation` under `storm_naming: hms-runner` with metre centres
+(the DSS with its temperature), and
+`provisional-hms-contract` for every other HEC-HMS export ([export-event](../guide/export-event.md)).
+
+| # | Now | Status | Checked |
+|---|---|---|---|
+| A1 | the actions `build-domain`, `build-catalog`, `prepare`, `sample-events`, `export-event`, `resample-catalog` and `assemble-frequency` | equal | layout-verified |
+| A2 | inputs named exactly, refused when absent (exit 3) | exceeds | layout-verified |
+| A3 | a store that is not connected S3 is refused (`SdkObjectStore`, exit 2); S3 operations retry transient failures | exceeds | layout-verified (`tests/test_storage.py`) |
+| A4, A5 | `export-event` `ffrd-seeds` writes the seed generator's `seeds.json` from the recipe's master seed. `sample-events` draws every event from the recipe's own streams and does not read that file | equal (layout and cadence; the values are Stochastics') | layout-verified ([seed-generator parity](seed-generator-parity.md)) |
+| A6 | `export-event` `ffrd-blocks` writes `blocks.json`, one block per synthetic year | equal | layout-verified |
+| A7, A8 | the exit-code registry 0 to 7 (`exit_codes.classify`), and the run report as the terminal record | exceeds | layout-verified |
+| B1 | `hms-met`: the precipitation and temperature grid names, the storm centre in the unit given (`storm_center_unit` has no default), and `Time Shift Method: NORMALIZE` on the precipitation block. hms-runner forces `NORMALIZE` on the temperature block itself | equal | confirmed live (metres; HEC-HMS accepts the runner's rewrite of the centre keys and the forced `NORMALIZE`) |
+| B2 | `hms-grid` with `grid_scope: event` and `grid_schema: hms-4.13`: the event's own precipitation and temperature blocks, then the model grid's other blocks (snow states, `-Normal`) | equal | confirmed live (line 1 survives the runner's rewrite of lines 0 and 1) |
+| B3 | `dss-precipitation`: one DSS per event named `e<NNNNNN>_<YYYYMMDD>`, with no "st", so the runner's upper-cased copy and grid filter find it | equal | confirmed live |
+| B4 | temperature: the storm's AORC temperature in the storm DSS (v1), or the event's own temperature (v2) | equal | confirmed live (v2: HEC-HMS's air temperature correlates 0.957 with the event's file) |
+| B5 | controls: not written; the runner takes `<basin_path before "_">.control` from the basin-file pairs, start and end on lines 6 and 8 | equal (no writer needed) | confirmed live |
+| B7 | the shift: `storms.csv` x, y minus the grid block's storm centre, +x east, +y north | equal | confirmed live |
+| B8 | basin files: `basin_file_index` turns the recipe's `basin_file` column into `basin_path`; the parameter set is the recipe's own draw | equal | layout-verified (the pairs' names confirmed live) |
+| C3 | storm centres in the catalog's CRS and the unit given; metres for SHG models | equal | confirmed live (Duwamish, metres) |
+| C9 | the antecedent state and parameter set, as recipe columns (`parameter_set`, `basin_file`) | exceeds | layout-verified |
+| R1 | `storms-csv`: exactly seven columns, no quoting | equal | confirmed live |
+| R2 | events picked by storm name (`CC_EVENT_IDENTIFIER`); one storm per event | equal | confirmed live |
+| R3 | `storm_path` `e<NNNNNN>_<YYYYMMDD>.dss` | equal | confirmed live |
+| R4 | the grid filter keeps the event's blocks and every `-Normal` block | equal | confirmed live |
+| R5 | `NORMALIZE` forced on the temperature block | equal | confirmed live |
+| R6 | basin `<basin-prefix>/<basin_path>.basin`, control `<control-prefix>/<date>.control` | equal | confirmed live |
+| R8 | the normalization ratio. On `applied_by: stochastics` the package scales each event's storm and no bias grid is written. On `hec_hms`, HEC-HMS applies depth(dest) = depth(src) x bias(dest) / bias(src) from a `Precipitation-Normal` GeoTIFF block | equal (`stochastics`); partial (`hec_hms`: `hms-bias-grid` stages the normal-grid input unchanged, so that input must already be a GeoTIFF) | confirmed live (both rules) |
+| R9 | outputs keyed by the event number | equal | confirmed live |
+| R10 | `assemble-frequency` reads the merged peak table | equal | confirmed live |
+
+hms-runner exports excess precipitation for the first 72 hours only (it rewrites the control end), while the
+simulation, its flows and the peak tables cover the whole window (confirmed live on a 143-hour storm group).
+
 ## Licences
 
 | Repository | Licence fact |

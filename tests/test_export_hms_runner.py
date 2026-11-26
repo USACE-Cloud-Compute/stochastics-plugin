@@ -200,3 +200,38 @@ def test_a_slice_job_names_its_storm_as_the_whole_run_does(planned_chain, tmp_pa
                            numbering="exported")
     with pytest.raises(ConfigurationError, match="recipe_slices"):
         _run(exported, planned_chain["store_root"], tmp_path / "x")
+
+
+def test_the_route_run_live_is_qualified_confirmed(chain, tmp_path: Path) -> None:
+    from stochastics_plugin.actions.export_event import CONFIRMED_QUALIFICATION, QUALIFICATION
+
+    # The four formats under the hms-runner naming are the files the live Duwamish run (hms-runner 6ebfd39) read.
+    document = _runner_document()
+    _set_output(document, "confirmed")
+    (outcome,) = _run(document, chain["store_root"], tmp_path / "work")
+    assert outcome.summary["qualification"] == CONFIRMED_QUALIFICATION == "hms-runner-confirmed"
+    assert "provisional_formats" not in outcome.summary
+
+    # The storm-cloud naming, whose names lost their grids live, stays provisional.
+    document = _export_document(export_formats='["storms-csv", "dss-precipitation"]', storm_center_unit="metre")
+    _set_output(document, "storm-cloud")
+    (outcome,) = _run(document, chain["store_root"], tmp_path / "w2")
+    assert outcome.summary["qualification"] == QUALIFICATION
+    assert outcome.summary["provisional_formats"] == ["storms-csv", "dss-precipitation"]
+
+
+@pytest.mark.parametrize(("attributes", "provisional"), [
+    ({"storm_center_unit": "us-survey-foot"}, ["storms-csv", "hms-met", "dss-precipitation"]),
+    ({"dss_include_temperature": "false"}, ["dss-precipitation"]),
+])
+def test_the_confirmed_qualification_needs_what_the_live_run_had(chain, tmp_path: Path, attributes: dict[str, str],
+                                                                provisional: list[str]) -> None:
+    from stochastics_plugin.actions.export_event import QUALIFICATION
+
+    # The live run had storm centres in metres and each event's temperature in its storm DSS.
+    document = _export_document(export_formats='["storms-csv", "hms-met", "dss-precipitation"]',
+                                **{**RUNNER, "dss_include_temperature": "true", **attributes})
+    _set_output(document, "unconfirmed")
+    (outcome,) = _run(document, chain["store_root"], tmp_path / "work")
+    assert outcome.summary["qualification"] == QUALIFICATION
+    assert outcome.summary["provisional_formats"] == provisional
