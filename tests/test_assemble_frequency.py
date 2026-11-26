@@ -799,6 +799,71 @@ def test_realization_curves_and_bands_need_a_full_uncertainty_run(store, tmp_pat
     assert raised.value.exit_code == 2
 
 
+# -- single-quantile recipes: the response distribution ---------------------------------------------------------
+
+def _single_quantile() -> Any:
+    """A PointEstimate single-quantile recipe at AEP 1e-2: 100 events of one realization (one sub-basin)."""
+    from pynumerics.distributions import GeneralizedExtremeValue
+    from stochastics.frequency.curve import FrequencyCurve
+    from stochastics.patterns import PreparedStormPatterns
+    from stochastics.recipe import ForcingUnitTable, GridDeclaration
+    from stochastics.recipe.single_quantile import generate_rainfall_single_quantile
+
+    grid = GridDeclaration(1.0, 4, 2.0)
+    units = ForcingUnitTable({"unit_id": ["upper"], "name": ["Upper"], "kind": ["subbasin"], "area": [10.0],
+                              "area_fraction": [1.0], "geometry": [None], "crs": [None], "declared_order": [0]})
+    data = PreparedStormPatterns(grid, units, [[[1.0, 1.0, 0.0, 0.0]], [[0.5, 1.5, 0.5, 0.0]]],
+                                 pattern_keys=["a", "b"], weights=[1.0, 2.0], eligible_months=[[True] * 12] * 2)
+    curve = FrequencyCurve.from_distribution(GeneralizedExtremeValue(2.2, 0.5, -0.1), "PrecipitationDepth",
+                                             "USCustomary", 2.0, "BasinAverage")
+    return generate_rainfall_single_quantile(curve=curve, aep=1e-2, realizations=100, patterns=data.summary,
+                                             grid=data.grid, master_seed=4242, mode="PointEstimate")
+
+
+def test_a_single_quantile_run_writes_its_response_distribution(store, tmp_path: Path) -> None:
+    from stochastics.postprocess.distribution import summarize_single_quantile
+
+    store_root, seeded = store
+    recipe = _single_quantile()
+    values = np.linspace(10.0, 50.0, recipe.events().rows)
+    responses = _responses(recipe, values)
+    _put_recipe(seeded, f"{RUNS}/recipe-sq", recipe)
+    _put_responses(seeded, f"{RUNS}/responses-sq.parquet", responses)
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe-sq")},
+              "responses": {"default": _relative(f"{RUNS}/responses-sq.parquet")}}
+    _run(_payload(inputs, {"distribution_percentiles": [10, 50, 90]}, "sq"), store_root, tmp_path / "work-sq")
+    out = seeded / RUNS / "sq"
+    written = json.loads((out / "frequency.distribution.json").read_text(encoding="utf-8"))
+    expected = summarize_single_quantile(recipe, responses, percentiles=[10.0, 50.0, 90.0])
+    assert written == {name: record.to_dict() for name, record in expected.items()}
+    assert list(written) == ["magnitude", TARGET]
+    assert not (out / "frequency.curves.parquet").exists()  # a single quantile has no frequency curve
+    diagnostics = json.loads((out / "frequency.diagnostics.json").read_text(encoding="utf-8"))
+    assert diagnostics["design"] == "rainfall-single-quantile"
+    assert diagnostics["distribution"] == "frequency.distribution.json" and diagnostics["events"]["events"] == 100
+
+
+@pytest.mark.parametrize("attributes", [{"uncertainty_method": "beta-erl"}, {"events_table": "true"},
+                                        {"realization_curves": "true"}])
+def test_a_single_quantile_run_refuses_the_curve_products(store, tmp_path: Path, attributes) -> None:
+    store_root, seeded = store
+    recipe = _single_quantile()
+    _put_recipe(seeded, f"{RUNS}/recipe-sq", recipe)
+    _put_responses(seeded, f"{RUNS}/responses-sq.parquet", _responses(recipe, np.ones(recipe.events().rows)))
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe-sq")},
+              "responses": {"default": _relative(f"{RUNS}/responses-sq.parquet")}}
+    with pytest.raises(ConfigurationError, match="single-quantile") as raised:
+        _run(_payload(inputs, attributes, "sq-refused"), store_root, tmp_path / "work-sq-refused")
+    assert raised.value.exit_code == 2
+
+
+def test_distribution_percentiles_belong_to_a_single_quantile_run(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="distribution_percentiles") as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), {**GRID, "distribution_percentiles": [50]})
+    assert raised.value.exit_code == 2
+
+
 # -- the events table -----------------------------------------------------------------------------------------------
 
 def test_the_events_table_is_the_joined_event_table_one_row_per_event_and_target(store, tmp_path: Path) -> None:

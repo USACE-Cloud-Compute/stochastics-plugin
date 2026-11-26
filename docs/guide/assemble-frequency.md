@@ -63,6 +63,7 @@ its own unit. A recipe row `e` is peak row `e + event_number_offset` (default 1,
 | `peak_units` | peak tables (required): each column's unit, keyed by its DSS pathname or its `B/C` part | none |
 | `comparison_reference_relative_error_limit`, `comparison_z_limit` | with `reference_curves`: the reference's largest relative standard error at a compared node; the `\|z\|` bound of the summary's share | 0.5, 3 |
 | `realization_curves`, `band_percentiles` | `FullUncertainty` runs: write the realization curves; the bands' percentiles as fractions, for example `[0.05, 0.95]` | `false`, none |
+| `distribution_percentiles` | `rainfall-single-quantile` recipes: the response distribution's percentiles, in percent | 5, 25, 50, 75, 95 |
 | `events_table` | also write the joined event table | `false` |
 | `output_prefix` | file stem | `frequency` |
 
@@ -115,6 +116,17 @@ the worked compute manifest: the fan-in of the shg-storms plan (`sample-events-p
 - `<stem>.diagnostics.json`: the measure, mode, design and weight scope, the Kish effective sample size of every
   realization's weights, the smallest tail effective sample size per target, the layout, the missing events and
   the absent and failed jobs, the Beta inputs with their provenance, and the comparison's summary.
+
+## Single-quantile runs: the response distribution
+
+A `rainfall-single-quantile` recipe (R events at one AEP) has no frequency curve. Its run is summarized instead:
+`stochastics.postprocess.distribution.summarize_single_quantile` reads every event at its recipe weight and writes
+`<stem>.distribution.json`, the depth q* (`magnitude`) first and then each response target, each a
+`stochastics.results.response-distribution` 1.0 record (moments, the percentiles of `distribution_percentiles`,
+default 5, 25, 50, 75 and 95, and the Rice-rule histogram), with `<stem>.diagnostics.json`. Its responses come from
+the model that routed it (`responses` or `event_responses`), as for a rainfall-frequency recipe. The curve products
+and settings (Beta, storm-rate and resampling limits, realization curves, bands, the events table, the comparison,
+`targets`, `levels`, `aeps`) are refused, exit 2; `distribution_percentiles` on a recipe with a curve is refused too.
 
 ## Comparing an importance run with its naive run
 

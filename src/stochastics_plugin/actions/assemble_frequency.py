@@ -412,18 +412,23 @@ def _duration_job_peaks(root: Path, numbers: list[int], failed: set[int], durati
     return _peaks.PeakTable(pathnames, rows), files, absent
 
 
-def _run_table(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]:
-    """The event table of the run's recipe and its responses (whole, or gathered over the event jobs)."""
-    from stochastics.postprocess.table import EventTable
+SINGLE_QUANTILE = "rainfall-single-quantile"
+"""The recipe design with no frequency curve: its run is summarized as a response distribution."""
+
+
+def _run_responses(context: ActionContext) -> tuple[Any, Any, list[Path], dict[str, Any], Any]:
+    """The run's recipe and its responses (whole, or gathered over the event jobs), their files, the events record
+    and the slice index (or None)."""
     from stochastics.recipe.parquet import read_recipe
     from stochastics.responses.parquet import read_responses
 
     a = context.attributes
     with reading_input("recipe"):
         recipe = read_recipe(context.input("recipe"))
-    if recipe.manifest.design == "rainfall-frequency" and not ("responses" in context.inputs
-                                                               or "event_responses" in context.inputs):
-        raise ConfigurationError("A rainfall-frequency recipe is not assembled from hms-runner's storms-table peak "
+    design = recipe.manifest.design
+    if design in ("rainfall-frequency", SINGLE_QUANTILE) and not ("responses" in context.inputs
+                                                                  or "event_responses" in context.inputs):
+        raise ConfigurationError(f"A {design} recipe is not assembled from hms-runner's storms-table peak "
                                  "tables: that route carries storm-transposition events only, which the live hms-runner"
                                  " run confirmed, not rainfall-frequency events. Give the responses of the model "
                                  "that routed the recipe as stochastics.responses 1.0 (responses or "
@@ -450,6 +455,14 @@ def _run_table(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]
         numbers = _event_numbers_of(recipe, offset)
         _check_peak_numbers(tables, set(numbers.tolist()))
         responses = _converted(recipe, tables, numbers, a)
+    return recipe, responses, files, record, index
+
+
+def _event_table(context: ActionContext, recipe: Any, responses: Any, record: dict[str, Any], index: Any) -> Any:
+    """The event table of the run's recipe and its responses; completes the events record."""
+    from stochastics.postprocess.table import EventTable
+
+    a = context.attributes
     with reading_input("responses"):
         table = EventTable.from_recipe(recipe, responses, targets=a.get("targets"))
     if table.weight_scope == "iid-event":
@@ -463,7 +476,40 @@ def _run_table(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]
         record.update({"recipe_slices": {"jobs": index.jobs, "rows_per_job": index.rows_per_job,
                                          "first_job_number": index.first_job_number,
                                          "index_fingerprint": index.fingerprint}})
-    return table, files, record
+    return table
+
+
+def _single_quantile_run(context: ActionContext, recipe: Any, responses: Any, files: list[Path],
+                         record: dict[str, Any]) -> None:
+    """Summarize a single-quantile run as its response distribution (it has no frequency curve)."""
+    from stochastics.postprocess.distribution import DEFAULT_PERCENTILES, summarize_single_quantile
+    from stochastics.results import files_sha256
+
+    a = context.attributes
+    refused = [name for name in ("realization_curves", "events_table") if a.get(name)]
+    refused += [name for name in ("band_percentiles", "targets", "levels", "aeps") if name in a]
+    refused += _given(a, _COMPARISON_SETTINGS) + (["uncertainty_method"] if a["uncertainty_method"] != "none" else [])
+    refused += [name for name in ("reference_curves", "poisson_year_counts", "catalog_years") if name in context.inputs]
+    if refused:
+        raise ConfigurationError(f"A {SINGLE_QUANTILE} recipe has no frequency curve: it is summarized as a response "
+                                 f"distribution, so {', '.join(refused)} do not apply.")
+    percentiles = [float(k) for k in a.get("distribution_percentiles", DEFAULT_PERCENTILES)]
+    with refusals("the response distribution"):
+        summary = summarize_single_quantile(recipe, responses, percentiles=percentiles)
+    directory = context.output("frequency_curves")
+    stem = a["output_prefix"]
+    (directory / f"{stem}.distribution.json").write_text(
+        json.dumps({name: item.to_dict() for name, item in summary.items()}, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8", newline="\n")
+    record["events"] = int(recipe.events().rows)
+    diagnostics = {"contract": DIAGNOSTICS_CONTRACT[0], "version": DIAGNOSTICS_CONTRACT[1], "design": SINGLE_QUANTILE,
+                   "mode": recipe.manifest.mode, "distribution": f"{stem}.distribution.json",
+                   "percentiles": percentiles, "responses_sha256": files_sha256(files) if files else "",
+                   "events": record}
+    (directory / f"{stem}.diagnostics.json").write_text(
+        json.dumps(diagnostics, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
+    context.summary.update({"design": SINGLE_QUANTILE, "events": record["events"],
+                            "distribution": f"{stem}.distribution.json"})
 
 
 def _job_statuses(context: ActionContext) -> dict[int, str]:
@@ -560,7 +606,14 @@ def run(context: ActionContext) -> None:
     if "job_statuses" in context.inputs and responses[0] not in _PER_JOB:
         raise ConfigurationError("job_statuses names failed event jobs; it belongs to event_responses and "
                                  "event_peaks.", data_source="job_statuses")
-    table, files, record = _run_table(context)
+    recipe, responses, files, record, index = _run_responses(context)
+    if recipe.manifest.design == SINGLE_QUANTILE:
+        _single_quantile_run(context, recipe, responses, files, record)
+        return
+    if "distribution_percentiles" in a:
+        raise ConfigurationError(f"distribution_percentiles summarize a {SINGLE_QUANTILE} run; this recipe is "
+                                 f"{recipe.manifest.design}, read as frequency curves.")
+    table = _event_table(context, recipe, responses, record, index)
     measure = _measure(a, table.weight_scope)
     grids = _grids(a)
     targets = list(a["targets"]) if "targets" in a else list(table.targets)
