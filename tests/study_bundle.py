@@ -103,12 +103,13 @@ def _masks(whole_basin: bool = False) -> dict[str, tuple[np.ndarray, np.ndarray,
 
 def write_bundle(root: Path, *, arm: str = "sop-v2", seed: int = 3, lapse: bool = True, codec: str = "float32",
                  name: str | None = None, footprint_rows: int = ROWS, whole_basin: bool = False,
-                 shg: bool = False) -> Path:
+                 shg: bool = False, temperature: bool = True) -> Path:
     """Write a study bundle under ``root`` (in ``root / name``, by default ``root / arm``); return its folder.
 
     ``footprint_rows`` limits every storm to the grid's first rows; ``whole_basin`` writes the study geometry of a
     basin without sub-basins (one ``Whole basin`` member, the watershed itself); ``shg`` writes the truly normalized
-    bundle on the SHG grid (see the module notes).
+    bundle on the SHG grid (see the module notes); ``temperature`` False writes the blob without temperature (float32
+    codec only).
     """
     folder = root / (name or arm)
     tables = folder / "out" / "rainfall"
@@ -137,7 +138,15 @@ def write_bundle(root: Path, *, arm: str = "sop-v2", seed: int = 3, lapse: bool 
     blocks = [270.0 + 10.0 * rng.random((DAYS, footprint_rows, COLUMNS)) for _ in storms]
     blob_name = f"fixture-{arm}.normalized.catalog"
     warm = folder / "catalog" / blob_name if codec == "float32" else root / f"{name or arm}-warm.catalog"
-    header = add_blob_temperature(plain, warm, TemperatureLayout(6, DAYS, (DAYS,) * STORMS), blocks)
+    if temperature:
+        header = add_blob_temperature(plain, warm, TemperatureLayout(6, DAYS, (DAYS,) * STORMS), blocks)
+    else:
+        import shutil
+
+        from stochastics.catalog.blob import read_blob_header
+
+        shutil.copyfile(plain, warm)
+        header = read_blob_header(warm)
     if codec != "float32":  # the study step's compressed blob: temperature added to the float32 form, then recoded
         header = recode_blob(warm, folder / "catalog" / blob_name, codec=codec)
     v2 = arm == "sop-v2"

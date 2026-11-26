@@ -47,10 +47,10 @@ def study(tmp_path_factory) -> dict[str, Any]:
     root = tmp_path_factory.mktemp("study-export")
     store = root / "stores"
     out: dict[str, Any] = {"store": store, "arms": {}}
-    for arm in ("sop-v1", "sop-v2"):
-        folder = write_bundle(root / "bundles", arm=arm, shg=True)
+    for arm, name, warm in (("sop-v1", "sop-v1", True), ("sop-v2", "sop-v2", True), ("sop-v1", "sop-v1-dry", False)):
+        folder = write_bundle(root / "bundles", arm=arm, shg=True, name=name, temperature=warm)
         write_bundle_index(folder)
-        target = store / "FFRD" / DATA / "bundles" / arm
+        target = store / "FFRD" / DATA / "bundles" / name
         for entry in json.loads((folder / ".files.json").read_text("utf-8"))["files"]:
             (target / entry["path"]).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(folder / entry["path"], target / entry["path"])
@@ -58,10 +58,10 @@ def study(tmp_path_factory) -> dict[str, Any]:
         bundle = read_study_bundle(folder)
         recipe = compose_study_recipe(bundle, layout="naive", grid=GRID_DECLARATION, master_seed=SEED,
                                       events=6).recipe
-        written = store / "FFRD" / OUTPUT / "recipes" / arm
+        written = store / "FFRD" / OUTPUT / "recipes" / name
         write_recipe(written, recipe)
         (written / DIRECTORY_INDEX).write_bytes(canonical_json(directory_index(written)))
-        out["arms"][arm] = {"folder": folder, "bundle": bundle, "recipe": recipe}
+        out["arms"][name] = {"folder": folder, "bundle": bundle, "recipe": recipe}
     return out
 
 
@@ -78,7 +78,7 @@ def _document(arm: str, formats: list[str], name: str, *, bundle: str | None = N
         inputs.append(source("study_bundle", f"{{ATTR::scenario}}/data/bundles/{bundle or arm}"))
     else:  # the bundle's own catalog, given as a plain catalog input
         inputs.append(source("catalog", f"{{ATTR::scenario}}/data/bundles/{arm}/catalog/"
-                                        f"fixture-{arm}.normalized.catalog"))
+                                        f"fixture-{arm.removesuffix('-dry')}.normalized.catalog"))
     inputs += [source(n, k) for n, k in extra_inputs]
     values = {"export_formats": json.dumps(formats), "event_index": str(EVENT_ROW + 1), "output_stem": "event",
               "dss_area_name": AREA, "grid_manager_name": "fixture", "grid_modified_time": "2026-11-25T09:00:00",
@@ -251,7 +251,9 @@ def test_storms_csv_measures_centres_from_the_bundles_region(study, tmp_path: Pa
                                                         ("aorc_cache", "{ATTR::scenario}/data/aorc-cache"))},
      ConfigurationError, "dss_include_temperature"),
     ("sop-v2", ["dss-precipitation"], {"temperature_source": "event-lapse", "bundle": "none"}, ConfigurationError,
-     "study_bundle"),
+     "event-lapse' transposes"),
+    ("sop-v1", ["hms-grid"], {"temperature_source": "event-lapse"}, ConfigurationError, "SOP v2"),
+    ("sop-v1-dry", ["hms-grid"], {"temperature_source": "event-lapse"}, ConfigurationError, "SOP v2"),
 ])
 def test_refusals(study, tmp_path: Path, arm: str, formats: list[str], options: dict[str, Any], error: type,
                   match: str) -> None:

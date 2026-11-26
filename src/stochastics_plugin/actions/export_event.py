@@ -199,6 +199,9 @@ It covers ``CONFIRMED_FORMATS`` under ``storm_naming: hms-runner`` (which requir
 block, the basin and control names and their fixed lines, the grid file's line 1, and the per-event storm DSS with
 its own temperature. A run that adds any other HEC-HMS format is ``QUALIFICATION`` and lists those formats."""
 
+# The per-event temperature (temperature_source event-lapse) is part of the confirmed route: the live v2 event's
+# DSS held its own daily temperature records (F part EVENT1), and HEC-HMS's sub-basin air temperature correlated
+# 0.957 with them.
 CONFIRMED_FORMATS = ("storms-csv", "hms-grid", "hms-met", "dss-precipitation")
 """The formats the live hms-runner run confirmed. ``hms-bias-grid`` is not among them: the bias-grid rule was
 confirmed live, but the file it needs is a GeoTIFF of the normal grid, which this format does not write."""
@@ -1212,14 +1215,29 @@ def _dss(study: _Study, target: Path, event: _Event) -> list[str]:
     return written
 
 
+def _check_event_lapse(attributes: dict[str, Any], bundle: Any) -> None:
+    """Refuse ``temperature_source: event-lapse`` without a SOP v2 study bundle whose catalog carries temperature.
+
+    Checked once, before any format: the event grid names the event's temperature records and the DSS writes them.
+    """
+    if attributes["temperature_source"] != "event-lapse":
+        return
+    if bundle is None:
+        raise ConfigurationError("temperature_source 'event-lapse' transposes the study's temperature: give the "
+                                 "study_bundle input.", data_source=BUNDLE_INPUT)
+    if bundle.arm != "sop-v2":
+        raise ConfigurationError(f"temperature_source 'event-lapse' is SOP v2's per-event temperature; this bundle is "
+                                 f"{bundle.arm}, whose events take the storm's own temperature (catalog-storm).",
+                                 data_source=BUNDLE_INPUT)
+    if bundle.temperature is None:
+        raise ConfigurationError("temperature_source 'event-lapse' transposes the study's temperature blocks, and "
+                                 "this bundle's catalog carries no temperature.", data_source=BUNDLE_INPUT)
+
+
 def _event_lapse_dss(study: _Study, path: Path, event: _Event, grids: Any) -> Path:
     """Write the event's DSS through ``export_event``: its storm's precipitation, then its own temperature."""
     dss = engine_module("dss-precipitation")
     bundle, a = study.bundle, study.attributes
-    if bundle is None or bundle.temperature is None:
-        raise ConfigurationError("temperature_source 'event-lapse' transposes the study's temperature blocks: give "
-                                 "the study_bundle input of a study whose catalog carries temperature.",
-                                 data_source="study_bundle")
     lapse = bool(_study_record(study.recipe)["temperature"]["lapse_adjusted"])
     with refusals("the event's DSS"):
         written = dss.export_event(path, study.recipe, study.kernels(), bundle.temperature, event_id=event.index,
@@ -1544,15 +1562,14 @@ def run(context: ActionContext) -> None:
     bundle = None
     if BUNDLE_INPUT in context.inputs:
         bundle, catalog, header, data_valid, blob_path = _read_bundle(context, recipe)
+        _check_event_lapse(a, bundle)
         normalization = _bundle_normalization(context, bundle)
     else:
+        _check_event_lapse(a, None)
         if _study_record(recipe) is not None:
             raise ConfigurationError("The recipe was composed from a study bundle (sample-events study-recipe): give "
                                      "that bundle as the study_bundle input, whose catalog, normalization and normal "
                                      "grid scale each event's storm.", data_source=BUNDLE_INPUT)
-        if a["temperature_source"] == "event-lapse":
-            raise ConfigurationError("temperature_source 'event-lapse' transposes the study's temperature: give the "
-                                     "study_bundle input.", data_source=BUNDLE_INPUT)
         blob_path = context.input("catalog")
         catalog, header, data_valid = load_catalog(blob_path)
         recorded = recipe.manifest.inputs.get("catalog_fingerprint")
