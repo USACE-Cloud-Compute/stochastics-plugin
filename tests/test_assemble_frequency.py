@@ -348,14 +348,36 @@ def test_storm_rate_limits_are_the_direct_product(store, tmp_path: Path) -> None
                               "beta_level": "0.8"})
     table = _table(recipe)
     curve = assemble(table, measures.StratifiedAnnual(), targets=[TARGET], level_nodes=12, aep_nodes=10)
-    limits = storm_rate_limits(curve.realizations[0][0], measures.StratifiedAnnual(), erl_years=30.0, rate_c=1.5,
-                               aeps=curve.aeps, level=0.8, erl_provenance="study input",
-                               rate_c_provenance="SST catalog")
+    limits = dataclasses.replace(storm_rate_limits(
+        curve.realizations[0][0], measures.StratifiedAnnual(), erl_years=30.0, rate_c=1.5, aeps=curve.aeps, level=0.8,
+        erl_provenance="study input", rate_c_provenance="SST catalog"), aeps=np.asarray(curve.aeps).copy())
     _same_files(out, _expected(tmp_path, "frequency.target-000.storm-rate", curve, table, sha, limits))
     rate = json.loads((out / "frequency.diagnostics.json").read_text())["storm_rate"]
     assert (rate["erl_years"], rate["rate_c"], rate["rate_c_provenance"]) == (30.0, 1.5, "SST catalog")
     assert rate["qualification"] == RATE_QUALIFICATION_STATUS
     assert set(rate["targets"][0]) == {"target", "artifact", "statuses"}
+
+
+def test_storm_rate_keeps_every_limit_it_computed(store, tmp_path: Path) -> None:
+    # storm_rate_limits rebuilds its AEPs as 1 / (1 / aeps), which differs from the curve's grid in the last bit at
+    # some nodes; the artifact matches its rows by exact AEP, so such a node lost its limits.
+    import pyarrow.parquet as pq
+    from stochastics.postprocess import measures
+    from stochastics.postprocess.assemble import assemble
+    from stochastics.postprocess.uncertainty.rate import storm_rate_limits
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _, out, _ = _whole_run(store_root, seeded, tmp_path, recipe,
+                           {"level_nodes": "12", "aep_nodes": "100", "uncertainty_method": "storm-rate",
+                            "erl_years": "30", "erl_provenance": "study", "rate_c": "1"})
+    curve = assemble(_table(recipe), measures.StratifiedAnnual(), targets=[TARGET], level_nodes=12, aep_nodes=100)
+    limits = storm_rate_limits(curve.realizations[0][0], measures.StratifiedAnnual(), erl_years=30.0, rate_c=1.0,
+                               aeps=curve.aeps)
+    assert bool(np.any(np.asarray(limits.aeps) != np.asarray(curve.aeps)))  # the round trip this test guards
+    written = pq.read_table(out / "frequency.target-000.storm-rate.curves.parquet")
+    assert int(np.count_nonzero(np.isfinite(np.asarray(written["lower"])))) == int(
+        np.count_nonzero(np.isfinite(limits.lower)))
 
 
 @pytest.mark.parametrize("missing", ["erl_years", "rate_c"])
@@ -428,6 +450,22 @@ def test_experimental_resampling_limits_are_the_direct_product(store, tmp_path: 
     _same_files(out, _expected(tmp_path, f"frequency.target-000.{method}", curve, table, sha, product))
     block = json.loads((out / "frequency.diagnostics.json").read_text())[method]
     assert block["experimental"] is True and set(block["targets"][0]) == {"target", "artifact", "statuses"}
+
+
+@pytest.mark.parametrize("measure", ["stratified-annual", "annual-maximum"])
+def test_the_jackknife_reads_any_aep_grid_order(store, tmp_path: Path, measure: str) -> None:
+    # A descending grid (given, or the annual-maximum measure's default) as well as the ascending SST default
+    # one: the jackknife takes its AEPs common to rare whatever the curves' order.
+    store_root, seeded = store
+    recipe = _fixed_quota() if measure == "stratified-annual" else _annual()
+    _catalog_years(seeded, _table(recipe))
+    attributes = {"level_nodes": "12", "aeps": [0.5, 0.2, 0.1, 0.05, 0.01], "uncertainty_method": "jackknife",
+                  "experimental": "true", "jackknife_d": "3"}
+    if measure == "annual-maximum":
+        attributes.pop("aeps")
+        attributes["aep_nodes"] = "10"
+    _with_catalog_years(store_root, seeded, tmp_path, recipe, attributes, f"order-{measure}")
+    assert (seeded / RUNS / f"order-{measure}" / "frequency.target-000.jackknife.curves.parquet").exists()
 
 
 @pytest.mark.parametrize(("attributes", "match"), [

@@ -669,15 +669,19 @@ def run(context: ActionContext) -> None:
             if uncertainty == "jackknife":
                 from stochastics.postprocess.uncertainty.jackknife import circular_jackknife
 
-                # The jackknife reads its AEPs common to rare; the curves' grid runs rare to common.
-                return circular_jackknife(table, measure, years, aeps=aeps[::-1].copy(), d=int(a["jackknife_d"]),
-                                          level=level, target=target, experimental=True)
+                # The jackknife reads its AEPs common to rare, whatever the order of the curves' grid (the product's
+                # rows are matched to the grid by value).
+                return circular_jackknife(table, measure, years, aeps=np.sort(aeps)[::-1].copy(),
+                                          d=int(a["jackknife_d"]), level=level, target=target, experimental=True)
             if uncertainty == "storm-rate":
                 from stochastics.postprocess.uncertainty.rate import storm_rate_limits
 
-                return storm_rate_limits(single.realizations[0][0], measure, erl_years=erl, rate_c=float(a["rate_c"]),
-                                         aeps=aeps, level=float(a["beta_level"]), erl_provenance=provenance,
-                                         rate_c_provenance=str(a["rate_c_provenance"]))
+                limits = storm_rate_limits(single.realizations[0][0], measure, erl_years=erl,
+                                           rate_c=float(a["rate_c"]), aeps=aeps, level=float(a["beta_level"]),
+                                           erl_provenance=provenance, rate_c_provenance=str(a["rate_c_provenance"]))
+                # storm_rate_limits rebuilds its AEPs as 1 / (1 / aeps), off the grid in the last bit at some nodes,
+                # and the artifact matches rows by exact AEP: its rows are the grid's, so they carry the grid's AEPs.
+                return dataclasses.replace(limits, aeps=aeps.copy())
             return beta_limits_at_erl(single.realizations[0][0], measure, erl_years=erl, aeps=aeps,
                                       level=float(a["beta_level"]), erl_provenance=provenance)
 
