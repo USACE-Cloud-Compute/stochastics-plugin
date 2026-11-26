@@ -378,7 +378,8 @@ def test_peak_tables_route_like_their_parquet_twin(store, tmp_path: Path) -> Non
     (seeded / RUNS / "72h_peaks.csv").write_text(_peak_text(rows), encoding="utf-8")
     inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe")},
               "peaks": {"default": _relative(f"{RUNS}/72h_peaks.csv")}}
-    _run(_payload(inputs, {**GRID, "targets": ["J1/FLOW@72"], "peak_duration_steps": "72"}, "peaks"), store_root,
+    _run(_payload(inputs, {**GRID, "targets": ["J1/FLOW@72"], "peak_duration_steps": "72",
+                           "peak_units": {"J1/FLOW": "cfs"}}, "peaks"), store_root,
          tmp_path / "work-peaks")
     ours, _ = read_frequency_curves(seeded / RUNS / "peaks" / "frequency.curves.parquet")
     theirs, _ = read_frequency_curves(parquet_out / "frequency.curves.parquet")
@@ -387,13 +388,42 @@ def test_peak_tables_route_like_their_parquet_twin(store, tmp_path: Path) -> Non
     assert set(ours["element"]) == {"J1"} and set(ours["output_type"]) == {"FLOW@72"}
 
 
+def _peaks_run(store_root: Path, seeded: Path, tmp_path: Path, pathname: str, attributes: dict[str, Any], name: str):
+    recipe = _fixed_quota()
+    numbers = np.asarray(recipe.events()["event_index"]) + 1
+    rows = {int(n): float(v) for n, v in zip(numbers, _values(recipe), strict=True) if np.isfinite(v)}
+    _put_recipe(seeded, f"{RUNS}/recipe-{name}", recipe)
+    (seeded / RUNS / f"{name}_peaks.csv").write_text(_peak_text(rows, pathname), encoding="utf-8")
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe-{name}")},
+              "peaks": {"default": _relative(f"{RUNS}/{name}_peaks.csv")}}
+    return _run(_payload(inputs, {**GRID, "peak_duration_steps": "72", **attributes}, name), store_root,
+                tmp_path / f"work-{name}")
+
+
+def test_a_peak_header_that_is_no_dss_pathname_is_an_input_error(store, tmp_path: Path) -> None:
+    # The header is checked before its unit is looked up: a column that is no pathname is a bad table (exit 3), not
+    # a missing unit.
+    store_root, seeded = store
+    with pytest.raises(InputError, match="not a DSS pathname") as raised:
+        _peaks_run(store_root, seeded, tmp_path, "FLOW", {"peak_units": {}}, "header")
+    assert raised.value.exit_code == 3
+
+
+def test_a_peaks_run_without_peak_units_is_refused(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="peak_units") as raised:
+        _peaks_run(store_root, seeded, tmp_path, "//J1/FLOW//1Hour/RUN:SST/", {}, "nounits")
+    assert raised.value.exit_code == 2
+
+
 def test_a_peak_row_that_is_absent_is_a_failed_event() -> None:
     recipe = _fixed_quota()
     numbers = np.asarray(recipe.events()["event_index"]) + 1
     routed = np.flatnonzero(np.asarray(recipe.events()["status"]) == 0)
     rows = {int(numbers[i]): 2.0 for i in routed[1:]}
     table = _peaks.PeakTable(("//J1/FLOW//1Hour/RUN:SST/",), {n: np.array([v]) for n, v in rows.items()})
-    responses = _peaks.responses_from_peak_tables(recipe, {"24": table}, numbers, units="cfs", model_identity="hms",
+    responses = _peaks.responses_from_peak_tables(recipe, {"24": table}, numbers,
+                                                  units={"//J1/FLOW//1Hour/RUN:SST/": "cfs"}, model_identity="hms",
                                                   generator_version=__version__)
     status = np.asarray(responses.table.columns["status"])
     assert status[routed[0]] == 2 and bool(np.all(status[routed[1:]] == 0))
@@ -497,3 +527,136 @@ def test_documented_results_contract_is_the_engine_version() -> None:
     for name, text in texts.items():
         versions = set(re.findall(r"results contract (\d+\.\d+)", text))
         assert versions == {RESULTS_VERSION}, (name, versions)
+
+
+
+# -- per-target peak units ------------------------------------------------------------------------------------------
+
+DUWAMISH = ("//S_LOC09/PRECIP-INC//1Hour/RUN:SST/", "//S_LOC10/PRECIP-INC//1Hour/RUN:SST/",
+            "//S_LOC11/PRECIP-INC//1Hour/RUN:SST/")
+"""Three Duwamish sub-basin columns: HEC-HMS returns S_LOC10 in MM and the others in IN."""
+
+
+def test_each_peak_column_takes_its_own_unit() -> None:
+    units = _peaks.target_units(DUWAMISH, {"S_LOC10/PRECIP-INC": "MM", "//S_LOC09/PRECIP-INC//1Hour/RUN:SST/": "IN",
+                                           "S_LOC11/PRECIP-INC": "IN"})
+    assert units == {DUWAMISH[0]: "IN", DUWAMISH[1]: "MM", DUWAMISH[2]: "IN"}
+    recipe = _fixed_quota()
+    numbers = np.asarray(recipe.events()["event_index"]) + 1
+    table = _peaks.PeakTable(DUWAMISH, {int(n): np.array([1.0, 25.4, 1.0]) for n in numbers})
+    responses = _peaks.responses_from_peak_tables(recipe, {"72": table}, numbers, units=units, model_identity="hms",
+                                                  generator_version=__version__)
+    assert responses.metadata.targets["S_LOC10/PRECIP-INC@72"]["units"] == "MM"
+    assert responses.metadata.targets["S_LOC09/PRECIP-INC@72"]["units"] == "IN"
+
+
+def test_one_location_at_two_durations_takes_one_unit() -> None:
+    pathname = "//J1/FLOW//1Hour/RUN:SST/"
+    units = _peaks.target_units([pathname, pathname], {" J1/FLOW ": "cfs"})  # a key's stray spaces are ignored
+    assert units == {pathname: "cfs"}
+    recipe = _fixed_quota()
+    numbers = np.asarray(recipe.events()["event_index"]) + 1
+    table = _peaks.PeakTable((pathname,), {int(n): np.array([1.0]) for n in numbers})
+    responses = _peaks.responses_from_peak_tables(recipe, {"24": table, "72": table}, numbers, units=units,
+                                                  model_identity="hms", generator_version=__version__)
+    assert {name: row["units"] for name, row in responses.metadata.targets.items()} == {
+        "J1/FLOW@24": "cfs", "J1/FLOW@72": "cfs"}
+
+
+def test_a_peak_column_without_a_unit_is_refused() -> None:
+    with pytest.raises(ConfigurationError, match="S_LOC10"):
+        _peaks.target_units(DUWAMISH, {"S_LOC09/PRECIP-INC": "IN", "S_LOC11/PRECIP-INC": "IN"})
+
+
+@pytest.mark.parametrize("units", ["IN", "", {"S_LOC09/PRECIP-INC": ""}, {"S_LOC09/PRECIP-INC": 3}])
+def test_a_table_wide_or_empty_unit_is_refused(units) -> None:
+    # hms-runner's peak table carries no units and one table can mix them, so no unit is assumed for a whole table.
+    with pytest.raises(ConfigurationError, match="peak_units"):
+        _peaks.target_units(DUWAMISH, units)
+
+
+def test_two_names_for_one_column_must_agree() -> None:
+    with pytest.raises(ConfigurationError, match="S_LOC10"):
+        _peaks.target_units(DUWAMISH, {"S_LOC10/PRECIP-INC": "MM", DUWAMISH[1]: "IN", "S_LOC09/PRECIP-INC": "IN",
+                                       "S_LOC11/PRECIP-INC": "IN"})
+    with pytest.raises(ConfigurationError, match="names no peak column"):
+        _peaks.target_units(DUWAMISH, {"S_LOC09/PRECIP-INC": "IN", "S_LOC10/PRECIP-INC": "MM",
+                                       "S_LOC11/PRECIP-INC": "IN", "S_LOC99/PRECIP-INC": "IN"})
+
+
+# -- the comparison against a reference run -------------------------------------------------------------------------
+
+def _with_reference(store_root: Path, seeded: Path, tmp_path: Path, recipe: Any, attributes: dict[str, Any],
+                    reference_key: str, name: str):
+    _put_recipe(seeded, f"{RUNS}/recipe-{name}", recipe)
+    _put_responses(seeded, f"{RUNS}/responses-{name}.parquet", _responses(recipe))
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe-{name}")},
+              "responses": {"default": _relative(f"{RUNS}/responses-{name}.parquet")},
+              "reference_curves": {"default": _relative(reference_key)}}
+    return _run(_payload(inputs, attributes, name), store_root, tmp_path / f"work-{name}")
+
+
+def test_the_comparison_against_a_reference_run_is_written_with_its_summary(store, tmp_path: Path) -> None:
+    from stochastics.postprocess.compare import compare_curves, read_curve_comparison
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _whole_run(store_root, seeded, tmp_path, recipe, dict(GRID), name="naive")
+    reference = f"{RUNS}/naive/frequency.curves.parquet"
+    _with_reference(store_root, seeded, tmp_path, recipe,
+                    {**GRID, "comparison_reference_relative_error_limit": "0.4", "comparison_z_limit": "2.5"},
+                    reference,
+                    "importance")
+    out = seeded / RUNS / "importance"
+    written = read_curve_comparison(out / "frequency.comparison.parquet")
+    expected = compare_curves(out / "frequency.curves.parquet", seeded / reference, max_reference_relative_se=0.4,
+                              z_limit=2.5)
+    for column in written.table.schema.names:
+        assert np.asarray(written.table[column].to_pylist()).tobytes() == np.asarray(
+            expected.table[column].to_pylist()).tobytes(), column
+    assert (out / "frequency.comparison.csv").exists()
+    diagnostics = json.loads((out / "frequency.diagnostics.json").read_text(encoding="utf-8"))
+    comparison = diagnostics["comparison"]
+    assert comparison["artifact"] == "frequency.comparison.parquet"
+    assert comparison["max_reference_relative_se"] == 0.4 and comparison["z_limit"] == 2.5
+    assert set(comparison["summary"]) == set(expected.summary())
+
+
+def test_a_comparison_with_no_supported_node_writes_nulls(store, tmp_path: Path) -> None:
+    # No reference node meets a relative standard error of 1e-12: the summary's statistics are NaN, written as null.
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _whole_run(store_root, seeded, tmp_path, recipe, dict(GRID), name="naive")
+    unsupported = {**GRID, "comparison_reference_relative_error_limit": "1e-12"}
+    _with_reference(store_root, seeded, tmp_path, recipe, unsupported,
+                    f"{RUNS}/naive/frequency.curves.parquet", "unsupported")
+    text = (seeded / RUNS / "unsupported" / "frequency.diagnostics.json").read_text(encoding="utf-8")
+    assert "NaN" not in text
+    for row in json.loads(text)["comparison"]["summary"].values():
+        assert row["supported_nodes"] == 0 and row["max_abs_z"] is None
+
+
+def test_comparison_settings_without_a_reference_are_refused(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="reference_curves") as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), {**GRID, "comparison_z_limit": "2"})
+    assert raised.value.exit_code == 2
+
+
+def test_a_full_uncertainty_run_cannot_be_compared(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    _whole_run(store_root, seeded, tmp_path, _fixed_quota(), dict(GRID), name="naive")
+    with pytest.raises(ConfigurationError, match="FullUncertainty") as raised:
+        _with_reference(store_root, seeded, tmp_path, _fixed_quota("FullUncertainty", 3), dict(GRID),
+                        f"{RUNS}/naive/frequency.curves.parquet", "full")
+    assert raised.value.exit_code == 2
+
+
+def test_an_unreadable_reference_is_an_input_error(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    (seeded / RUNS).mkdir(parents=True, exist_ok=True)
+    (seeded / RUNS / "garbage.curves.parquet").write_bytes(b"not parquet")
+    with pytest.raises(InputError, match="reference_curves") as raised:
+        _with_reference(store_root, seeded, tmp_path, _fixed_quota(), dict(GRID), f"{RUNS}/garbage.curves.parquet",
+                        "bad")
+    assert raised.value.exit_code == 3

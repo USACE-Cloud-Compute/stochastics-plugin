@@ -45,7 +45,9 @@ artifact share one harvest. The tables become `stochastics.responses` 1.0:
   `export-event`'s `storms.csv`); in a planned run the offset is the slice index's `first_job_number`, so a peak row's event number is its job's number when every job holds one row;
 - a row the recipe does not route is not routed; a routed row without a peak row, or with a non-finite value,
   failed (a missing event); a peak row naming no event of the run is refused (exit 3);
-- the metadata records `peak_units`, `model_identity` and the harvest `max-<D>-step-mean`.
+- each column's unit is declared in `peak_units` (by pathname or by `B/C` part), never assumed for the table, which
+  carries none and can mix them; a column without a unit, or a single unit for the table, is refused (exit 2);
+- the metadata records each target's unit, `model_identity` and the harvest `max-<D>-step-mean`.
 
 ## 3. Measure and grids
 

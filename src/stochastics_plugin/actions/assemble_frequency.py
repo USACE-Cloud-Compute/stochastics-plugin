@@ -27,6 +27,10 @@ The action is a thin layer over ``stochastics.postprocess`` (``docs/design/assem
   frequency-curve results contract 1.5 (``curves_table``, ``metadata_for``, ``write_frequency_curves``);
 - the optional Beta limits at an equivalent record length given as an input
   (``stochastics.postprocess.uncertainty.beta.beta_limits_at_erl``), one artifact per target;
+- the optional comparison against a reference run (``reference_curves``, usually the naive Monte Carlo run of the
+  same law, compared with this run, usually its importance run): ``stochastics.postprocess.compare.compare_curves``,
+  written in the contract ``stochastics.postprocess.curve-comparison`` 1.0 (``<stem>.comparison.parquet`` and CSV),
+  its summary in the diagnostics; a FullUncertainty run is refused (it carries no Monte Carlo standard error);
 - a diagnostics document: the measure, the Kish effective sample size of every realization's event weights
   (``stochastics.postprocess.errors.kish_effective_sample_size``), the absent and failed jobs, and the Beta inputs
   with their provenance.
@@ -39,6 +43,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import math
 from pathlib import Path
 from typing import Any
 
@@ -159,9 +164,14 @@ def _event_numbers_of(recipe: Any, offset: int) -> np.ndarray:
 
 
 def _converted(recipe: Any, tables: dict[str, Any], numbers: np.ndarray, attributes: dict[str, Any]) -> Any:
-    """Lay peak tables over a recipe (``_peaks.responses_from_peak_tables``)."""
+    """Lay peak tables over a recipe (``_peaks.responses_from_peak_tables``), each column in its declared unit."""
+    pathnames = [name for table in tables.values() for name in table.pathnames]
     with reading_input("peaks"):
-        return _peaks.responses_from_peak_tables(recipe, tables, numbers, units=attributes["peak_units"],
+        for name in pathnames:  # a header that is no DSS pathname is a bad table (exit 3), before its unit is sought
+            _peaks.peak_target_id(name, "")
+    units = _peaks.target_units(pathnames, attributes.get("peak_units"))
+    with reading_input("peaks"):
+        return _peaks.responses_from_peak_tables(recipe, tables, numbers, units=units,
                                                  model_identity=attributes["model_identity"],
                                                  generator_version=__version__)
 
@@ -397,6 +407,39 @@ def _grids(attributes: dict[str, Any]) -> dict[str, Any]:
     return options
 
 
+_COMPARISON_SETTINGS = ("comparison_reference_relative_error_limit", "comparison_z_limit")
+"""The comparison's settings (``compare_curves``' ``max_reference_relative_se`` and ``z_limit``)."""
+
+
+def _finite_or_none(value: Any) -> Any:
+    """A summary number for the JSON diagnostics: NaN becomes null."""
+    return value if not isinstance(value, float) or math.isfinite(value) else None
+
+
+def _comparison(context: ActionContext, best: Any, directory: Path, stem: str, mode: str) -> dict[str, Any]:
+    """Compare this run's curves with the reference run's and write the comparison (``compare_curves``)."""
+    from stochastics.postprocess.compare import compare_curves, write_curve_comparison
+    from stochastics.postprocess.results import read_frequency_curves
+
+    a = context.attributes
+    if mode == "FullUncertainty":
+        raise ConfigurationError("The comparison against a reference run reads Monte Carlo standard errors; a "
+                                 "FullUncertainty run carries none (compare single-pass runs).",
+                                 data_source="reference_curves")
+    path = context.input("reference_curves")
+    with reading_input("reference_curves"):
+        read_frequency_curves(path)  # a file that is no curves artifact is an input error (exit 3)
+    settings = {"max_reference_relative_se": float(a.get("comparison_reference_relative_error_limit", 0.5)),
+                "z_limit": float(a.get("comparison_z_limit", 3.0))}
+    with refusals("the comparison against the reference run"):
+        comparison = compare_curves(best, path, **settings)
+        write_curve_comparison(directory / stem, comparison)
+    summary = {target: {key: _finite_or_none(value) for key, value in row.items()}
+               for target, row in comparison.summary().items()}
+    return {"artifact": f"{stem}.comparison.parquet", "reference": Path(path).name, **settings,
+            "targets": list(comparison.targets), "summary": summary}
+
+
 def run(context: ActionContext) -> None:
     """Assemble the frequency curves of the run and write them with the diagnostics.
 
@@ -470,6 +513,11 @@ def run(context: ActionContext) -> None:
         diagnostics["beta_erl"] = {"erl_years": erl, "erl_provenance": provenance,
                                    "placeholder": "erl_years" not in a, "level": float(a["beta_level"]),
                                    "beta_method": method, "targets": products}
+    if "reference_curves" in context.inputs:
+        diagnostics["comparison"] = _comparison(context, best, directory, stem, table.mode)
+    elif _given(a, _COMPARISON_SETTINGS):
+        raise ConfigurationError(f"{', '.join(_given(a, _COMPARISON_SETTINGS))} set the comparison against a "
+                                 "reference run; give the reference_curves input.")
     (directory / f"{stem}.diagnostics.json").write_text(
         json.dumps(diagnostics, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
     context.summary.update({"measure": best.measure, "targets": len(best.targets), "mode": table.mode,
