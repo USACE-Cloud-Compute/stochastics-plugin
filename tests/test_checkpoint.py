@@ -270,3 +270,25 @@ def test_a_corrupt_optional_directory_input_is_an_input_error_not_absent(tmp_pat
     (slots / checkpoint.DIRECTORY_INDEX).write_text("{not json", encoding="utf-8")
     with pytest.raises(InputError, match="malformed"):
         _sample_events_run(tmp_path, inputs, _TRANSPOSITION, _write_recipe)
+
+
+def test_a_run_killed_after_promotion_before_its_marker_resumes_without_recomputing(tmp_path: Path,
+                                                                                     monkeypatch) -> None:
+    store, _, _, counter, run = _setup(tmp_path)
+    original = LocalDirectoryStore.write_bytes
+
+    def killed(self, key: str, data: bytes) -> None:
+        if key.endswith(".checkpoint.json"):
+            raise TransientDependencyError("killed before the marker")
+        original(self, key, data)
+
+    monkeypatch.setattr(LocalDirectoryStore, "write_bytes", killed)
+    with pytest.raises(TransientDependencyError):
+        run()
+    # Every output is at its final key, but no marker vouches for them.
+    assert store.read_bytes(f"{KEY_ROOT}/out/k.npz") == b"prepared:catalog-1" and store.read_bytes(MARKER) is None
+    monkeypatch.setattr(LocalDirectoryStore, "write_bytes", original)
+    resumed = run()
+    assert (resumed.status, counter.calls) == ("republished", 1)
+    assert json.loads(store.read_bytes(MARKER))["run_key"] == resumed.run_key
+    assert run().status == "skipped"

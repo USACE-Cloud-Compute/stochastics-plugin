@@ -6,6 +6,11 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Breaking
 
+- **The hms-runner route is qualified `hms-runner-confirmed`.** A run of `storms-csv`, `hms-grid`, `hms-met` and
+  `dss-precipitation` under `storm_naming: hms-runner` records `"qualification": "hms-runner-confirmed"`, the route
+  a live hms-runner 6ebfd39 run confirmed on the Duwamish model. Every other HEC-HMS export still records
+  `provisional-hms-contract` and now lists its formats as `provisional_formats`. A reader that expected
+  `provisional-hms-contract` on every HEC-HMS export must accept the new value.
 - **`assemble-frequency` curves are results contract 1.5.** The staged Stochastics (`ab5979e`) writes the frequency
   curves in results contract 1.5 (previously 1.3). A reader pinned to an older Stochastics refuses them, because
   `read_frequency_curves` checks the version exactly.
@@ -34,6 +39,14 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Added
 
+- **`export-event` writes the FFRD files** other cloud-compute plugins read: `ffrd-blocks` (`blocks.json`, read by
+  consequences-runner), `ffrd-seeds` (`seeds.json`, attribute `ffrd_plugins`) and `failure-elevations` (the fragility
+  sampler's table and per-event `event-data/<n>/system-response/failure_elevations.json`, read by ras-runner and
+  ressim-runner; attributes `fragility_locations`, `no_failure`, `no_failure_values`). They come from the Stochastics
+  writers, numbered as `numbering` numbers `storms.csv`, over the whole recipe.
+- **S3 store operations retry transient failures.** Every `SdkObjectStore` operation retries a failure that
+  `classify` finds transient (exit 4): up to `STORE_ATTEMPTS` (4) tries with a jittered exponential backoff from
+  `STORE_BACKOFF_SECONDS` (1 s), each retry logged. Other failures are raised at once.
 - **Pattern pairing for parametric storm transposition.** The `parametric` block and `event_sampler` take
   `pattern_pairing` (`knn`, the default, or `rank-band`) and `pattern_neighbours` (default 50), passed to the
   Stochastics `ParametricTranspositionDesign` and `create_event_sampler`: under `knn` each magnitude's pattern comes from
