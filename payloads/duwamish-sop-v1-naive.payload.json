@@ -1,0 +1,96 @@
+{
+  "attributes": {
+    "study": "duwamish",
+    "scenario": "baseline",
+    "output_root": "smoke"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [],
+  "outputs": [],
+  "actions": [
+    {
+      "name": "prepare",
+      "type": "prepare",
+      "description": "Duwamish SOP v1 (the top 10 storms a year, non-seasonal, fixed rate 10 a year): read and verify the study bundle and write its receipt.",
+      "attributes": {},
+      "stores": [],
+      "inputs": [
+        {
+          "name": "study_bundle",
+          "paths": {
+            "default": "{ATTR::scenario}/data/bundles/duwamish-sop-v1"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "bundle_receipt",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/sop-v1-naive/bundle-receipt.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    },
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Duwamish SOP v1 (the top 10 storms a year, non-seasonal, fixed rate 10 a year), naive Monte Carlo over 100 synthetic years (about 1,000 events). Each event draws its date over the period-of-record basin files (resampled-date) and one of the six calibrated parameter sets; every event is its own scaled storm DSS and HEC-HMS run.",
+      "attributes": {
+        "transposition_generator": "study-recipe",
+        "study_layout": "naive",
+        "study_arm": "sop-v1",
+        "master_seed": "20261125",
+        "time_step_hours": "1",
+        "window_steps": "73",
+        "critical_duration_hours": "72",
+        "antecedent_offset_steps": "0",
+        "unit_system": "USCustomary",
+        "starting_state": "resampled-date",
+        "parameter_sets": "[\"1996_Feb\", \"2001_Nov\", \"2009_Jan\", \"2015_Dec\", \"2020_Feb\", \"2022_Mar\"]",
+        "synthetic_years": "100"
+      },
+      "stores": [],
+      "inputs": [
+        {
+          "name": "study_bundle",
+          "paths": {
+            "default": "{ATTR::scenario}/data/bundles/duwamish-sop-v1"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "basin_file_index",
+          "paths": {
+            "default": "{ATTR::scenario}/data/hms/basin-index.csv"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "recipe",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/sop-v1-naive/recipe"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    }
+  ]
+}

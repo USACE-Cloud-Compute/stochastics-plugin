@@ -323,8 +323,8 @@ def _run_table(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]
     if recipe.manifest.design == "rainfall-frequency" and not ("responses" in context.inputs
                                                                or "event_responses" in context.inputs):
         raise ConfigurationError("A rainfall-frequency recipe is not assembled from hms-runner's storms-table peak "
-                                 "tables: that route carries storm-transposition events only, and the HEC-HMS export "
-                                 "contract is provisional until HEC confirms it. Give the responses of the model "
+                                 "tables: that route carries storm-transposition events only, which the live hms-runner"
+                                 " run confirmed, not rainfall-frequency events. Give the responses of the model "
                                  "that routed the recipe as stochastics.responses 1.0 (responses or "
                                  "event_responses).", data_source=next(
                                      name for name in ("peaks", "event_peaks") if name in context.inputs))

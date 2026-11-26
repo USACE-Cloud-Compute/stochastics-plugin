@@ -39,7 +39,7 @@ On Windows, create the environment with `py -3.12 -m venv .venv` and use
 `.venv\Scripts\python.exe` and `.venv\Scripts\stochastics-plugin.exe`.
 The staging script records the exact Stochastics commit in
 `build/stochastics-src/STOCHASTICS_COMMIT`; its default is
-`ab5979e5e9c0e746859df1b42a8d8447dd80d520`. See the [runtime reference](docs/runtime-reference.md)
+`b67c818309c59360b74b01924f7f9b40817ef4f0`. See the [runtime reference](docs/runtime-reference.md)
 for Docker build contexts, dependency constraints and environment variables.
 
 ## Quick start

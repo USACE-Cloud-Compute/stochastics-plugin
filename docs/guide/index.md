@@ -16,6 +16,7 @@ This guide has one page per action:
 | [Runner inputs](export-event.md) | `export-event` | one event's model inputs: `storms.csv`, `.grid`, `.met`/`.control`, DSS grids, NetCDF, gage series, STAC item |
 | [Catalog knowledge uncertainty](resample-catalog.md) | `resample-catalog` | year-block bootstrap catalog realizations |
 | [Frequency curves](assemble-frequency.md) | `assemble-frequency` | the run's frequency curves from its recipes and routed responses |
+| [Study run](run-study.md) | `run-study` | a storm-transposition study run, and the study arm's bundle that `sample-events` composes |
 
 ## How the actions chain
 
@@ -38,6 +39,7 @@ build-domain ─▶ build-catalog ─▶ prepare ─▶ sample-events ─▶ exp
 | `export-event` | recipe (or the recipe's side tables and one slice), catalog, domain, chunk cache, the study's `.met`/`.control` | `event_products` | `hms-runner` |
 | `hms-runner` | `storms.csv` and the event's HEC-HMS files | one peak table per exported duration | `assemble-frequency` |
 | `assemble-frequency` | the recipe(s) and the peak tables or `stochastics.responses` files | `frequency_curves` | people, the Studio |
+| `run-study` | the study folder | `study_bundle`, `run_record` | `prepare`, `sample-events` (`study-recipe`) |
 
 The other families of `sample-events` (rainfall-frequency, volume-frequency, date-index chains) start from study
 documents instead of a catalog and skip `build-domain`, `build-catalog` and `prepare`. `hms-runner` routes

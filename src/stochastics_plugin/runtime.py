@@ -46,6 +46,7 @@ from pynumerics.identity import file_sha256
 from stochastics.identity import sha256_hex
 
 from stochastics_plugin import checkpoint
+from stochastics_plugin.bundle import is_bundle_file
 from stochastics_plugin.errors import ConfigurationError, InputError, PluginError
 from stochastics_plugin.exit_codes import classify
 from stochastics_plugin.logging_setup import LOG_CONTEXT
@@ -74,9 +75,10 @@ def _staged_complete(root: Path, key: str) -> bool:
 PER_EVENT_KINDS = ("file-per-event", "directory-per-event")
 """Input kinds fetched once per event number of the run from a key template naming ``{event_number}``."""
 
-PARTIAL_DIRECTORY_KINDS = ("recipe-tables", "slices")
-"""Directory input kinds fetched in part: a recipe without its event chunks, and a slices directory's index alone
-(its slice files on demand)."""
+PARTIAL_DIRECTORY_KINDS = ("recipe-tables", "slices", "study-bundle")
+"""Directory input kinds fetched in part: a recipe without its event chunks, a slices directory's index alone (its
+slice files on demand), and a study arm's folder without its working files (its bundle,
+``stochastics_plugin.bundle``)."""
 
 EVENT_NUMBER = "{event_number}"
 """The placeholder of a per-event key template."""
@@ -537,6 +539,7 @@ def _is_event_chunk(relative: str) -> bool:
 _PARTIAL_INCLUDE: dict[str, Callable[[str], bool]] = {
     "recipe-tables": lambda relative: not _is_event_chunk(relative),
     "slices": lambda relative: relative == "index.json",
+    "study-bundle": is_bundle_file,
 }
 """The files of a partly fetched directory input that are fetched before the action runs."""
 

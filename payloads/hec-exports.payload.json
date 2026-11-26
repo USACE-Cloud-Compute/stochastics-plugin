@@ -78,6 +78,7 @@
         "event_index": "3",
         "output_stem": "shg",
         "basin_path_template": "basins/{storm_date:%Y-%m-%d}_Upper_calibration1",
+        "storm_center_unit": "us-survey-foot",
         "grid_manager_name": "shg-storms",
         "grid_modified_time": "2026-10-22T09:00:00",
         "dss_area_name": "shg storms",
