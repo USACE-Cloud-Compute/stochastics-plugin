@@ -177,3 +177,34 @@ def test_interrupted_rainfall_publication_resumes_without_resampling(tmp_path, m
     assert resumed.status == "republished"
     delivery = json.loads((store / MODE2_OUTPUT / "rainfall" / "hms-gage-dss" / "delivery.json").read_text())
     assert delivery["sampling_plan_identity"] == recipe.manifest.inputs["sampling_plan"]["identity"]
+
+
+def test_the_written_specified_hyetograph_met_is_one_the_gage_route_accepts(tmp_path):
+    # On-ramp D: the meteorologic model is written from the recipe's sub-basins and their gages, not supplied.
+    from stochastics_plugin.actions._rainfall_export import specified_hyetograph_met
+
+    root, store, recipe, document = setup(tmp_path)
+    gages = json.loads(document["actions"][0]["attributes"]["rainfall_gages"])
+    text = specified_hyetograph_met(recipe, gages, name="Rain", modified=datetime(2000, 1, 1),
+                                    basin_models=["Basin"])
+    assert "Precipitation Method: Specified Average" in text and "Allow Depth Override: No" in text
+    assert "Use Basin Model: Basin" in text
+    assert text == specified_hyetograph_met(recipe, gages, name="Rain", modified=datetime(2000, 1, 1),
+                                            basin_models=["Basin"])  # deterministic
+    (store / MODE2_DATA / "Rain.met").write_bytes(text.encode("utf-8"))
+    (outcome,) = _run(document, root, tmp_path / "export")
+    target = store / MODE2_OUTPUT / "rainfall" / "hms-gage-dss"
+    assert (target / "Rain.met").read_bytes() == text.encode("utf-8")
+    assert outcome.summary["qualification"] == "provisional-hms-contract"
+
+
+def test_the_specified_hyetograph_met_needs_every_unit_mapped(tmp_path):
+    from stochastics_plugin.actions._rainfall_export import specified_hyetograph_met
+    from stochastics_plugin.errors import InputError
+
+    _, _, recipe, document = setup(tmp_path)
+    gages = json.loads(document["actions"][0]["attributes"]["rainfall_gages"])
+    gages.pop(next(iter(gages)))
+    with pytest.raises(InputError, match="rainfall_gages") as caught:
+        specified_hyetograph_met(recipe, gages, name="Rain", modified=datetime(2000, 1, 1))
+    assert caught.value.exit_code == 3
