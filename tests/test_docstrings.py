@@ -46,6 +46,7 @@ MODULES = (
     "stochastics_plugin.actions._peaks",
     "stochastics_plugin.actions._records",
     "stochastics_plugin.actions._secondaries",
+    "stochastics_plugin.actions._single_quantile",
     "stochastics_plugin.actions._slam",
     "stochastics_plugin.actions._sst_events",
     "stochastics_plugin.actions._stac",

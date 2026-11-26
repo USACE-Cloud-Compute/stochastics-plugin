@@ -54,6 +54,7 @@ from stochastics_plugin.actions import (
     _mode2,
     _parametric,
     _secondaries,
+    _single_quantile,
     _sst_events,
     _study_recipe,
 )
@@ -330,6 +331,11 @@ def _rainfall_frequency(context: ActionContext) -> tuple[Any, None]:
     return _mode2.run(context), None
 
 
+def _rainfall_single_quantile(context: ActionContext) -> tuple[Any, None]:
+    """Generate the single-quantile recipe (``_single_quantile.run``); it binds no catalog."""
+    return _single_quantile.run(context), None
+
+
 def _volume_frequency(context: ActionContext) -> tuple[Any, None]:
     """Generate the Mode 1 recipe (``_mode1.run``); a volume-frequency run binds no catalog."""
     return _mode1.run(context), None
@@ -360,6 +366,7 @@ class Family:
 FAMILIES: dict[str, Family] = {
     "storm-transposition": Family(_precheck_storm_transposition, _storm_transposition),
     "rainfall-frequency": Family(_mode2.precheck, _rainfall_frequency),
+    _single_quantile.FAMILY: Family(_single_quantile.precheck, _rainfall_single_quantile),
     "volume-frequency": Family(_mode1.precheck, _volume_frequency),
     "chain-continuous": Family(_chains.precheck, _chain),
     "chain-inflow-events": Family(_chains.precheck, _chain),
@@ -372,6 +379,7 @@ _FREQUENCY_FAMILIES = ("rainfall-frequency", "volume-frequency")
 FAMILY_ATTRIBUTES: dict[str, tuple[str, ...]] = {
     **{name: _chains.CHAIN_FAMILIES for name in _chains.CHAIN_ATTRIBUTES},
     "primary_source": ("volume-frequency",),
+    **{name: (_single_quantile.FAMILY,) for name in _single_quantile.SINGLE_QUANTILE_ATTRIBUTES},
     _parametric.PARAMETRIC_ATTRIBUTE: ("storm-transposition",),
     **{name: ("storm-transposition",) for name in _study_recipe.STUDY_ATTRIBUTES},
     **{name: _FREQUENCY_FAMILIES for name in _secondaries.SECONDARY_ATTRIBUTES},

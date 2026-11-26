@@ -147,7 +147,7 @@ fan-in is `assemble-frequency` over the planner's recipe and every job's respons
 ([docs/design/assemble-frequency-input-contract.md](design/assemble-frequency-input-contract.md)):
 `stochastics_plugin.cc_runs` keeps `cc_event_numbers` and `event_key`, which enumerate the run's job keys from a
 template (no listing), and `FAILED_STATUSES`; a missing or failed job leaves its rows' responses missing under their
-planned weights. `manifests/compute/sample-events-plan.json`, `export-event-slices.json` and
+planned weights. `manifests/compute/sample-events-plan.json`, `export-event-slices.json`, `assemble-frequency.json` and
 `local-loop-plan.compute.json` are the worked manifests.
 
 The retired per-event seeding (`seed_source: seeds-json`, the `seeds` input, `seeds.json`, `run_seed`, the
@@ -172,7 +172,7 @@ recipe of the retired layout wherever one is read.
 - exit codes (contract §4): storm-transposition attributes or inputs set, an
   `event_manifest` output, inconsistent areal-reduction attributes, a stratification `from_dict` refuses, a grid
   mismatch, every generator refusal: 2; unreadable or unknown records: 3; an unrepresentable
-  quantile or scale (the generator's bare `RuntimeError`, a gap of the contract): 6; a recipe that does not bind to its documents
+  quantile or scale (`UnrepresentableQuantileError` by name, or the generator's bare `RuntimeError`): 6; a recipe that does not bind to its documents
   (`check_recipe`): 1.
 
 `payloads/rainfall-frequency.payload.json` (whole run) runs on `tests/fixtures/mode2`. The materialization and HEC-HMS hand-off of a Mode 2 event are gaps of the contract (section 9).

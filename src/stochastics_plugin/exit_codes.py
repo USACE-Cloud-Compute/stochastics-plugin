@@ -197,6 +197,9 @@ _ENGINE = {
     ("stochastics.recipe._columns", "TableError"): (ExitCode.CONFIGURATION, "recipe refusal"),
     ("stochastics.knowledge.sources", "KnowledgeError"): (ExitCode.CONFIGURATION, "knowledge-uncertainty refusal"),
     ("stochastics.frequency.atlas14", "Atlas14CoverageError"): (ExitCode.CONFIGURATION, "outside Atlas 14 coverage"),
+    # A frequency curve's quantile at a sampled probability that is not finite and nonnegative (a ValueError).
+    ("stochastics._magnitude_errors", "UnrepresentableQuantileError"): (ExitCode.NUMERICAL,
+                                                                        "quantile not representable"),
     # Remote data that could not be reached.
     ("stochastics.frequency.atlas14", "Atlas14UnavailableError"): (ExitCode.TRANSIENT, "Atlas 14 service unavailable"),
     ("stochastics._https", "InsecureRedirectError"): (ExitCode.CONFIGURATION, "insecure redirect refused"),

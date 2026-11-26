@@ -16,11 +16,9 @@ pytestmark = pytest.mark.engine
 
 def setup(tmp_path, sample_changes=None, **attributes):
     store_root, store = mode2_store(tmp_path)
+    plan = {"design_id": "hms", "revision": 1, "ku_method": "MonteCarlo", "nv_method": "LatinHypercube"}
     _run(
-        _whole(
-            **(sample_changes or {}),
-            sampling_plan={"design_id": "hms", "revision": 1, "ku_method": "MonteCarlo", "nv_method": "LatinHypercube"},
-        ),
+        _whole(**{"sampling_plan": plan, **(sample_changes or {})}),
         store_root,
         tmp_path / "sample",
     )
@@ -177,3 +175,44 @@ def test_interrupted_rainfall_publication_resumes_without_resampling(tmp_path, m
     assert resumed.status == "republished"
     delivery = json.loads((store / MODE2_OUTPUT / "rainfall" / "hms-gage-dss" / "delivery.json").read_text())
     assert delivery["sampling_plan_identity"] == recipe.manifest.inputs["sampling_plan"]["identity"]
+
+
+def test_the_written_specified_hyetograph_met_is_one_the_gage_route_accepts(tmp_path):
+    # On-ramp D: the meteorologic model is written from the recipe's sub-basins and their gages, not supplied.
+    from stochastics_plugin.actions._rainfall_export import specified_hyetograph_met
+
+    root, store, recipe, document = setup(tmp_path)
+    gages = json.loads(document["actions"][0]["attributes"]["rainfall_gages"])
+    text = specified_hyetograph_met(recipe, gages, name="Rain", modified=datetime(2000, 1, 1),
+                                    basin_models=["Basin"])
+    assert "Precipitation Method: Specified Average" in text and "Allow Depth Override: No" in text
+    assert "Use Basin Model: Basin" in text
+    assert text == specified_hyetograph_met(recipe, gages, name="Rain", modified=datetime(2000, 1, 1),
+                                            basin_models=["Basin"])  # deterministic
+    (store / MODE2_DATA / "Rain.met").write_bytes(text.encode("utf-8"))
+    (outcome,) = _run(document, root, tmp_path / "export")
+    target = store / MODE2_OUTPUT / "rainfall" / "hms-gage-dss"
+    assert (target / "Rain.met").read_bytes() == text.encode("utf-8")
+    assert outcome.summary["qualification"] == "provisional-hms-contract"
+
+
+def test_the_specified_hyetograph_met_needs_every_unit_mapped(tmp_path):
+    from stochastics_plugin.actions._rainfall_export import specified_hyetograph_met
+    from stochastics_plugin.errors import InputError
+
+    _, _, recipe, document = setup(tmp_path)
+    gages = json.loads(document["actions"][0]["attributes"]["rainfall_gages"])
+    gages.pop(next(iter(gages)))
+    with pytest.raises(InputError, match="rainfall_gages") as caught:
+        specified_hyetograph_met(recipe, gages, name="Rain", modified=datetime(2000, 1, 1))
+    assert caught.value.exit_code == 3
+
+
+def test_a_single_quantile_recipe_is_refused_by_the_gage_route_until_stochastics_materializes_it(tmp_path):
+    changes = {"recipe_design_family": "rainfall-single-quantile", "single_quantile_aep": 0.01,
+               "magnitude_stratification": None, "events_per_magnitude_bin": 100, "sampling_plan": None}
+    root, _, recipe, document = setup(tmp_path, sample_changes=changes)
+    assert recipe.manifest.design == "rainfall-single-quantile"
+    with pytest.raises(PluginError, match="materializes rainfall-frequency events only") as raised:
+        _run(document, root, tmp_path / "export")
+    assert raised.value.exit_code == 2

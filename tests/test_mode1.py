@@ -51,6 +51,22 @@ def flows(tmp_path: Path) -> tuple[Path, Path]:
     return store_root, seed_flows_store(store_root)
 
 
+def test_an_unrepresentable_quantile_of_the_volume_generator_exits_6(flows, tmp_path: Path, monkeypatch) -> None:
+    import stochastics.recipe.volume as volume
+    from stochastics._magnitude_errors import UnrepresentableQuantileError
+
+    from stochastics_plugin.errors import NumericalError
+
+    def unrepresentable(**_: Any) -> Any:
+        raise UnrepresentableQuantileError("the quantile at 1e-9 is not finite")
+
+    monkeypatch.setattr(volume, "generate_volume_frequency", unrepresentable)
+    store_root, _ = flows
+    with pytest.raises(NumericalError, match="not finite") as caught:
+        _run(_document(), store_root, tmp_path / "work")
+    assert caught.value.exit_code == 6
+
+
 def _document(name: str = "volume", **attributes: Any) -> dict[str, Any]:
     """The volume-frequency sample payload with attributes replaced (None removes one) and the recipe at ``name``."""
     document = payload_document("volume-frequency")

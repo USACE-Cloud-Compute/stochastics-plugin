@@ -24,7 +24,7 @@ import pytest
 from stochastics_plugin import __version__, cli
 from stochastics_plugin.actions import _peaks
 from stochastics_plugin.checkpoint import DIRECTORY_INDEX, canonical_json, directory_index
-from stochastics_plugin.errors import ConfigurationError, InputError
+from stochastics_plugin.errors import ConfigurationError, InputError, PluginError
 from tests.conftest import FIXTURE, OUTPUT, payload_document, seed_store, write_payload
 
 pytestmark = pytest.mark.engine
@@ -335,6 +335,183 @@ def test_beta_limits_at_a_supplied_erl_are_the_direct_product(store, tmp_path: P
     assert set(beta["targets"][0]) == {"target", "artifact", "statuses"}
 
 
+def test_storm_rate_limits_are_the_direct_product(store, tmp_path: Path) -> None:
+    from stochastics.postprocess import measures
+    from stochastics.postprocess.assemble import assemble
+    from stochastics.postprocess.uncertainty.rate import RATE_QUALIFICATION_STATUS, storm_rate_limits
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _, out, sha = _whole_run(store_root, seeded, tmp_path, recipe,
+                             {**GRID, "uncertainty_method": "storm-rate", "erl_years": "30",
+                              "erl_provenance": "study input", "rate_c": "1.5", "rate_c_provenance": "SST catalog",
+                              "beta_level": "0.8"})
+    table = _table(recipe)
+    curve = assemble(table, measures.StratifiedAnnual(), targets=[TARGET], level_nodes=12, aep_nodes=10)
+    limits = dataclasses.replace(storm_rate_limits(
+        curve.realizations[0][0], measures.StratifiedAnnual(), erl_years=30.0, rate_c=1.5, aeps=curve.aeps, level=0.8,
+        erl_provenance="study input", rate_c_provenance="SST catalog"), aeps=np.asarray(curve.aeps).copy())
+    _same_files(out, _expected(tmp_path, "frequency.target-000.storm-rate", curve, table, sha, limits))
+    rate = json.loads((out / "frequency.diagnostics.json").read_text())["storm_rate"]
+    assert (rate["erl_years"], rate["rate_c"], rate["rate_c_provenance"]) == (30.0, 1.5, "SST catalog")
+    assert rate["qualification"] == RATE_QUALIFICATION_STATUS
+    assert set(rate["targets"][0]) == {"target", "artifact", "statuses"}
+
+
+def test_storm_rate_keeps_every_limit_it_computed(store, tmp_path: Path) -> None:
+    # storm_rate_limits rebuilds its AEPs as 1 / (1 / aeps), which differs from the curve's grid in the last bit at
+    # some nodes; the artifact matches its rows by exact AEP, so such a node lost its limits.
+    import pyarrow.parquet as pq
+    from stochastics.postprocess import measures
+    from stochastics.postprocess.assemble import assemble
+    from stochastics.postprocess.uncertainty.rate import storm_rate_limits
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _, out, _ = _whole_run(store_root, seeded, tmp_path, recipe,
+                           {"level_nodes": "12", "aep_nodes": "100", "uncertainty_method": "storm-rate",
+                            "erl_years": "30", "erl_provenance": "study", "rate_c": "1"})
+    curve = assemble(_table(recipe), measures.StratifiedAnnual(), targets=[TARGET], level_nodes=12, aep_nodes=100)
+    limits = storm_rate_limits(curve.realizations[0][0], measures.StratifiedAnnual(), erl_years=30.0, rate_c=1.0,
+                               aeps=curve.aeps)
+    assert bool(np.any(np.asarray(limits.aeps) != np.asarray(curve.aeps)))  # the round trip this test guards
+    written = pq.read_table(out / "frequency.target-000.storm-rate.curves.parquet")
+    assert int(np.count_nonzero(np.isfinite(np.asarray(written["lower"])))) == int(
+        np.count_nonzero(np.isfinite(limits.lower)))
+
+
+@pytest.mark.parametrize("missing", ["erl_years", "rate_c"])
+def test_storm_rate_needs_its_record_length_and_rate_factor(store, tmp_path: Path, missing: str) -> None:
+    store_root, seeded = store
+    attributes = {**GRID, "uncertainty_method": "storm-rate", "erl_years": "30", "erl_provenance": "study",
+                  "rate_c": "1"}
+    del attributes[missing]
+    if missing == "erl_years":
+        del attributes["erl_provenance"]
+    with pytest.raises(ConfigurationError, match=missing) as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), attributes)
+    assert raised.value.exit_code == 2
+
+
+def test_rate_settings_belong_to_storm_rate(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="storm-rate") as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), {**GRID, "uncertainty_method": "beta-erl",
+                                                                  "rate_c": "1"})
+    assert raised.value.exit_code == 2
+
+
+def _catalog_years(seeded: Path, table: Any) -> dict[str, Any]:
+    """A catalog_years document over the table's storms (twelve complete years) and its input."""
+    storms = int(np.max(table.storm_id)) + 1
+    document = {"complete_years": list(range(2000, 2012)), "storm_years": [2000 + i % 12 for i in range(storms)]}
+    (seeded / RUNS).mkdir(parents=True, exist_ok=True)
+    (seeded / RUNS / "catalog-years.json").write_text(json.dumps(document), encoding="utf-8")
+    return document
+
+
+def _with_catalog_years(store_root: Path, seeded: Path, tmp_path: Path, recipe: Any, attributes: dict[str, Any],
+                        name: str):
+    _put_recipe(seeded, f"{RUNS}/recipe-{name}", recipe)
+    _put_responses(seeded, f"{RUNS}/responses-{name}.parquet", _responses(recipe))
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe-{name}")},
+              "responses": {"default": _relative(f"{RUNS}/responses-{name}.parquet")},
+              "catalog_years": {"default": _relative(f"{RUNS}/catalog-years.json")}}
+    return _run(_payload(inputs, attributes, name), store_root, tmp_path / f"work-{name}")
+
+
+@pytest.mark.parametrize("method", ["bootstrap", "jackknife"])
+def test_experimental_resampling_limits_are_the_direct_product(store, tmp_path: Path, method: str) -> None:
+    from stochastics.postprocess import measures
+    from stochastics.postprocess.assemble import assemble
+    from stochastics.postprocess.table import CatalogYears
+    from stochastics.postprocess.uncertainty.bootstrap import year_block_bootstrap
+    from stochastics.postprocess.uncertainty.jackknife import circular_jackknife
+    from stochastics.results import file_sha256
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    table = _table(recipe)
+    document = _catalog_years(seeded, table)
+    settings = {"bootstrap_seed": "7", "bootstrap_replicates": "50"} if method == "bootstrap" else {"jackknife_d": "3"}
+    _with_catalog_years(store_root, seeded, tmp_path, recipe,
+                        {**GRID, "uncertainty_method": method, "experimental": "true", **settings}, method)
+    out = seeded / RUNS / method
+    years = CatalogYears.from_storm_years(document["complete_years"], document["storm_years"])
+    curve = assemble(table, measures.StratifiedAnnual(), targets=[TARGET], level_nodes=12, aep_nodes=10)
+    if method == "bootstrap":
+        product = year_block_bootstrap(table, measures.StratifiedAnnual(), years, levels=curve.levels[0],
+                                       aeps=curve.aeps, seed=7, n_replicates=50, target=TARGET, level=0.9)
+    else:
+        common_to_rare = np.asarray(curve.aeps)[::-1].copy()
+        product = circular_jackknife(table, measures.StratifiedAnnual(), years, aeps=common_to_rare, d=3, level=0.9,
+                                     target=TARGET, experimental=True)
+    sha = file_sha256(seeded / RUNS / f"responses-{method}.parquet")
+    _same_files(out, _expected(tmp_path, f"frequency.target-000.{method}", curve, table, sha, product))
+    block = json.loads((out / "frequency.diagnostics.json").read_text())[method]
+    assert block["experimental"] is True and set(block["targets"][0]) == {"target", "artifact", "statuses"}
+
+
+@pytest.mark.parametrize("measure", ["stratified-annual", "annual-maximum"])
+def test_the_jackknife_reads_any_aep_grid_order(store, tmp_path: Path, measure: str) -> None:
+    # A descending grid (given, or the annual-maximum measure's default) as well as the ascending SST default
+    # one: the jackknife takes its AEPs common to rare whatever the curves' order.
+    store_root, seeded = store
+    recipe = _fixed_quota() if measure == "stratified-annual" else _annual()
+    _catalog_years(seeded, _table(recipe))
+    attributes = {"level_nodes": "12", "aeps": [0.5, 0.2, 0.1, 0.05, 0.01], "uncertainty_method": "jackknife",
+                  "experimental": "true", "jackknife_d": "3"}
+    if measure == "annual-maximum":
+        attributes.pop("aeps")
+        attributes["aep_nodes"] = "10"
+    _with_catalog_years(store_root, seeded, tmp_path, recipe, attributes, f"order-{measure}")
+    assert (seeded / RUNS / f"order-{measure}" / "frequency.target-000.jackknife.curves.parquet").exists()
+
+
+@pytest.mark.parametrize(("attributes", "match"), [
+    ({"uncertainty_method": "bootstrap", "bootstrap_seed": "7"}, "experimental"),
+    ({"uncertainty_method": "jackknife"}, "experimental"),
+    ({"uncertainty_method": "bootstrap", "experimental": "true"}, "bootstrap_seed"),
+    ({"uncertainty_method": "beta-erl", "jackknife_d": "3"}, "jackknife"),
+])
+def test_resampling_limits_are_experimental_and_seeded(store, tmp_path: Path, attributes, match) -> None:
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _catalog_years(seeded, _table(recipe))
+    with pytest.raises(ConfigurationError, match=match) as raised:
+        _with_catalog_years(store_root, seeded, tmp_path, recipe, {**GRID, **attributes}, "refused")
+    assert raised.value.exit_code == 2
+
+
+@pytest.mark.parametrize(("attributes", "match"), [
+    ({"uncertainty_method": "jackknife", "experimental": "true", "erl_years": "30", "erl_provenance": "study"},
+     "erl_years"),
+    ({"uncertainty_method": "beta-erl", "experimental": "true"}, "experimental"),
+])
+def test_settings_a_method_does_not_read_are_refused(store, tmp_path: Path, attributes, match) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match=match) as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), {**GRID, **attributes})
+    assert raised.value.exit_code == 2
+
+
+def test_catalog_years_belong_to_the_resampling_methods(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _catalog_years(seeded, _table(recipe))
+    with pytest.raises(ConfigurationError, match="catalog_years") as raised:
+        _with_catalog_years(store_root, seeded, tmp_path, recipe, dict(GRID), "stray-years")
+    assert raised.value.exit_code == 2
+
+
+def test_resampling_limits_need_the_catalog_years(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="catalog_years") as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), {**GRID, "uncertainty_method": "jackknife",
+                                                                  "experimental": "true"})
+    assert raised.value.exit_code == 2
+
+
 def test_beta_without_erl_years_records_the_placeholder(store, tmp_path: Path) -> None:
     from stochastics.postprocess.results import read_frequency_curves
 
@@ -398,6 +575,73 @@ def _peaks_run(store_root: Path, seeded: Path, tmp_path: Path, pathname: str, at
               "peaks": {"default": _relative(f"{RUNS}/{name}_peaks.csv")}}
     return _run(_payload(inputs, {**GRID, "peak_duration_steps": "72", **attributes}, name), store_root,
                 tmp_path / f"work-{name}")
+
+
+def _two_duration_tables(seeded: Path, recipe: Any, folder: str) -> dict[str, dict[int, float]]:
+    """Write a 24-step and a 72-step peak table of the recipe (the 72-step peaks twice the 24-step); return them."""
+    numbers = np.asarray(recipe.events()["event_index"]) + 1
+    base = {int(n): float(v) for n, v in zip(numbers, _values(recipe), strict=True) if np.isfinite(v)}
+    tables = {"24": base, "72": {n: 2.0 * v for n, v in base.items()}}
+    (seeded / RUNS / folder).mkdir(parents=True, exist_ok=True)
+    for duration, rows in tables.items():
+        (seeded / RUNS / folder / f"{duration}h_peaks.csv").write_text(_peak_text(rows), encoding="utf-8")
+    return tables
+
+
+def test_peak_tables_of_several_durations_give_a_target_per_duration(store, tmp_path: Path) -> None:
+    from stochastics.postprocess.results import read_frequency_curves
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _put_recipe(seeded, f"{RUNS}/recipe", recipe)
+    _two_duration_tables(seeded, recipe, "durations")
+    units = {"peak_units": {"J1/FLOW": "cfs"}}
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe")},
+              "peaks": {duration: _relative(f"{RUNS}/durations/{duration}h_peaks.csv") for duration in ("24", "72")}}
+    _run(_payload(inputs, {**GRID, **units}, "two"), store_root, tmp_path / "work-two")
+    single = {"recipe": inputs["recipe"], "peaks": {"default": inputs["peaks"]["72"]}}
+    _run(_payload(single, {**GRID, **units, "peak_duration_steps": "72"}, "one"), store_root, tmp_path / "work-one")
+    both, _ = read_frequency_curves(seeded / RUNS / "two" / "frequency.curves.parquet")
+    alone, _ = read_frequency_curves(seeded / RUNS / "one" / "frequency.curves.parquet")
+    assert set(both["output_type"]) == {"FLOW@24", "FLOW@72"}
+    rows = [i for i, kind in enumerate(both["output_type"]) if kind == "FLOW@72"]
+    for column in ("x", "value", "standard_error"):
+        assert np.asarray(both[column])[rows].tobytes() == np.asarray(alone[column]).tobytes(), column
+
+
+def test_job_peak_tables_of_several_durations_are_gathered_per_duration(store, tmp_path: Path) -> None:
+    from stochastics.postprocess.results import read_frequency_curves
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _put_recipe(seeded, f"{RUNS}/recipe", recipe)
+    _two_duration_tables(seeded, recipe, "jobs/1")  # one job holding every event
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe")},
+              "event_peaks": {d: _relative(f"{RUNS}/jobs/{{event_number}}/{d}h_peaks.csv") for d in ("24", "72")}}
+    attributes = {**GRID, "peak_units": {"J1/FLOW": "cfs"}, "first_event_number": "1", "realization_count": "1",
+                  "events_per_realization": "1"}
+    _run(_payload(inputs, attributes, "jobs-two"), store_root, tmp_path / "work-jobs")
+    both, _ = read_frequency_curves(seeded / RUNS / "jobs-two" / "frequency.curves.parquet")
+    assert set(both["output_type"]) == {"FLOW@24", "FLOW@72"}
+
+
+@pytest.mark.parametrize(("keys", "attributes", "match"), [
+    (("default", "24"), {"peak_duration_steps": "24"}, "path keys"),
+    (("24", "72"), {"peak_duration_steps": "24"}, "peak_duration_steps"),
+    (("default",), {}, "peak_duration_steps"),
+    (("1h",), {}, "1h"),
+])
+def test_peak_durations_are_path_keys_or_one_attribute(store, tmp_path: Path, keys, attributes, match) -> None:
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _put_recipe(seeded, f"{RUNS}/recipe", recipe)
+    _two_duration_tables(seeded, recipe, "keys")
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe")},
+              "peaks": {key: _relative(f"{RUNS}/keys/24h_peaks.csv") for key in keys}}
+    with pytest.raises(PluginError, match=match) as raised:
+        _run(_payload(inputs, {**GRID, "peak_units": {"J1/FLOW": "cfs"}, **attributes}, "keys"), store_root,
+             tmp_path / "work-keys")
+    assert raised.value.exit_code == 2
 
 
 def test_a_peak_header_that_is_no_dss_pathname_is_an_input_error(store, tmp_path: Path) -> None:
@@ -582,6 +826,141 @@ def test_two_names_for_one_column_must_agree() -> None:
     with pytest.raises(ConfigurationError, match="names no peak column"):
         _peaks.target_units(DUWAMISH, {"S_LOC09/PRECIP-INC": "IN", "S_LOC10/PRECIP-INC": "MM",
                                        "S_LOC11/PRECIP-INC": "IN", "S_LOC99/PRECIP-INC": "IN"})
+
+
+# -- realization curves -------------------------------------------------------------------------------------------
+
+def test_a_full_uncertainty_run_writes_its_realization_curves(store, tmp_path: Path) -> None:
+    from stochastics.postprocess.assemble import assemble
+    from stochastics.postprocess.traces import write_realization_curves
+
+    store_root, seeded = store
+    recipe = _fixed_quota("FullUncertainty", 3)
+    attributes = {**GRID, "realization_curves": "true", "band_percentiles": [0.05, 0.95]}
+    _, out, _ = _whole_run(store_root, seeded, tmp_path, recipe, attributes, name="traces")
+    from stochastics.postprocess import measures
+
+    curve = assemble(_table(recipe), measures.StratifiedAnnual(), level_nodes=12, aep_nodes=10,
+                     band_percentiles=[0.05, 0.95])
+    expected = write_realization_curves(tmp_path / "expected", curve)
+    for path in expected:
+        assert (out / path.name.replace("expected", "frequency")).read_bytes() == path.read_bytes(), path.name
+    diagnostics = json.loads((out / "frequency.diagnostics.json").read_text(encoding="utf-8"))
+    assert diagnostics["realization_curves"] == {"artifact": "frequency.realizations.parquet",
+                                                 "band_percentiles": [0.05, 0.95]}
+
+
+def test_bands_without_realization_curves_are_refused(store, tmp_path: Path) -> None:
+    # The bands are written only into the realization curves: without them they would be computed and dropped.
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="band_percentiles") as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota("FullUncertainty", 3),
+                   {**GRID, "band_percentiles": [0.05, 0.95]}, name="bands")
+    assert raised.value.exit_code == 2
+
+
+@pytest.mark.parametrize("attributes", [{"realization_curves": "true"}, {"band_percentiles": [0.05, 0.95]}])
+def test_realization_curves_and_bands_need_a_full_uncertainty_run(store, tmp_path: Path, attributes) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="FullUncertainty") as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), {**GRID, **attributes}, name="single")
+    assert raised.value.exit_code == 2
+
+
+# -- single-quantile recipes: the response distribution ---------------------------------------------------------
+
+def _single_quantile() -> Any:
+    """A PointEstimate single-quantile recipe at AEP 1e-2: 100 events of one realization (one sub-basin)."""
+    from pynumerics.distributions import GeneralizedExtremeValue
+    from stochastics.frequency.curve import FrequencyCurve
+    from stochastics.patterns import PreparedStormPatterns
+    from stochastics.recipe import ForcingUnitTable, GridDeclaration
+    from stochastics.recipe.single_quantile import generate_rainfall_single_quantile
+
+    grid = GridDeclaration(1.0, 4, 2.0)
+    units = ForcingUnitTable({"unit_id": ["upper"], "name": ["Upper"], "kind": ["subbasin"], "area": [10.0],
+                              "area_fraction": [1.0], "geometry": [None], "crs": [None], "declared_order": [0]})
+    data = PreparedStormPatterns(grid, units, [[[1.0, 1.0, 0.0, 0.0]], [[0.5, 1.5, 0.5, 0.0]]],
+                                 pattern_keys=["a", "b"], weights=[1.0, 2.0], eligible_months=[[True] * 12] * 2)
+    curve = FrequencyCurve.from_distribution(GeneralizedExtremeValue(2.2, 0.5, -0.1), "PrecipitationDepth",
+                                             "USCustomary", 2.0, "BasinAverage")
+    return generate_rainfall_single_quantile(curve=curve, aep=1e-2, realizations=100, patterns=data.summary,
+                                             grid=data.grid, master_seed=4242, mode="PointEstimate")
+
+
+def test_a_single_quantile_run_writes_its_response_distribution(store, tmp_path: Path) -> None:
+    from stochastics.postprocess.distribution import summarize_single_quantile
+
+    store_root, seeded = store
+    recipe = _single_quantile()
+    values = np.linspace(10.0, 50.0, recipe.events().rows)
+    responses = _responses(recipe, values)
+    _put_recipe(seeded, f"{RUNS}/recipe-sq", recipe)
+    _put_responses(seeded, f"{RUNS}/responses-sq.parquet", responses)
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe-sq")},
+              "responses": {"default": _relative(f"{RUNS}/responses-sq.parquet")}}
+    _run(_payload(inputs, {"distribution_percentiles": [10, 50, 90]}, "sq"), store_root, tmp_path / "work-sq")
+    out = seeded / RUNS / "sq"
+    written = json.loads((out / "frequency.distribution.json").read_text(encoding="utf-8"))
+    expected = summarize_single_quantile(recipe, responses, percentiles=[10.0, 50.0, 90.0])
+    assert written == {name: record.to_dict() for name, record in expected.items()}
+    assert list(written) == ["magnitude", TARGET]
+    assert not (out / "frequency.curves.parquet").exists()  # a single quantile has no frequency curve
+    diagnostics = json.loads((out / "frequency.diagnostics.json").read_text(encoding="utf-8"))
+    assert diagnostics["design"] == "rainfall-single-quantile"
+    assert diagnostics["distribution"] == "frequency.distribution.json" and diagnostics["events"]["events"] == 100
+
+
+@pytest.mark.parametrize("attributes", [{"uncertainty_method": "beta-erl"}, {"events_table": "true"},
+                                        {"realization_curves": "true"}])
+def test_a_single_quantile_run_refuses_the_curve_products(store, tmp_path: Path, attributes) -> None:
+    store_root, seeded = store
+    recipe = _single_quantile()
+    _put_recipe(seeded, f"{RUNS}/recipe-sq", recipe)
+    _put_responses(seeded, f"{RUNS}/responses-sq.parquet", _responses(recipe, np.ones(recipe.events().rows)))
+    inputs = {"recipe": {"default": _relative(f"{RUNS}/recipe-sq")},
+              "responses": {"default": _relative(f"{RUNS}/responses-sq.parquet")}}
+    with pytest.raises(ConfigurationError, match="single-quantile") as raised:
+        _run(_payload(inputs, attributes, "sq-refused"), store_root, tmp_path / "work-sq-refused")
+    assert raised.value.exit_code == 2
+
+
+def test_distribution_percentiles_belong_to_a_single_quantile_run(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    with pytest.raises(ConfigurationError, match="distribution_percentiles") as raised:
+        _whole_run(store_root, seeded, tmp_path, _fixed_quota(), {**GRID, "distribution_percentiles": [50]})
+    assert raised.value.exit_code == 2
+
+
+# -- the events table -----------------------------------------------------------------------------------------------
+
+def test_the_events_table_is_the_joined_event_table_one_row_per_event_and_target(store, tmp_path: Path) -> None:
+    import pyarrow.parquet as pq
+
+    store_root, seeded = store
+    recipe = _fixed_quota()
+    _, out, _ = _whole_run(store_root, seeded, tmp_path, recipe, {**GRID, "events_table": "true"}, name="events")
+    table = _table(recipe)
+    written = pq.read_table(out / "frequency.events.parquet")
+    assert written.schema.metadata[b"contract"] == b"stochastics-plugin.assemble-frequency.events"
+    assert written.schema.names == ["event_index", "realization_id", "stratum_id", "year_id", "weight", "channel",
+                                    "target", "value"]
+    assert written.num_rows == table.rows * len(table.targets)
+    first = written.slice(0, table.rows)
+    assert np.asarray(first["event_index"]).tobytes() == np.asarray(table.event_index, dtype=np.int64).tobytes()
+    assert np.asarray(first["weight"]).tobytes() == np.asarray(table.weight, dtype=np.float64).tobytes()
+    assert set(first["target"].to_pylist()) == {table.targets[0]}
+    assert np.asarray(first["channel"]).tobytes() == np.asarray(table.channel[:, 0], dtype=np.int64).tobytes()
+    assert np.array_equal(np.asarray(first["value"]), np.asarray(table.values[:, 0], dtype=np.float64), equal_nan=True)
+    assert (out / "frequency.events.csv").exists()
+    diagnostics = json.loads((out / "frequency.diagnostics.json").read_text(encoding="utf-8"))
+    assert diagnostics["events_table"] == "frequency.events.parquet"
+
+
+def test_the_events_table_is_written_only_when_asked(store, tmp_path: Path) -> None:
+    store_root, seeded = store
+    _, out, _ = _whole_run(store_root, seeded, tmp_path, _fixed_quota(), dict(GRID), name="noevents")
+    assert not (out / "frequency.events.parquet").exists()
 
 
 # -- the comparison against a reference run -------------------------------------------------------------------------

@@ -65,6 +65,10 @@ ERL_PLACEHOLDER: tuple[float, str] = (45.0, "placeholder-2026-12")
 """The equivalent record length and its provenance a ``beta-erl`` request takes when ``erl_years`` is not given:
 the program's placeholder input, recorded as such in the curves' metadata and the diagnostics."""
 
+EVENTS_CONTRACT = ("stochastics-plugin.assemble-frequency.events", "1.0")
+"""The identifier and version of the events table (``events_table``): the joined event table, one row per event and
+target, in the event table's row order, target by target."""
+
 DIAGNOSTICS_CONTRACT = ("stochastics-plugin.assemble-frequency.diagnostics", "2.0")
 """The identifier and version of the diagnostics document (2.0: ``beta_erl`` records ``beta_method`` and no
 longer ``hit_fraction`` or the per-target ``n_eff_events`` and ``basin_hit_rate``)."""
@@ -73,12 +77,72 @@ _RESPONSE_SOURCES = ("responses", "peaks", "event_responses", "event_peaks")
 _PER_JOB = ("event_responses", "event_peaks")
 
 
-def _peak_duration(context: ActionContext) -> str:
-    """The exported duration of the peak tables, in model time steps (``peak_duration_steps``)."""
-    if "peak_duration_steps" not in context.attributes:
-        raise ConfigurationError("A peak table input needs peak_duration_steps, the duration hms-runner exported it "
-                                 "for.")
-    return str(int(context.attributes["peak_duration_steps"]))
+def _peak_durations(context: ActionContext, name: str) -> dict[str, str]:
+    """The exported durations of a peak input, in model time steps, to their path keys.
+
+    The ``default`` path is at the one duration ``peak_duration_steps``; otherwise every path key is a duration in
+    steps (``{"24": ..., "72": ...}``), and the targets ``B/C@<steps>`` of every duration share one curves artifact.
+    """
+    keys = list(context.inputs[name])
+    given = "peak_duration_steps" in context.attributes
+    if keys == ["default"]:
+        if not given:
+            raise ConfigurationError(f"The default path of {name} needs peak_duration_steps, the duration hms-runner "
+                                     "exported it for (or key each path by its duration in steps).", data_source=name)
+        return {str(int(context.attributes["peak_duration_steps"])): "default"}
+    if "default" in keys:
+        raise ConfigurationError(f"{name} mixes the default path with path keys of durations; give one or the other.",
+                                 data_source=name)
+    if given:
+        raise ConfigurationError(f"The path keys of {name} name their durations; peak_duration_steps belongs to the "
+                                 "default path only.", data_source=name)
+    return {str(int(key)): key for key in keys}
+
+
+_RESAMPLING = ("bootstrap", "jackknife")
+"""The experimental uncertainty methods (``experimental: true``): they resample the catalog's years."""
+
+
+def _catalog_years(context: ActionContext) -> Any:
+    """The ``catalog_years`` input of the resampling methods (``CatalogYears.from_storm_years``)."""
+    from stochastics.postprocess.table import CatalogYears
+
+    if "catalog_years" not in context.inputs:
+        raise ConfigurationError(f"uncertainty_method {context.attributes['uncertainty_method']!r} resamples the "
+                                 "catalog's complete years; give the catalog_years input.")
+    with reading_input("catalog_years"):
+        document = json.loads(context.input("catalog_years").read_text(encoding="utf-8"))
+        if not isinstance(document, dict) or not {"complete_years", "storm_years"} <= set(document):
+            raise ValueError("catalog_years must be an object with complete_years and storm_years.")
+        return CatalogYears.from_storm_years(document["complete_years"], document["storm_years"],
+                                             document.get("storm_weights"))
+
+
+def _write_events(table: Any, directory: Path, stem: str) -> str:
+    """Write the joined event table (``events_table``) as Parquet and CSV; return the Parquet file name."""
+    import pyarrow as pa
+    import pyarrow.csv as pv
+    import pyarrow.parquet as pq
+
+    rows, targets = table.rows, list(table.targets)
+    repeat = len(targets)
+
+    def tiled(values: Any, dtype: Any) -> np.ndarray:
+        return np.tile(np.asarray(values, dtype=dtype), repeat)
+
+    columns = {
+        "event_index": tiled(table.event_index, np.int64), "realization_id": tiled(table.realization_id, np.int64),
+        "stratum_id": tiled(table.stratum_id, np.int64), "year_id": tiled(table.year_id, np.int64),
+        "weight": tiled(table.weight, np.float64),
+        "channel": np.asarray(table.channel, dtype=np.int64).T.reshape(-1),
+        "target": np.repeat(np.asarray(targets, dtype=object), rows),
+        "value": np.asarray(table.values, dtype=np.float64).T.reshape(-1)}
+    metadata = {"contract": EVENTS_CONTRACT[0], "version": EVENTS_CONTRACT[1],
+                "recipe_fingerprint": table.recipe_fingerprint}
+    arrow = pa.table({name: pa.array(values) for name, values in columns.items()}).replace_schema_metadata(metadata)
+    pq.write_table(arrow, directory / f"{stem}.events.parquet")
+    pv.write_csv(arrow, directory / f"{stem}.events.csv")
+    return f"{stem}.events.parquet"
 
 
 def _given(attributes: dict[str, Any], names: tuple[str, ...]) -> list[str]:
@@ -115,7 +179,31 @@ def precheck(attributes: dict[str, Any]) -> None:
                                  f"{measure!r}.")
     beta = _given(a, ("erl_years", "erl_provenance", "beta_level"))
     if a["uncertainty_method"] == "none" and beta:
-        raise ConfigurationError(f"{', '.join(beta)} belong to uncertainty_method 'beta-erl'.")
+        raise ConfigurationError(f"{', '.join(beta)} belong to uncertainty_method 'beta-erl' or 'storm-rate'.")
+    rate = _given(a, ("rate_c", "rate_c_provenance"))
+    if a["uncertainty_method"] != "storm-rate" and rate:
+        raise ConfigurationError(f"{', '.join(rate)} belong to uncertainty_method 'storm-rate'.")
+    method = a["uncertainty_method"]
+    if method in _RESAMPLING and not a.get("experimental"):
+        raise ConfigurationError(f"uncertainty_method {method!r} is experimental (the package labels its limits "
+                                 "unqualified, RG-01): set experimental to true to run it.")
+    for name, owner in (("bootstrap_seed", "bootstrap"), ("bootstrap_replicates", "bootstrap"),
+                        ("jackknife_d", "jackknife")):
+        if _given(a, (name,)) and method != owner:
+            raise ConfigurationError(f"{name} belongs to uncertainty_method {owner!r}.")
+    if method in _RESAMPLING and _given(a, ("erl_years", "erl_provenance")):
+        raise ConfigurationError(f"{', '.join(_given(a, ('erl_years', 'erl_provenance')))} belong to "
+                                 f"uncertainty_method 'beta-erl' or 'storm-rate'; {method} resamples the catalog's "
+                                 "years.")
+    if _given(a, ("experimental",)) and method not in _RESAMPLING:
+        raise ConfigurationError(f"experimental opts in to uncertainty_method 'bootstrap' or 'jackknife'; "
+                                 f"uncertainty_method is {method!r}.")
+    if method == "bootstrap" and "bootstrap_seed" not in a:
+        raise ConfigurationError("bootstrap needs bootstrap_seed, so a rerun draws the same years.")
+    if a["uncertainty_method"] == "storm-rate":
+        for name in ("erl_years", "rate_c"):
+            if name not in a:
+                raise ConfigurationError(f"storm-rate needs {name}, an input of the study (never estimated).")
     if "erl_years" in a and "erl_provenance" not in a:
         raise ConfigurationError("erl_years is an input the post-processor never estimates: give erl_provenance, "
                                  "where it came from.")
@@ -153,9 +241,12 @@ def _files(directory: Path) -> list[Path]:
     return sorted(path for path in directory.rglob("*") if path.is_file())
 
 
-def _merged_peaks(context: ActionContext) -> dict[str, Any]:
-    """The merged peak table of the ``peaks`` input, by its duration."""
-    return {_peak_duration(context): _peaks.read_peak_table(context.input("peaks"), "peaks")}
+def _merged_peaks(context: ActionContext) -> tuple[dict[str, Any], list[Path]]:
+    """The merged peak tables of the ``peaks`` input, by duration, and their files."""
+    durations = _peak_durations(context, "peaks")
+    files = [context.input("peaks", key) for key in durations.values()]
+    return {duration: _peaks.read_peak_table(context.input("peaks", key), "peaks")
+            for duration, key in durations.items()}, files
 
 
 def _event_numbers_of(recipe: Any, offset: int) -> np.ndarray:
@@ -283,8 +374,22 @@ def _job_responses(context: ActionContext, recipe: Any, failed: set[int]) -> tup
 def _job_peaks(context: ActionContext, failed: set[int]) -> tuple[dict[str, Any], list[Path], dict[str, Any]]:
     """Every event job's peak table (``event_peaks``) merged into the run's tables, failed jobs left out."""
     numbers = run_event_numbers(context.attributes)
-    duration = _peak_duration(context)
-    root = context.input("event_peaks")
+    tables: dict[str, Any] = {}
+    files: list[Path] = []
+    absent: set[int] = set()
+    for duration, key in _peak_durations(context, "event_peaks").items():
+        table, found, missing = _duration_job_peaks(context.input("event_peaks", key), numbers, failed, duration)
+        tables[duration] = table
+        files.extend(found)
+        absent.update(missing)
+    record = {"jobs": len(numbers), "absent_job_numbers": sorted(absent),
+              "failed_job_numbers": sorted(failed & set(numbers))}
+    return tables, files, record
+
+
+def _duration_job_peaks(root: Path, numbers: list[int], failed: set[int], duration: str
+                        ) -> tuple[Any, list[Path], list[int]]:
+    """The event jobs' peak tables at one duration merged into one table, its files and the absent jobs."""
     files: list[Path] = []
     rows: dict[int, Any] = {}
     pathnames: tuple[str, ...] | None = None
@@ -309,23 +414,28 @@ def _job_peaks(context: ActionContext, failed: set[int]) -> tuple[dict[str, Any]
                                  data_source="event_peaks")
             rows[event] = values
     if pathnames is None:
-        raise InputError("No event job left a peak table; there is nothing to assemble.", data_source="event_peaks")
-    record = {"jobs": len(numbers), "absent_job_numbers": absent, "failed_job_numbers": sorted(failed & set(numbers))}
-    return {duration: _peaks.PeakTable(pathnames, rows)}, files, record
+        raise InputError(f"No event job left a peak table at duration {duration}; there is nothing to assemble.",
+                         data_source="event_peaks")
+    return _peaks.PeakTable(pathnames, rows), files, absent
 
 
-def _run_table(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]:
-    """The event table of the run's recipe and its responses (whole, or gathered over the event jobs)."""
-    from stochastics.postprocess.table import EventTable
+SINGLE_QUANTILE = "rainfall-single-quantile"
+"""The recipe design with no frequency curve: its run is summarized as a response distribution."""
+
+
+def _run_responses(context: ActionContext) -> tuple[Any, Any, list[Path], dict[str, Any], Any]:
+    """The run's recipe and its responses (whole, or gathered over the event jobs), their files, the events record
+    and the slice index (or None)."""
     from stochastics.recipe.parquet import read_recipe
     from stochastics.responses.parquet import read_responses
 
     a = context.attributes
     with reading_input("recipe"):
         recipe = read_recipe(context.input("recipe"))
-    if recipe.manifest.design == "rainfall-frequency" and not ("responses" in context.inputs
-                                                               or "event_responses" in context.inputs):
-        raise ConfigurationError("A rainfall-frequency recipe is not assembled from hms-runner's storms-table peak "
+    design = recipe.manifest.design
+    if design in ("rainfall-frequency", SINGLE_QUANTILE) and not ("responses" in context.inputs
+                                                                  or "event_responses" in context.inputs):
+        raise ConfigurationError(f"A {design} recipe is not assembled from hms-runner's storms-table peak "
                                  "tables: that route carries storm-transposition events only, which the live hms-runner"
                                  " run confirmed, not rainfall-frequency events. Give the responses of the model "
                                  "that routed the recipe as stochastics.responses 1.0 (responses or "
@@ -345,13 +455,21 @@ def _run_table(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]
         record.update(gathered)
     else:
         if "peaks" in context.inputs:
-            tables, files = _merged_peaks(context), [context.input("peaks")]
+            tables, files = _merged_peaks(context)
         else:
             tables, files, gathered = _job_peaks(context, failed)
             record.update(gathered)
         numbers = _event_numbers_of(recipe, offset)
         _check_peak_numbers(tables, set(numbers.tolist()))
         responses = _converted(recipe, tables, numbers, a)
+    return recipe, responses, files, record, index
+
+
+def _event_table(context: ActionContext, recipe: Any, responses: Any, record: dict[str, Any], index: Any) -> Any:
+    """The event table of the run's recipe and its responses; completes the events record."""
+    from stochastics.postprocess.table import EventTable
+
+    a = context.attributes
     with reading_input("responses"):
         table = EventTable.from_recipe(recipe, responses, targets=a.get("targets"))
     if table.weight_scope == "iid-event":
@@ -365,7 +483,40 @@ def _run_table(context: ActionContext) -> tuple[Any, list[Path], dict[str, Any]]
         record.update({"recipe_slices": {"jobs": index.jobs, "rows_per_job": index.rows_per_job,
                                          "first_job_number": index.first_job_number,
                                          "index_fingerprint": index.fingerprint}})
-    return table, files, record
+    return table
+
+
+def _single_quantile_run(context: ActionContext, recipe: Any, responses: Any, files: list[Path],
+                         record: dict[str, Any]) -> None:
+    """Summarize a single-quantile run as its response distribution (it has no frequency curve)."""
+    from stochastics.postprocess.distribution import DEFAULT_PERCENTILES, summarize_single_quantile
+    from stochastics.results import files_sha256
+
+    a = context.attributes
+    refused = [name for name in ("realization_curves", "events_table") if a.get(name)]
+    refused += [name for name in ("band_percentiles", "targets", "levels", "aeps") if name in a]
+    refused += _given(a, _COMPARISON_SETTINGS) + (["uncertainty_method"] if a["uncertainty_method"] != "none" else [])
+    refused += [name for name in ("reference_curves", "poisson_year_counts", "catalog_years") if name in context.inputs]
+    if refused:
+        raise ConfigurationError(f"A {SINGLE_QUANTILE} recipe has no frequency curve: it is summarized as a response "
+                                 f"distribution, so {', '.join(refused)} do not apply.")
+    percentiles = [float(k) for k in a.get("distribution_percentiles", DEFAULT_PERCENTILES)]
+    with refusals("the response distribution"):
+        summary = summarize_single_quantile(recipe, responses, percentiles=percentiles)
+    directory = context.output("frequency_curves")
+    stem = a["output_prefix"]
+    (directory / f"{stem}.distribution.json").write_text(
+        json.dumps({name: item.to_dict() for name, item in summary.items()}, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8", newline="\n")
+    record["events"] = int(recipe.events().rows)
+    diagnostics = {"contract": DIAGNOSTICS_CONTRACT[0], "version": DIAGNOSTICS_CONTRACT[1], "design": SINGLE_QUANTILE,
+                   "mode": recipe.manifest.mode, "distribution": f"{stem}.distribution.json",
+                   "percentiles": percentiles, "responses_sha256": files_sha256(files) if files else "",
+                   "events": record}
+    (directory / f"{stem}.diagnostics.json").write_text(
+        json.dumps(diagnostics, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
+    context.summary.update({"design": SINGLE_QUANTILE, "events": record["events"],
+                            "distribution": f"{stem}.distribution.json"})
 
 
 def _job_statuses(context: ActionContext) -> dict[int, str]:
@@ -462,10 +613,30 @@ def run(context: ActionContext) -> None:
     if "job_statuses" in context.inputs and responses[0] not in _PER_JOB:
         raise ConfigurationError("job_statuses names failed event jobs; it belongs to event_responses and "
                                  "event_peaks.", data_source="job_statuses")
-    table, files, record = _run_table(context)
+    recipe, responses, files, record, index = _run_responses(context)
+    if recipe.manifest.design == SINGLE_QUANTILE:
+        _single_quantile_run(context, recipe, responses, files, record)
+        return
+    if "distribution_percentiles" in a:
+        raise ConfigurationError(f"distribution_percentiles summarize a {SINGLE_QUANTILE} run; this recipe is "
+                                 f"{recipe.manifest.design}, read as frequency curves.")
+    table = _event_table(context, recipe, responses, record, index)
     measure = _measure(a, table.weight_scope)
     grids = _grids(a)
     targets = list(a["targets"]) if "targets" in a else list(table.targets)
+
+    traced = bool(a.get("realization_curves")) or "band_percentiles" in a
+    if traced and table.mode != "FullUncertainty":
+        raise ConfigurationError("realization_curves and band_percentiles summarize the realizations of a "
+                                 f"FullUncertainty run; this run is {table.mode} (a single pass has one curve).")
+    if "band_percentiles" in a and not a.get("realization_curves"):
+        raise ConfigurationError("band_percentiles are the bands of the realization curves; set realization_curves "
+                                 "to true (the curves file keeps its fixed percentiles).")
+    if "catalog_years" in context.inputs and a["uncertainty_method"] not in _RESAMPLING:
+        raise ConfigurationError("catalog_years is read by uncertainty_method 'bootstrap' or 'jackknife'; "
+                                 f"uncertainty_method is {a['uncertainty_method']!r}.", data_source="catalog_years")
+    if "band_percentiles" in a:
+        grids["band_percentiles"] = [float(k) for k in a["band_percentiles"]]
 
     def curves(selected: list[str] | None = None) -> Any:
         with refusals("the frequency-curve assembly"):
@@ -486,33 +657,86 @@ def run(context: ActionContext) -> None:
         "kish_effective_sample_size": _kish(table), "minimum_ess_event": [
             float(np.nanmin(row)) if bool(np.any(np.isfinite(row))) else None for row in best.ess_event],
         "events": record}
-    if a["uncertainty_method"] == "beta-erl":
+    uncertainty = a["uncertainty_method"]
+    if uncertainty in ("beta-erl", "storm-rate", *_RESAMPLING):
         if table.mode == "FullUncertainty":
-            raise ConfigurationError("The Beta limits read the single best-estimate curve of a single pass; a "
-                                     "FullUncertainty run carries an ensemble, and products are never stacked.")
+            raise ConfigurationError(f"The {uncertainty} limits read the single best-estimate curve of a single pass; "
+                                     "a FullUncertainty run carries an ensemble, and products are never stacked.")
         erl, provenance = (float(a["erl_years"]), str(a["erl_provenance"])) if "erl_years" in a else ERL_PLACEHOLDER
-        if "erl_years" not in a:
+        if uncertainty == "beta-erl" and "erl_years" not in a:
             log.warning("beta-erl without erl_years: the placeholder %s years (%s) is used and recorded", erl,
                         provenance)
+
+        years = _catalog_years(context) if uncertainty in _RESAMPLING else None
+
+        def limits_of(single: Any) -> Any:
+            aeps = np.asarray(single.aeps, dtype=np.float64)
+            level = float(a["beta_level"])
+            target = single.targets[0]
+            if uncertainty == "bootstrap":
+                from stochastics.postprocess.uncertainty.bootstrap import year_block_bootstrap
+
+                return year_block_bootstrap(table, measure, years, levels=single.levels[0], aeps=aeps,
+                                            seed=int(a["bootstrap_seed"]), n_replicates=int(a["bootstrap_replicates"]),
+                                            target=target, level=level)
+            if uncertainty == "jackknife":
+                from stochastics.postprocess.uncertainty.jackknife import circular_jackknife
+
+                # The jackknife reads its AEPs common to rare, whatever the order of the curves' grid (the product's
+                # rows are matched to the grid by value).
+                return circular_jackknife(table, measure, years, aeps=np.sort(aeps)[::-1].copy(),
+                                          d=int(a["jackknife_d"]), level=level, target=target, experimental=True)
+            if uncertainty == "storm-rate":
+                from stochastics.postprocess.uncertainty.rate import storm_rate_limits
+
+                limits = storm_rate_limits(single.realizations[0][0], measure, erl_years=erl,
+                                           rate_c=float(a["rate_c"]), aeps=aeps, level=float(a["beta_level"]),
+                                           erl_provenance=provenance, rate_c_provenance=str(a["rate_c_provenance"]))
+                # storm_rate_limits rebuilds its AEPs as 1 / (1 / aeps), off the grid in the last bit at some nodes,
+                # and the artifact matches rows by exact AEP: its rows are the grid's, so they carry the grid's AEPs.
+                return dataclasses.replace(limits, aeps=aeps.copy())
+            return beta_limits_at_erl(single.realizations[0][0], measure, erl_years=erl, aeps=aeps,
+                                      level=float(a["beta_level"]), erl_provenance=provenance)
+
         products = []
         method = None
         for index, target in enumerate(targets):
             single = curves([target])
-            with refusals("the Beta limits"):
-                limits = beta_limits_at_erl(single.realizations[0][0], measure, erl_years=erl,
-                                            aeps=np.asarray(single.aeps, dtype=np.float64),
-                                            level=float(a["beta_level"]), erl_provenance=provenance)
-                write_frequency_curves(directory / f"{stem}.target-{index:03d}.beta-erl",
+            with refusals(f"the {uncertainty} limits"):
+                limits = limits_of(single)
+                write_frequency_curves(directory / f"{stem}.target-{index:03d}.{uncertainty}",
                                        curves_table(single, limits),
                                        metadata_for(single, table, uncertainty=limits,
                                                     responses_sha256=responses_sha256,
                                                     generator="stochastics-plugin", generator_version=__version__))
-            products.append({"target": target, "artifact": f"{stem}.target-{index:03d}.beta-erl.curves.parquet",
-                             "statuses": list(limits.statuses)})
-            method = str(limits.provenance["beta_method"])
-        diagnostics["beta_erl"] = {"erl_years": erl, "erl_provenance": provenance,
-                                   "placeholder": "erl_years" not in a, "level": float(a["beta_level"]),
-                                   "beta_method": method, "targets": products}
+            products.append({"target": target, "artifact": f"{stem}.target-{index:03d}.{uncertainty}.curves.parquet",
+                             "statuses": list(getattr(limits, "statuses", ()))})
+            method = limits.provenance.get("beta_method")
+        if uncertainty == "beta-erl":
+            diagnostics["beta_erl"] = {"erl_years": erl, "erl_provenance": provenance,
+                                       "placeholder": "erl_years" not in a, "level": float(a["beta_level"]),
+                                       "beta_method": None if method is None else str(method), "targets": products}
+        elif uncertainty in _RESAMPLING:
+            settings = ({"seed": int(a["bootstrap_seed"]), "replicates": int(a["bootstrap_replicates"])}
+                        if uncertainty == "bootstrap" else {"d": int(a["jackknife_d"])})
+            diagnostics[uncertainty] = {"experimental": True, "level": float(a["beta_level"]), **settings,
+                                        "targets": products}
+        else:
+            from stochastics.postprocess.uncertainty.rate import RATE_QUALIFICATION_STATUS
+
+            diagnostics["storm_rate"] = {"erl_years": erl, "erl_provenance": provenance, "rate_c": float(a["rate_c"]),
+                                         "rate_c_provenance": str(a["rate_c_provenance"]),
+                                         "level": float(a["beta_level"]), "qualification": RATE_QUALIFICATION_STATUS,
+                                         "targets": products}
+    if a.get("realization_curves"):
+        from stochastics.postprocess.traces import write_realization_curves
+
+        with refusals("writing the realization curves"):
+            write_realization_curves(directory / stem, best)
+        diagnostics["realization_curves"] = {"artifact": f"{stem}.realizations.parquet",
+                                             "band_percentiles": list(grids.get("band_percentiles", []))}
+    if a.get("events_table"):
+        diagnostics["events_table"] = _write_events(table, directory, stem)
     if "reference_curves" in context.inputs:
         diagnostics["comparison"] = _comparison(context, best, directory, stem, table.mode)
     elif _given(a, _COMPARISON_SETTINGS):

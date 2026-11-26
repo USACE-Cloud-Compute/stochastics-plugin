@@ -47,8 +47,8 @@ from stochastics.identity import sha256_hex
 
 from stochastics_plugin import checkpoint
 from stochastics_plugin.bundle import is_bundle_file
-from stochastics_plugin.errors import ConfigurationError, InputError, PluginError
-from stochastics_plugin.exit_codes import classify
+from stochastics_plugin.errors import ConfigurationError, InputError, NumericalError, PluginError
+from stochastics_plugin.exit_codes import ExitCode, classify
 from stochastics_plugin.logging_setup import LOG_CONTEXT
 from stochastics_plugin.storage import DataSourceResolver, ObjectStore, join_key
 from stochastics_plugin.validation import action_document, coerce_attributes, load_schema, validate_document
@@ -421,17 +421,31 @@ def refusals(what: str, *, parsing: bool = False) -> Iterator[None]:
     ConfigurationError
         For a ``ValueError``, or a ``TypeError`` an explicit ``raise`` of the engine raised, in the block (exit 2)
         that ``classify`` does not find retryable.
+    NumericalError
+        For the engine's ``UnrepresentableQuantileError`` (a ``ValueError``; exit 6).
     """
     try:
         yield
     except PluginError:
         raise
     except (ValueError, TypeError) as error:
-        if classify(error).retryable:
-            raise
+        _keep_retryable_or_numerical(error, what)
         if isinstance(error, TypeError) and not parsing and not _raised_as_refusal(error):
             raise
         raise ConfigurationError(f"The engine refused {what}: {type(error).__name__}: {error}") from error
+
+
+def _keep_retryable_or_numerical(error: BaseException, what: str) -> None:
+    """Re-raise a retryable failure unchanged, and an engine numerical failure as a ``NumericalError`` (exit 6).
+
+    The engine's ``UnrepresentableQuantileError`` is a ``ValueError``: a curve whose quantile at a sampled probability
+    is not finite and nonnegative is a numerical failure, not a refusal of the configuration or an unreadable input.
+    """
+    decided = classify(error)
+    if decided.retryable:
+        raise error
+    if decided.code is ExitCode.NUMERICAL:
+        raise NumericalError(f"The engine could not represent a value in {what}: {error}") from error
 
 
 _REFUSING_PACKAGES = frozenset({"stochastics", "stochastics_plugin", "pynumerics"})
@@ -487,14 +501,15 @@ def reading_input(name: str) -> Iterator[None]:
     InputError
         For an ``OSError``, ``ValueError``, ``LookupError`` or ``EOFError`` raised in the block (exit 3) that
         ``classify`` does not find retryable.
+    NumericalError
+        For the engine's ``UnrepresentableQuantileError`` (a ``ValueError``; exit 6).
     """
     try:
         yield
     except PluginError:
         raise
     except (OSError, ValueError, LookupError, EOFError) as error:
-        if classify(error).retryable:
-            raise
+        _keep_retryable_or_numerical(error, f"input {name!r}")
         raise InputError(f"Input {name!r} cannot be read: {type(error).__name__}: {error}", data_source=name) from error
 
 

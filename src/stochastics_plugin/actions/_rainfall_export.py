@@ -2,21 +2,75 @@
 
 The delivery is provisional: the HEC-HMS export contract awaits confirmation by HEC, so the run report and every
 ``delivery.json`` record the qualification ``provisional-hms-contract``.
+
+``specified_hyetograph_met`` is the library helper of on-ramp D (Mode 2 through hms-runner, whose model need not
+carry a meteorologic model): it writes a recipe's Specified-Hyetograph meteorologic model from nothing, every
+sub-basin bound to its gage, one that ``run``'s checks accept. ``export-event``'s ``hms-specified-hyetograph``
+format calls it (wired by that action).
 """
 
 import json
 import re
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
 from stochastics_plugin.errors import ConfigurationError, InputError
 from stochastics_plugin.runtime import ActionContext, reading_input, refusals
 
-__all__ = ["QUALIFICATION", "requested", "precheck", "run"]
+__all__ = ["QUALIFICATION", "precheck", "requested", "run", "specified_hyetograph_met"]
 
 QUALIFICATION = "provisional-hms-contract"
 """The qualification the run report and ``delivery.json`` record: the HEC-HMS export contract awaits confirmation by
 HEC (``export_event.QUALIFICATION``)."""
+
+
+def specified_hyetograph_met(recipe: Any, rainfall_gages: dict[str, str], *, name: str, modified: datetime,
+                             basin_models: Sequence[str] = ()) -> str:
+    """Write the Specified-Hyetograph meteorologic model of a rainfall-frequency recipe.
+
+    Every forcing unit's sub-basin (the recipe's unit ``name``) takes the gage ``rainfall_gages`` assigns its
+    ``unit_id``, in the recipe's unit order, in the recipe's unit system, with depth overrides off
+    (``stochastics.exports.hms_met.write_specified_hyetograph_met``). The text is the meteorologic model ``run``
+    checks, so the gage DSS, the gage file and this model deliver the event together.
+
+    Parameters
+    ----------
+    recipe : stochastics.recipe.model.Recipe
+        The rainfall-frequency recipe.
+    rainfall_gages : dict
+        Every recipe ``unit_id`` (as text) to its gage name (the ``rainfall_gages`` attribute).
+    name : str
+        The meteorologic model's name.
+    modified : datetime.datetime
+        The modified date and time written on every block (``gage_modified_time``), so the file is deterministic.
+    basin_models : sequence of str, optional
+        The basin models the model is used with (``Use Basin Model`` lines).
+
+    Returns
+    -------
+    str
+        The file text, CRLF line endings (write it as bytes).
+
+    Raises
+    ------
+    InputError
+        If ``rainfall_gages`` does not name every recipe forcing unit exactly once (exit 3).
+    ConfigurationError
+        If Stochastics refuses a name (a line break, no sub-basin; exit 2).
+    """
+    from stochastics.exports.hms_met import write_specified_hyetograph_met
+
+    units = recipe.units
+    if set(rainfall_gages) != {str(unit) for unit in units["unit_id"]}:
+        raise InputError("rainfall_gages must name every recipe forcing unit exactly once.",
+                         data_source="rainfall_gages")
+    subbasins = {str(subbasin): rainfall_gages[str(unit)]
+                 for subbasin, unit in zip(units["name"], units["unit_id"], strict=True)}
+    unit_system = "Metric" if recipe.manifest.grid.unit_system == "Metric" else "English"
+    with refusals("the Specified-Hyetograph meteorologic model"):
+        return write_specified_hyetograph_met(name, subbasins, modified=modified, unit_system=unit_system,
+                                              basin_models=tuple(basin_models))
 
 
 def requested(attributes: dict[str, Any]) -> bool:
@@ -102,6 +156,12 @@ def run(context: ActionContext, plan: Any) -> None:
     a, recipe = context.attributes, plan.recipe
     if not recipe.manifest.grid.time_step_hours.is_integer():
         raise ConfigurationError("hms-gage-dss requires an integral-hour precipitation interval.")
+    if recipe.manifest.design == "rainfall-single-quantile":
+        raise ConfigurationError("hms-gage-dss cannot deliver a rainfall-single-quantile recipe yet: Stochastics "
+                                 "materializes rainfall-frequency events only "
+                                 "(stochastics.apply.write_rainfall_event). "
+                                 "Route its events with the model's own forcing, and give assemble-frequency the "
+                                 "responses.")
     if "catalog" in context.inputs or recipe.manifest.design != "rainfall-frequency":
         raise ConfigurationError("hms-gage-dss requires a rainfall-frequency recipe and no catalog.")
     with reading_input("rainfall_patterns"):
