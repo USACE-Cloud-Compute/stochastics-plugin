@@ -69,10 +69,10 @@ _STAND_IN_DIRECTORY = MODE2_DATA + "/pattern-summary"
 
 
 @pytest.mark.parametrize("formats, extra, inputs", [
-    (["storms-csv"], {"basin_path_template": "basins/{storm_date:%Y-%m-%d}"}, []),
+    (["storms-csv"], {"basin_path_template": "basins/{storm_date:%Y-%m-%d}", "storm_center_unit": "metre"}, []),
     (["hms-grid"], {"grid_manager_name": "Model", "dss_area_name": "AREA",
-                    "grid_modified_time": "2000-01-01T00:00:00"}, []),
-    (["hms-met"], {}, []),
+                    "grid_modified_time": "2000-01-01T00:00:00", "storm_center_unit": "metre"}, []),
+    (["hms-met"], {"storm_center_unit": "metre"}, []),
     (["hms-bias-grid"], {"hms_applies_bias_grid": "true"},
      [_input("normalization_record", _STAND_IN_FILE), _input("normal_grid", _STAND_IN_FILE)]),
     (["dss-precipitation"], {"dss_area_name": "AREA"},

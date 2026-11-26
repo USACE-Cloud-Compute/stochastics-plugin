@@ -116,7 +116,7 @@ def test_storms_csv_equals_the_engine_tables(chain) -> None:
     )
 
     engine = _engine(chain)
-    # The chain payload leaves storm_center_unit at the schema default, which export-event passes to the engine.
+    # The chain payload sets storm_center_unit (there is no default), which export-event passes to the engine.
     unit = "us-survey-foot"
     rows = storms_rows_from_recipe(engine["recipe"], grid=engine["catalog"].grid, storm_paths=engine["names"],
                                    basin_path=TEMPLATE, realization=0, watershed_anchor=engine["anchor"],
