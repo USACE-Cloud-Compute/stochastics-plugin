@@ -1093,27 +1093,38 @@ def _extracted_from_catalog(study: _Study, storm_index: int, catalog: Any, data_
                               fill_cells=steps * int(np.count_nonzero(~observed)), depth_unit="mm")
 
 
-def _whole_window(extractor: Any, extracted: Any, steps: int) -> Any:
-    """The ``steps`` hours from the start of ``extracted``, an hour without data in any cell read as dry.
+def _whole_window(extractor: Any, extracted: Any, storm: Any, storm_index: int) -> Any:
+    """The catalog storm's hours from the start of ``extracted``, an hour without data in any cell read as dry.
 
     The counts are ``grid_counts``'s, the read Stochastics' POT build makes, and a fill count is dry (depth 0.0) the way
     that build reads it; every other count decodes as ``extract`` decodes it, ``float32(k * SCALE_FACTOR)`` millimetres,
     so the hours before the first hour without data are ``extracted``'s. A fill depth is marked missing (the DSS writes
     it undefined) as ``extract`` marks it, except in an hour without data in any cell: a DSS record needs data, so
     there the cells observed in the storm hold the catalog's 0.0 and only the never-observed cells stay missing.
+
+    The catalog storm must be dry in every such hour: an hour the archive holds no data in but the catalog holds rain
+    in is a cache that is not the catalog's (a chunk recorded absent, another snapshot), refused as ``extract``'s
+    shorter block was.
     """
     import numpy as np
     from stochastics.archive.conventions import FILL_VALUE, SCALE_FACTOR
     from stochastics.archive.mirror.extract import ExtractedStorm
 
-    _, counts = extractor.grid_counts(extracted.start, steps)
+    stamps, counts = extractor.grid_counts(extracted.start, storm.steps)
     missing = counts == FILL_VALUE
     if np.any((counts < 0) & ~missing):
         raise ValueError(f"The window starting {extracted.start} holds a negative precipitation count other than the "
                          "fill value.")
+    empty = missing.all(axis=(1, 2))
+    wet = [str(stamp) for stamp, block in zip(stamps[empty], np.asarray(storm.block)[empty], strict=True)
+           if np.any(block != 0.0)]
+    if wet:
+        raise InputError(f"The AORC chunks hold no data at {', '.join(wet[:3])}{' ...' if len(wet) > 3 else ''}, where "
+                         f"catalog storm {storm_index} ({storm.storm_date}) holds rain; the cache is not the one the "
+                         "catalog was built from.", data_source="aorc_cache")
     depths = np.where(missing, 0.0, counts.astype(np.float64) * SCALE_FACTOR).astype(np.float32)
     observed = ~missing.all(axis=0)
-    missing[missing.all(axis=(1, 2))] = ~observed
+    missing[empty] = ~observed
     whole = ExtractedStorm(start=extracted.start, depths=depths, lower_left_x=extracted.lower_left_x,
                            lower_left_y=extracted.lower_left_y, observed=observed,
                            fill_cells=int(np.count_nonzero(missing)), depth_unit="mm",
@@ -1141,7 +1152,7 @@ def _extracted_from_cache(study: _Study, storm_index: int) -> Any:
             if extracted.steps < storm.steps <= study.duration_hours:
                 # extract stops at the first hour without data in any cell, as a stormhub build does; a catalog built
                 # over fixed windows (Stochastics' POT build) kept the hours after it, so its own window is read.
-                extracted = _whole_window(extractor, extracted, storm.steps)
+                extracted = _whole_window(extractor, extracted, storm, storm_index)
     grid = study.catalog.grid
     footprint = extracted.footprint(*grid_lower_left_cell(grid))
     if footprint != (storm.footprint_row, storm.footprint_column) or extracted.depths.shape != storm.shape:
