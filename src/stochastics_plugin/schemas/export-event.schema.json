@@ -52,6 +52,7 @@
         "no_failure": {"type": "string", "enum": ["highest-load", "refuse"], "default": "highest-load", "description": "failure-elevations: what a year in which a structure cannot fail writes: the structure's highest curve load, or nothing (refused). no_failure_values gives a value per structure instead."},
         "no_failure_values": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "number"}, "description": "failure-elevations: each structure token's no-failure elevation, in place of the no_failure rule."},
         "dss_include_temperature": {"type": "boolean", "default": false, "description": "Also write the storm's AORC 2-m temperature grids (DEG C) in its DSS file, extracted through the domain's sampling map (stochastics TemperatureExtractor and grids_from_extracted_temperature); the chunk cache must hold the temperature chunks (build-catalog include_temperature_chunks), or they are fetched with aorc_chunk_source archive."},
+        "temperature_source": {"type": "string", "enum": ["catalog-storm", "event-lapse"], "default": "catalog-storm", "description": "The temperature an event's DSS holds: catalog-storm (SOP v1; with dss_include_temperature, the storm's AORC temperature) or event-lapse (SOP v2: the event's own temperature, transposed to its placement and lapse-adjusted, stochastics.exports.dss.export_event, F part EVENT<event_index>; needs the study_bundle input and storm_naming hms-runner)."},
         "hyetograph_depth_unit": {"type": "string", "enum": ["mm", "in"], "default": "mm", "description": "The unit of the sub_basin_hyetographs depths."},
         "gage_output_unit": {"type": "string", "enum": ["MM", "IN"], "description": "The units of the gage series; the hyetographs' unit when absent."},
         "gage_basin_name": {"type": "string", "pattern": "^[^/]*$", "default": "", "description": "The A part of the gage pathnames."},
@@ -115,6 +116,7 @@
         "record": {"type": "object", "description": "chain-gages: the record table (CSV) the chain recipe was decided on, read with record_table; volume-hydrograph: the secondary record its seasonal secondaries gather, read with record_table as sample-events read secondary_record.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "secondary_patterns": {"type": "object", "description": "volume-hydrograph: the hydrograph patterns of the copula-linked secondaries (a JSON object of content token to a stochastics-plugin.hydrograph-patterns 1.0 document), the document sample-events decided them on.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "hydrograph_patterns": {"type": "object", "description": "volume-hydrograph: the hydrograph patterns document (stochastics-plugin.hydrograph-patterns 1.0) the volume-frequency recipe was decided on, prepared again on the recipe's grid for its primary source.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "study_bundle": {"type": "object", "description": "The study arm's folder the recipe was composed from (stochastics.recipe.study.read_study_bundle), kind study-bundle: its catalog, normalization record, normal grid, source catalog and basin geometry, in place of catalog, normalization_record, normal_grid, source_catalog, watershed and transposition_domain.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "study-bundle"}}},
         "catalog": {"type": "object", "description": "The catalog blob the recipe was decided on (storm dates, grid, storm blocks, source ranks).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "meteorologic_model": {"type": "object", "description": "The HEC-HMS meteorologic model (.met) to mutate (hms-met).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
         "control_specification": {"type": "object", "description": "The HEC-HMS control specification (.control) to mutate (hms-met; with chain-gages or volume-hydrograph its start and end become the window every written precipitation and flow series covers).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
@@ -153,7 +155,7 @@
       "then": {"properties": {"inputs": {"required": ["rainfall_patterns", "meteorologic_model", "control_specification"]}}}
     },
     {
-      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"not": {"enum": ["chain-gages", "volume-hydrograph", "hms-gage-dss"]}}}}}}},
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"not": {"enum": ["chain-gages", "volume-hydrograph", "hms-gage-dss"]}}}}}, "inputs": {"not": {"required": ["study_bundle"]}}}},
       "then": {"properties": {"inputs": {"required": ["catalog"]}}}
     },
     {
@@ -193,12 +195,16 @@
       "then": {"properties": {"inputs": {"required": ["aorc_cache"]}}}
     },
     {
-      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "hms-bias-grid"}}}}}},
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "hms-bias-grid"}}}}, "inputs": {"not": {"required": ["study_bundle"]}}}},
       "then": {"properties": {"inputs": {"required": ["normalization_record", "normal_grid"]}}}
     },
     {
       "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "stac-item"}}}}}},
       "then": {"properties": {"inputs": {"required": ["catalog_stac"]}}}
+    },
+    {
+      "if": {"properties": {"inputs": {"required": ["study_bundle"]}}},
+      "then": {"properties": {"attributes": {"required": ["hms_applies_bias_grid"]}}}
     },
     {
       "if": {"properties": {"inputs": {"required": ["normalization_record"]}}},

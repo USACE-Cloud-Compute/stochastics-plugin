@@ -39,6 +39,15 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Added
 
+- **`export-event` reads a study bundle.**
+  - With the `study_bundle` input, a recipe composed from a study bundle is exported from it. Each event's storm is
+    scaled for its own move by the bundle's normalization, with no bias grid. The bundle's source catalog serves
+    `dss_grid_source: catalog`, and its geometry gives the placements and storm centres.
+  - The bundle must be the one the recipe records. A study recipe without its bundle is refused, as are the
+    catalog-binding inputs beside it.
+- **`temperature_source: event-lapse`** (SOP v2). Each event's DSS holds its own transposed, lapse-adjusted
+  temperature (`EVENT<event_index>`), and the event grid names it. The default `catalog-storm` keeps the storm's
+  AORC temperature.
 - **`export-event` writes the FFRD files** other cloud-compute plugins read: `ffrd-blocks` (`blocks.json`, read by
   consequences-runner), `ffrd-seeds` (`seeds.json`, attribute `ffrd_plugins`) and `failure-elevations` (the fragility
   sampler's table and per-event `event-data/<n>/system-response/failure_elevations.json`, read by ras-runner and
