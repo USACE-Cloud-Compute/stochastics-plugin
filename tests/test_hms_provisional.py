@@ -1,11 +1,11 @@
-"""The HEC-HMS route is recipes-only: HMS exports are provisional and Mode 2 is not routed through hms-runner.
+"""HMS exports no live run confirmed are provisional, and Mode 2 is not routed through hms-runner.
 
-The HEC-HMS export contract (the ``.met`` time-shift sign, the storm-centre units, the bias-grid ``.met`` key and the
-event numbering) is not yet confirmed by HEC. Until it is, every HMS export records the qualification
-``provisional-hms-contract`` in its run report (and in the ``delivery.json`` sidecar of ``hms-gage-dss``), and a
-rainfall-frequency (Mode 2) recipe is refused on the hms-runner route: the storms-table formats of ``export-event``
-and the hms-runner peak tables of ``assemble-frequency``. Producing the recipe and exporting ``hms-gage-dss`` still
-work.
+A live hms-runner run confirmed the storms-table route for storm-transposition events under the hms-runner naming
+(``tests/test_export_hms_runner.py``). Every other HMS export records the qualification ``provisional-hms-contract``
+in its run report (and in the ``delivery.json`` sidecar of ``hms-gage-dss``): the storm-cloud naming, the bias grid,
+the gage files. A rainfall-frequency (Mode 2) recipe is refused on the hms-runner route: the storms-table formats of
+``export-event`` and the hms-runner peak tables of ``assemble-frequency``. Producing the recipe and exporting
+``hms-gage-dss`` still work.
 """
 
 from __future__ import annotations

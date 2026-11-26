@@ -122,7 +122,8 @@ from stochastics_plugin.errors import ConfigurationError, InputError, Unsupporte
 from stochastics_plugin.runtime import ActionContext, ActionSpec, reading_input, refusals
 
 __all__ = ["ENGINE_EXPORTERS", "EVENT_FORMATS", "GAGE_EXPORTERS", "HMS_FORMATS", "HMS_RUNNER_FORMATS",
-           "NORMALIZATION_EXPORTERS", "QUALIFICATION", "SPEC", "Planned", "engine_module", "planned", "precheck",
+           "NORMALIZATION_EXPORTERS", "QUALIFICATION",
+           "CONFIRMED_QUALIFICATION", "CONFIRMED_FORMATS", "SPEC", "Planned", "engine_module", "planned", "precheck",
            "precheck_document", "run"]
 
 log = logging.getLogger("stochastics_plugin.export_event")
@@ -171,9 +172,19 @@ EVENT_FORMATS = ("event-manifest-row", "hms-met", "dss-precipitation", "stac-ite
 """Formats that export one event and need ``event_index`` (``netcdf`` too, unless a day range is given)."""
 
 QUALIFICATION = _rainfall_export.QUALIFICATION
-"""The qualification every HEC-HMS export records: the HEC-HMS export contract (the ``.met`` time-shift sign, the
-storm-centre units, the bias-grid ``.met`` key and the event numbering) awaits confirmation by HEC, so the files are
-provisional until it is confirmed."""
+"""The qualification of a HEC-HMS export no live run has confirmed: ``provisional-hms-contract``."""
+
+CONFIRMED_QUALIFICATION = "hms-runner-confirmed"
+"""The qualification of an export a live run confirmed: hms-runner 6ebfd39 with HEC-HMS 4.13 on the Duwamish model
+(25 November 2026) ran these files and every sub-basin's precipitation matched the storm moved by the recorded shift.
+It covers ``CONFIRMED_FORMATS`` under ``storm_naming: hms-runner`` (which requires ``grid_scope: event`` and
+``grid_schema: hms-4.13``): the storm-centre keys in metres, the shift convention, ``NORMALIZE`` on the temperature
+block, the basin and control names and their fixed lines, the grid file's line 1, and the per-event storm DSS with
+its own temperature. A run that adds any other HEC-HMS format is ``QUALIFICATION`` and lists those formats."""
+
+CONFIRMED_FORMATS = ("storms-csv", "hms-grid", "hms-met", "dss-precipitation")
+"""The formats the live hms-runner run confirmed. ``hms-bias-grid`` is not among them: the bias-grid rule was
+confirmed live, but the file it needs is a GeoTIFF of the normal grid, which this format does not write."""
 
 FFRD_FORMATS = ("ffrd-blocks", "ffrd-seeds", "failure-elevations")
 """The files of the cloud-compute plugins Stochastics replaces, which their readers still read: the seed generator's
@@ -1376,14 +1387,19 @@ def run(context: ActionContext) -> None:
                                 "recipe_fingerprint": recipe.manifest.fingerprint})
     if plan.job is not None:
         context.summary["job"] = {"job": plan.job, "rows": plan.rows, "first_job_number": plan.first_job_number}
-    if any(f in HMS_FORMATS for f in formats):
-        context.summary["qualification"] = QUALIFICATION
+    hms = [f for f in formats if f in HMS_FORMATS]
+    if hms:
+        confirmed = a["storm_naming"] == "hms-runner"
+        provisional = [f for f in hms if not (confirmed and f in CONFIRMED_FORMATS)]
+        context.summary["qualification"] = QUALIFICATION if provisional else CONFIRMED_QUALIFICATION
+        if provisional:
+            context.summary["provisional_formats"] = provisional
 
 
 def _refuse_rainfall_hms_runner(recipe: Any, formats: list[str]) -> None:
     """Refuse hms-runner's storms-table formats for a rainfall-frequency recipe (exit 2).
 
-    The storms-table route carries storm-transposition events only, and the HEC-HMS export contract is provisional,
+    The storms-table route carries storm-transposition events only, the events the live hms-runner run confirmed,
     so a rainfall-frequency recipe is not handed to that route; its precipitation is exported with ``hms-gage-dss``.
     """
     if recipe.manifest.design != "rainfall-frequency":
@@ -1392,9 +1408,9 @@ def _refuse_rainfall_hms_runner(recipe: Any, formats: list[str]) -> None:
     if routed:
         raise ConfigurationError(
             f"A rainfall-frequency recipe is not routed through hms-runner's storms-table route: formats {routed} "
-            "belong to that route, which carries storm-transposition events only, and the HEC-HMS export contract (the "
-            ".met time-shift sign, the storm-centre units, the bias-grid key and the event numbering) is provisional "
-            "until HEC confirms it. Export the recipe's precipitation with hms-gage-dss.", data_source="recipe")
+            "belong to that route, which carries storm-transposition events only: the live hms-runner run confirmed "
+            "it for those, not for rainfall-frequency events. Export the recipe's precipitation with hms-gage-dss.",
+            data_source="recipe")
 
 
 def _export(study: _Study, directory: Path, formats: list[str]) -> dict[str, Any]:

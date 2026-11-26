@@ -200,3 +200,21 @@ def test_a_slice_job_names_its_storm_as_the_whole_run_does(planned_chain, tmp_pa
                            numbering="exported")
     with pytest.raises(ConfigurationError, match="recipe_slices"):
         _run(exported, planned_chain["store_root"], tmp_path / "x")
+
+
+def test_the_route_run_live_is_qualified_confirmed(chain, tmp_path: Path) -> None:
+    from stochastics_plugin.actions.export_event import CONFIRMED_QUALIFICATION, QUALIFICATION
+
+    # The four formats under the hms-runner naming are the files the live Duwamish run (hms-runner 6ebfd39) read.
+    document = _runner_document()
+    _set_output(document, "confirmed")
+    (outcome,) = _run(document, chain["store_root"], tmp_path / "work")
+    assert outcome.summary["qualification"] == CONFIRMED_QUALIFICATION == "hms-runner-confirmed"
+    assert "provisional_formats" not in outcome.summary
+
+    # The storm-cloud naming, whose names lost their grids live, stays provisional.
+    document = _export_document(export_formats='["storms-csv", "dss-precipitation"]', storm_center_unit="metre")
+    _set_output(document, "storm-cloud")
+    (outcome,) = _run(document, chain["store_root"], tmp_path / "w2")
+    assert outcome.summary["qualification"] == QUALIFICATION
+    assert outcome.summary["provisional_formats"] == ["storms-csv", "dss-precipitation"]

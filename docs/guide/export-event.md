@@ -93,11 +93,19 @@ exports events of a normalized catalog.
 `event_products` (directory): one subdirectory per format (`storms-csv/`, `hms-grid/`, `hms-met/`,
 `dss-precipitation/`, `netcdf/`, `hms-bias-grid/`, `stac-item/`, ...), with the `.files.json` index.
 
-The HEC-HMS export contract (the `.met` time-shift sign, the storm-centre units, the bias-grid key and the event
-numbering) awaits confirmation by HEC, so every export HEC-HMS reads is provisional: `storms-csv`, `hms-grid`,
-`hms-met`, `hms-bias-grid`, `dss-precipitation` and `hms-gage-dss`, and `chain-gages` or `volume-hydrograph` whenever
-they write a `.gage` file. The run report records `"qualification": "provisional-hms-contract"`, and so does every
-`hms-gage-dss` `delivery.json`.
+Every run that writes a file HEC-HMS reads records a `qualification` in its run report:
+
+- `"hms-runner-confirmed"`: `storms-csv`, `hms-grid`, `hms-met` and `dss-precipitation` under
+  `storm_naming: hms-runner`. A live run confirmed these files: hms-runner 6ebfd39 with HEC-HMS 4.13 on the Duwamish
+  model, 25 November 2026. Every sub-basin's precipitation equalled the storm moved by the recorded shift, and the
+  reversed shift missed by inches. The run confirmed the storm-centre keys in metres, the shift convention,
+  `NORMALIZE` on the temperature block, the basin and control names, the grid file's line 1 (`hms-4.13`) and the
+  per-event storm DSS with its own temperature.
+- `"provisional-hms-contract"`: everything else that HEC-HMS reads. That covers the storm-cloud naming, `hms-bias-grid`
+  (the bias-grid rule was confirmed live, but HEC-HMS needs the normal grid as a GeoTIFF, which this format does not
+  write) and `hms-gage-dss`. It also covers `chain-gages` or `volume-hydrograph` whenever they write a `.gage` file.
+  The run report lists the formats as `provisional_formats`, and every `hms-gage-dss` `delivery.json` records the same
+  qualification.
 
 ## Refusals
 
