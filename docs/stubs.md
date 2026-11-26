@@ -145,7 +145,7 @@ fan-in is `assemble-frequency` over the planner's recipe and every job's respons
 ([docs/design/assemble-frequency-input-contract.md](design/assemble-frequency-input-contract.md)):
 `stochastics_plugin.cc_runs` keeps `cc_event_numbers` and `event_key`, which enumerate the run's job keys from a
 template (no listing), and `FAILED_STATUSES`; a missing or failed job leaves its rows' responses missing under their
-planned weights. `manifests/compute/sample-events-plan.json`, `export-event-slices.json` and
+planned weights. `manifests/compute/sample-events-plan.json`, `export-event-slices.json`, `assemble-frequency.json` and
 `local-loop-plan.compute.json` are the worked manifests.
 
 The retired per-event seeding (`seed_source: seeds-json`, the `seeds` input, `seeds.json`, `run_seed`, the

@@ -76,7 +76,8 @@ its own unit. A recipe row `e` is peak row `e + event_number_offset` (default 1,
 
 For a planned run routed by hms-runner, declare the planner's `recipe`, its `slice_index` and `event_peaks` (for
 example `summary-data/hydrology/72h_peaks_{event_number}.csv`) with `first_event_number`, `realization_count`,
-`events_per_realization` and `peak_duration_steps`.
+`events_per_realization`, `peak_duration_steps` and `peak_units`. `manifests/compute/assemble-frequency.json` is
+the worked compute manifest: the fan-in of the shg-storms plan (`sample-events-plan.json`) once its event jobs ran.
 
 ## Outputs
 
