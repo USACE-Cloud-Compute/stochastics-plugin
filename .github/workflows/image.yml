@@ -41,9 +41,15 @@ jobs:
         run: |
           version="$(PYTHONPATH=src python -c 'import stochastics_plugin; print(stochastics_plugin.__version__)')"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          if [ "${{ github.event_name }}" = "release" ] && [ "${TAG}" != "v${version}" ]; then
-            echo "::error title=Tag and version disagree::The release tag ${TAG} is not v${version}."
-            exit 1
+          if [ "${{ github.event_name }}" = "release" ]; then
+            if [ "${TAG}" != "v${version}" ]; then
+              echo "::error title=Tag and version disagree::The release tag ${TAG} is not v${version}."
+              exit 1
+            fi
+            if ! grep -Eq "^## ${version} - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
+              echo "::error title=Changelog not dated::CHANGELOG.md has no '## ${version} - <date>' heading."
+              exit 1
+            fi
           fi
       - name: Stage the Stochastics source
         shell: bash

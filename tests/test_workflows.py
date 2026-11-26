@@ -42,9 +42,19 @@ def test_the_image_is_published_on_release_only() -> None:
     assert "workflow_dispatch" in on
     assert not re.search(r"^\s*(push|pull_request|schedule):", on, flags=re.MULTILINE)
     assert re.search(r"packages:\s*write", text) and re.search(r"contents:\s*read", text)
-    # The push runs for a published release only, after the tag is checked against the package version.
-    assert "github.event_name == 'release'" in text
-    assert "stochastics_plugin.__version__" in text and "github.event.release.tag_name" in text
+    # The push runs for a published release only, after the tag and the changelog are checked against the version.
+    assert re.search(r"- name: Push\n\s+if: github\.event_name == 'release'\n", text)
+    version_step = _step(text, "Read the version and check the release tag")
+    assert "stochastics_plugin.__version__" in version_step and "github.event.release.tag_name" in version_step
+    assert '[ "${TAG}" != "v${version}" ]' in version_step and "exit 1" in version_step
+    assert "^## ${version} - [0-9]{4}-[0-9]{2}-[0-9]{2}$" in version_step
+
+
+def _step(text: str, name: str) -> str:
+    """The text of one step, from its name to the next step."""
+    start = text.index(f"- name: {name}")
+    end = text.find("\n      - ", start + 1)
+    return text[start:] if end == -1 else text[start:end]
 
 
 def test_the_image_is_checked_before_it_is_pushed() -> None:

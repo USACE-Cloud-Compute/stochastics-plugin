@@ -95,8 +95,8 @@ each row's (each chain's) files below ``row-<event_index>/``. The realization fo
 ``event-manifest-row``, whose annual exceedance reads the realization's rows, and ``storms-csv``) read every row of a
 realization and take the whole ``recipe`` input.
 
-An engine module or function that this Stochastics build lacks is the
-documented stub of its HYDRO issue (exit code 2), checked for every requested format before anything is fetched.
+An engine module or function that this Stochastics build lacks is the documented stub naming the missing function
+or module (exit code 2), checked for every requested format before anything is fetched.
 The per-event HEC formats of an event the recipe does not route (status other than 0) are not written; the summary
 records them, and a notice file stands in when nothing else was written.
 
