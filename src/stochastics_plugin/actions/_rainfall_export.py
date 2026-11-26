@@ -3,9 +3,10 @@
 The delivery is provisional: the HEC-HMS export contract awaits confirmation by HEC, so the run report and every
 ``delivery.json`` record the qualification ``provisional-hms-contract``.
 
-``specified_hyetograph_met`` writes the Specified-Hyetograph meteorologic model of a recipe from nothing (on-ramp D:
-Mode 2 through hms-runner, whose model need not carry one), every sub-basin bound to its gage; ``run`` accepts it as
-the meteorologic model.
+``specified_hyetograph_met`` is the library helper of on-ramp D (Mode 2 through hms-runner, whose model need not
+carry a meteorologic model): it writes a recipe's Specified-Hyetograph meteorologic model from nothing, every
+sub-basin bound to its gage, one that ``run``'s checks accept. ``export-event``'s ``hms-specified-hyetograph``
+format calls it (wired by that action).
 """
 
 import json
@@ -155,6 +156,11 @@ def run(context: ActionContext, plan: Any) -> None:
     a, recipe = context.attributes, plan.recipe
     if not recipe.manifest.grid.time_step_hours.is_integer():
         raise ConfigurationError("hms-gage-dss requires an integral-hour precipitation interval.")
+    if recipe.manifest.design == "rainfall-single-quantile":
+        raise ConfigurationError("hms-gage-dss cannot deliver a rainfall-single-quantile recipe yet: Stochastics "
+                                 "materializes rainfall-frequency events only (stochastics.apply.write_rainfall_event). "
+                                 "Route its events with the model's own forcing, and give assemble-frequency the "
+                                 "responses.")
     if "catalog" in context.inputs or recipe.manifest.design != "rainfall-frequency":
         raise ConfigurationError("hms-gage-dss requires a rainfall-frequency recipe and no catalog.")
     with reading_input("rainfall_patterns"):

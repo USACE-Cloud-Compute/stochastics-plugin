@@ -16,11 +16,9 @@ pytestmark = pytest.mark.engine
 
 def setup(tmp_path, sample_changes=None, **attributes):
     store_root, store = mode2_store(tmp_path)
+    plan = {"design_id": "hms", "revision": 1, "ku_method": "MonteCarlo", "nv_method": "LatinHypercube"}
     _run(
-        _whole(
-            **(sample_changes or {}),
-            sampling_plan={"design_id": "hms", "revision": 1, "ku_method": "MonteCarlo", "nv_method": "LatinHypercube"},
-        ),
+        _whole(**{"sampling_plan": plan, **(sample_changes or {})}),
         store_root,
         tmp_path / "sample",
     )
@@ -208,3 +206,13 @@ def test_the_specified_hyetograph_met_needs_every_unit_mapped(tmp_path):
     with pytest.raises(InputError, match="rainfall_gages") as caught:
         specified_hyetograph_met(recipe, gages, name="Rain", modified=datetime(2000, 1, 1))
     assert caught.value.exit_code == 3
+
+
+def test_a_single_quantile_recipe_is_refused_by_the_gage_route_until_stochastics_materializes_it(tmp_path):
+    changes = {"recipe_design_family": "rainfall-single-quantile", "single_quantile_aep": 0.01,
+               "magnitude_stratification": None, "events_per_magnitude_bin": 100, "sampling_plan": None}
+    root, _, recipe, document = setup(tmp_path, sample_changes=changes)
+    assert recipe.manifest.design == "rainfall-single-quantile"
+    with pytest.raises(PluginError, match="materializes rainfall-frequency events only") as raised:
+        _run(document, root, tmp_path / "export")
+    assert raised.value.exit_code == 2
