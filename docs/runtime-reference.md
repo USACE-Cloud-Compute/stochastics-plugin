@@ -70,8 +70,8 @@ and arrays). Every action also accepts `worker_count` and `memory_per_worker_meg
 ## Measured resources
 
 One row per action and size. The figures were measured on a Windows 11 workstation (22 logical CPUs, 63.5 GB, a
-USB SSD for data, Docker Desktop for the containers), with the plugin's `run-local`, the smoke runs' batch drivers
-and the Stochastics study runner; none comes from AWS. Each action's run report ends with one record of the objects
+USB SSD for data, Docker Desktop for the containers), with the plugin's `run-local`, the smoke runs' batch drivers,
+the Stochastics bundle composer and its study runner; none comes from AWS. Each action's run report closes with a record of the objects
 and bytes it committed, its wall time and the process's peak memory (`peak_memory_bytes`). The AWS Batch manifests
 (`manifests/aws-batch/`) take their vCPU, memory and job timeout from this table.
 
@@ -79,17 +79,17 @@ and bytes it committed, its wall time and the process's peak memory (`peak_memor
 |---|---|---|---|---|---|---|
 | `build-domain` | | not measured | not measured | | | |
 | `build-catalog` | | not measured as an action | | | | the study catalog build inside `run-study` below: 5,073 s, 1.55 GB, 1.2 vCPU |
-| `run-study` | Duwamish SOP v2 study (2,186 storms) | 7,566 s | 3.00 GB | 1 process (1.9 vCPU at most, in the normalized catalog) | the bundle, 4.6 GB (1.7 GB of it the source catalog) | the Stochastics study runner that `run-study` calls, Stochastics with the lapse-file fix |
-| `prepare` | Duwamish SOP v2 bundle | 87 s (catalog and kernels) | 2.6 GB | 1 process | | the bundle composition, timed apart (table above) |
+| `run-study` | Duwamish SOP v2 study (2,186 storms) | 7,566 s | 3.00 GB | 1 process (1.9 vCPU at most, in the normalized catalog) | the bundle, 4.6 GB (1.7 GB of it the source catalog) | the Stochastics study runner that `run-study` calls |
+| `prepare` | Duwamish SOP v2 bundle | 87 s (catalog and kernels) | 2.6 GB (the whole composition's peak) | 1 process | | the Stochastics bundle composer, kernels timed apart (table above) |
 | `sample-events` | Duwamish SOP v1, five events | 17.4 s | | 1 process | the recipe | `run-local` |
-| `sample-events` | Duwamish SOP v2 bundle, 100 years (4,081 events) | 185 s | 2.6 GB | 1 process | the recipe | the bundle composition (table above) |
+| `sample-events` | Duwamish SOP v2 bundle, 100 years (4,081 events) | 185 s | 2.6 GB (the whole composition's peak) | 1 process | the recipe | the Stochastics bundle composer (table above) |
 | `export-event` | Duwamish SOP v1, one event (`storms-csv`, `hms-grid`, `hms-met`, `dss-precipitation`) | 19 to 28 s | | 1 process | storm DSS about 2.14 MB | `run-local`, five events |
 | `export-event` | Duwamish SOP v1, 1,000 events | 23.6 s an event (2,996 s on 8 processes) | | 8 processes | | the smoke run's batch driver, naive arm |
 | `export-event` | Duwamish SOP v1, 1,000 events | 27.4 s an event (4,588 s on 6 processes) | | 6 processes | | the smoke run's batch driver, importance arm |
 | `export-event` | Duwamish SOP v2, one event (study bundle) | 90 s for a process's first event, 8.0 to 9.2 s after | 2.17 GB | 1 process | | three events in one process |
 | `resample-catalog` | | not measured | not measured | | | |
 | `assemble-frequency` | Duwamish SOP v1, five events, one 72-hour peak table | 2.0 s | | 1 process | the curves and diagnostics | `run-local` |
-| hms-runner (kept) | Duwamish SOP v1, 1,000 events | 95.9 s an invocation (HEC-HMS 31.2 s), 161.1 s at most | 2.91 GB a container | 10 containers | simulation DSS about 1.80 MB an event | the smoke run, naive arm |
+| hms-runner (kept) | Duwamish SOP v1, 1,000 events | 95.9 s an invocation (HEC-HMS 31.2 s), 161.1 s at most | 2.91 GB a container | 10 containers | simulation DSS about 1.80 MB an event (the five-event run) | the smoke run, naive arm |
 | hms-runner (kept) | Duwamish SOP v2 | pending: the v2 smoke chain | | | | |
 
 The v2 export's 2.17 GB holds the study's bundle index, geometry and normal grid once per process and decodes only

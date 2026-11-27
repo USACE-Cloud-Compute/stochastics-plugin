@@ -21,7 +21,7 @@ This guide has one page per action:
 Two pages cover the chain as a whole:
 
 - [Migrating from the replaced plugins](migration.md) maps every input, output and attribute of the seed generator,
-  hms-mutator, SLAM, storm-cloud, the fragility sampler and the frequency-curve aggregation to the action that
+  hms-mutator, SLAM, storm-cloud, the fragility sampler (and the frequency-curve aggregation the chain lacked) to the action that
   replaces it.
 - [The FFRD tutorial](ffrd-tutorial.md) runs the FFRD chain of the cloud-compute tutorial step for step on a small
   fixture, with the plugin's compute manifests and payloads in `tutorials/ffrd-local/`.

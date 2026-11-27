@@ -35,6 +35,7 @@ import json
 import logging
 import os
 import shutil
+import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -67,9 +68,9 @@ _STAGED_COMPLETE = ".staged-complete"
 def peak_memory_bytes() -> int | None:
     """Return the process's peak resident memory so far in bytes, or None where the platform does not report it.
 
-    Linux (the image) reports the peak resident set size through ``getrusage`` (``ru_maxrss``, in KiB); Windows
-    reports the peak working set through ``psutil`` when it is installed. The figure is the process's peak since it
-    started, so in a process that runs several actions it covers the earlier ones too.
+    Linux (the image) reports the peak resident set size through ``getrusage`` (``ru_maxrss``, in KiB; macOS in
+    bytes); Windows reports the peak working set through ``psutil`` when it is installed. The figure is the
+    process's peak since it started, so in a process that runs several actions it covers the earlier ones too.
 
     Returns
     -------
@@ -85,7 +86,8 @@ def peak_memory_bytes() -> int | None:
             return None
         peak = getattr(psutil.Process().memory_info(), "peak_wset", None)
         return int(peak) if peak else None
-    return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) * 1024
+    peak = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    return peak if sys.platform == "darwin" else peak * 1024  # macOS reports bytes, Linux KiB
 
 
 def _staged_complete(root: Path, key: str) -> bool:

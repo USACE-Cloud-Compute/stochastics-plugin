@@ -21,15 +21,16 @@ attributes to the plugin's.
 | 6 fishnets | hms-mutator-plugin | `1-prepare/`: each storm's exact valid placements; no fishnet file |
 | 6b full-simulation SST | hms-mutator-plugin | `2-sample-events/` (the events), `3-export-run/` (`storms.csv`), `4-export-event/` (each event's `.grid`, `.met`, `.control` and DSS) |
 | 7 hms-runner | hms-runner | kept, reading the plugin's files |
-| 8 ressim-runner | ressim-runner | kept, reading `failure_elevations.json` and `seeds.json` |
-| 9a to 9c hydraulics | ras-runner | kept, reading `failure_elevations.json` and `seeds.json` |
-| 11 consequences | consequences-runner | kept, reading `blocks.json` and `seeds.json` |
+| 8 ressim-runner | ressim-runner | kept, reading `failure_elevations.json` |
+| 9a to 9c hydraulics | ras-runner | kept, reading `failure_elevations.json` |
+| 11 consequences | consequences-runner | kept, reading `blocks.json` |
 | (none) | frequency-curve aggregation | `5-assemble-frequency/`, after the kept runners |
 
 ## Before you start
 
-- The plugin image `stochastics-plugin:local` and `cccli`, built as in [the local cccli loop](../local-loop.md)
-  (step 1 there).
+- The plugin image `stochastics-plugin:local`, built as in [the local cccli loop](../local-loop.md), and the
+  patched cccli image `cccli:stochastics-patched` ([tools/cccli](../../tools/cccli/README.md)). The unpatched
+  cccli `b7cca2a` fails on an `array` generator (`concurrent map writes`) and can exit 0 after a failed job.
 - The local store and the fixture, also from the loop: `docker compose -f local-loop/docker-compose.yaml -p
   stochastics-local-loop up -d s3`, then `... run --rm seed`. The seeder uploads the shg-storms fixture under
   `model-library/shg-storms-fixture/baseline/` with its AORC chunk cache at `simulations/catalog/aorc-cache/`, where
@@ -40,13 +41,14 @@ Run each step from the repository root, as cc-home runs each folder:
 
 ```
 docker run --rm -v //var/run/docker.sock:/var/run/docker.sock -v <repo>:/work:ro \
-  --add-host host.docker.internal:host-gateway --entrypoint sh cccli:b7cca2a -c \
+  --add-host host.docker.internal:host-gateway --entrypoint sh cccli:stochastics-patched -c \
   "cd /work/tutorials/ffrd-local/<step> && cccli -c compute.json -e /work/local-loop/local.env run"
 ```
 
 or without Docker, against local folders (one folder per store):
 `stochastics-plugin run-local --payload tutorials/ffrd-local/<step>/payload.json --store-root <dir>`, with
-`CC_EVENT_NUMBER` set for `4-export-event/`.
+`CC_EVENT_NUMBER` set for `4-export-event/`. After each step, check the jobs' logs and each output's
+`.checkpoint.json` marker (`local-loop/list_store.py` lists the store) rather than relying on the exit code alone.
 
 ## Steps
 
@@ -61,7 +63,7 @@ step then filtered; here the exact placements are the sampling frame, so no fish
 ### `2-sample-events/` (replaces steps 1, 2, 3 and 6b's sampling)
 
 `sample-events` makes every sampling decision of the run once and writes the recipe (`recipe`) and its slices of
-two event jobs each (`recipe_slices`). With `transposition_generator: iid-events` and `synthetic_years: 3`, it
+two recipe rows each (`recipe_slices`; one row per event job here). With `transposition_generator: iid-events` and `synthetic_years: 3`, it
 draws each year's storm occurrences, a storm and placement for each (the full-simulation SST of step 6b), and, with
 the `fragility` attribute, one capacity per structure and year from its system-response curve (step 3). The
 synthetic years are the blocks of step 1, and every random draw descends from `master_seed` (step 2). The recipe
@@ -75,7 +77,7 @@ records each decision with its weight, so the fan-in needs nothing else from thi
 |---|---|---|
 | `storms-csv/storms.csv` (with `storms.weights.csv` and `storms.crs.json`) | `storms-csv` | hms-runner |
 | `ffrd-blocks/blocks.json` | `ffrd-blocks` | consequences-runner |
-| `ffrd-seeds/seeds.json` | `ffrd-seeds` (one seed set per name in `ffrd_plugins`) | the kept runners |
+| `ffrd-seeds/seeds.json` | `ffrd-seeds` (one seed set per name in `ffrd_plugins`) | a kept plugin that still reads seeds (none of the four runners here does) |
 | `failure-elevations/system-response/failure_elevations.csv` and `event-data/<n>/system-response/failure_elevations.json` | `failure-elevations` (`fragility_locations` names each structure) | ras-runner, ressim-runner |
 
 `numbering: exported` numbers the routed events 1, 2, ..., the numbering of all four files. `storm_naming:
@@ -98,8 +100,8 @@ They run as cc-home has them. Their manifests change only where they read the pl
   the `basin_file_index` input and draws one per event; the plugin writes no basin file.
 - **hms-runner (step 7)** reads `storms.csv` and each event's `.grid`, `.met`, `.control` and DSS, and writes one
   peak table per duration per event job.
-- **ressim-runner (step 8)** and **ras-runner (steps 9a to 9c)** read `failure_elevations.json` and `seeds.json`.
-- **consequences-runner (step 11)** reads `blocks.json` and `seeds.json`.
+- **ressim-runner (step 8)** and **ras-runner (steps 9a to 9c)** read `failure_elevations.json`.
+- **consequences-runner (step 11)** reads `blocks.json`.
 
 ### `5-assemble-frequency/` (after the kept runners)
 

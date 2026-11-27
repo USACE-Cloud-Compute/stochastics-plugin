@@ -54,7 +54,7 @@ All notable changes to `stochastics-plugin` are recorded here.
   and the job's vCPU, memory and timeout from the measured resource table. **No AWS run has been made with them:**
   each carries the tag `"verified": "false"`. The plugin manifest's description names all eight actions.
 - **The migration guide** (`docs/guide/migration.md`). One section per replaced plugin (the seed generator,
-  hms-mutator, SLAM, storm-cloud, the fragility sampler and the frequency-curve aggregation) maps each input,
+  hms-mutator, SLAM, storm-cloud, the fragility sampler, and the frequency-curve aggregation the chain lacked) maps each input,
   output and attribute to the action and attribute that replace it, with its parity page. It states that fishnets
   need no export and that basin-record-gen stays a prerequisite, and how the kept runners read the plugin's files
   (`numbering: exported`, `storm_naming: hms-runner`).

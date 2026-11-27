@@ -54,7 +54,7 @@
     {
       "name": "export-event",
       "type": "export-event",
-      "description": "The run's files, from the whole recipe: storms.csv (hms-runner), blocks.json (consequences-runner), seeds.json (the kept runners) and failure_elevations (ras-runner and ressim-runner).",
+      "description": "The run's files, from the whole recipe: storms.csv (hms-runner), blocks.json (consequences-runner), seeds.json (a kept plugin that reads seeds) and failure_elevations (ras-runner and ressim-runner).",
       "attributes": {
         "export_formats": "[\"storms-csv\", \"ffrd-blocks\", \"ffrd-seeds\", \"failure-elevations\"]",
         "numbering": "exported",

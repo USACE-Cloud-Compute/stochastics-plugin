@@ -1,7 +1,8 @@
 # Migrating from the replaced plugins
 
-`stochastics-plugin` replaces six cloud-compute plugins of the FFRD chain: the seed generator, hms-mutator, SLAM,
-storm-cloud, the fragility sampler and the frequency-curve aggregation. Each section below maps every input, output
+`stochastics-plugin` replaces five cloud-compute plugins of the FFRD chain (the seed generator, hms-mutator, SLAM,
+storm-cloud and the fragility sampler) and takes the frequency-curve aggregation of hydrologic responses, which no
+plugin of the chain did. Each section below maps every input, output
 and attribute of the replaced plugin, as cc-home's Trinity tutorial (`57b4932`) and the plugin's own source
 configure it, to the action, attribute, input or output that replaces it. The parity page linked from each section
 holds the evidence, row by row. [The FFRD tutorial](ffrd-tutorial.md) runs the replacement chain on a fixture.
@@ -76,12 +77,14 @@ Parity: [hms-mutator inventory](../parity/hms-mutator-inventory.md). cc-home ste
 | `basin_root_directory`, `basin_name`, `calibration_event_names` | `sample-events`: input `basin_file_index` (the basin-record-gen files, indexed) and the study's parameter sets; `export-event`: input `basin_file_index`, or `basin_path_template` |
 | `por_start_date`, `por_end_date` | the catalog's record (`build-catalog`: `record_years`, `first_window_start`, `last_window_start`) |
 | `seed_datasource_key`, `blocks_datasource_key` | none: `sample-events` draws from `master_seed` and its synthetic years |
-| `sampling_method` (`best_estimate`, `bootstrap`, `jackknife`), `sampling_level` | `sample-events`: `uncertainty_mode` and `catalog_uncertainty`; `resample-catalog` (year-block bootstrap realizations) |
+| `sampling_method` `best_estimate` | `sample-events`: `catalog_uncertainty` `none` (the default) |
+| `sampling_method` `bootstrap`, `sampling_level` | `sample-events`: `catalog_uncertainty` `year-block-bootstrap`; or `resample-catalog` (year-block bootstrap catalog realizations) |
+| `sampling_method` `jackknife` | none for the catalog; `assemble-frequency`: `uncertainty_method` `jackknife` (experimental) resamples the results |
 | `output_data_source` (`storms.csv`) | `export-event`: format `storms-csv`, output `event_products`; `storm_center_unit`, `storm_naming`, `numbering` |
 | action `single_stochastic_transposition` (`.met`, `.grid`, `Storm.dss`) | `export-event`: formats `hms-met`, `hms-grid`, `dss-precipitation`, inputs `meteorologic_model`, `control_specification`, `domain`, `aorc_cache` |
 | `normalize`, `start_time_offset` | `export-event`: `time_shift_method`, `time_shift_additional_minutes`, `control_start_rule` |
 | `bootstrap_catalog`, `bootstrap_catalog_length` | `sample-events`: `catalog_uncertainty`; `resample-catalog` |
-| action `select_random_basin` (`maxBasinId`, `basinExtension`, `targetBasinFileName`, `controlExtension`, `targetControlFileName`, `updateStartDateAndTime`, `startDateAndTimeOffset`) | `sample-events`: input `basin_file_index` (one basin and control pair drawn per event); the runner reads the pair named in `storms.csv` |
+| action `select_random_basin` (`maxBasinId`, `basinExtension`, `targetBasinFileName`, `controlExtension`, `targetControlFileName`, `updateStartDateAndTime`, `startDateAndTimeOffset`) | `sample-events`: input `basin_file_index` (one basin and control pair drawn per event); the runner reads the pair named in `storms.csv`; the control start: `export-event` `control_start_rule` |
 | actions `stratified_locations`, `storm_typed_normal_density_locations`, `normal_density_locations` (`radius`, `alpha`, `count`, `seed`, `stormTypes`) | none: placements are exact; kernel-scatter locations are not ported |
 
 ## SLAM (`slam-plugin`)
@@ -139,7 +142,7 @@ Parity: [fragility sampler parity](../parity/fragility-sampler-parity.md). cc-ho
 
 | fragility-curve-plugin | stochastics-plugin |
 |---|---|
-| action `all-samples` | `sample-events`: `fragility` (one capacity per structure and year, recorded in the recipe), then `export-event` format `failure-elevations` |
+| actions `all-samples`, `single-sample` | `sample-events`: `fragility` (one capacity per structure and year, recorded in the recipe), then `export-event` format `failure-elevations` |
 | input `fragilitycurve` (the curves model) | `sample-events`: input `fragility_curves` (one path key per file), or curves inline in `fragility` |
 | input `seeds` (`seeds_format`) | none: the capacities descend from `master_seed`, one stream per structure |
 | output `failure_elevations` `default` (the table, `elevations_format`) | `export-event`: format `failure-elevations` (`system-response/failure_elevations.csv`), output `event_products` |

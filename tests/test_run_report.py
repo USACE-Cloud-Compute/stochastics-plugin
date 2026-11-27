@@ -12,8 +12,12 @@ from tests.conftest import payload_document, seed_store, write_payload
 
 
 def test_peak_memory_is_reported_where_the_platform_reports_it() -> None:
+    import importlib.util
+
     peak = peak_memory_bytes()
-    assert peak is None or peak > 1_000_000
+    reported = importlib.util.find_spec("resource") or importlib.util.find_spec("psutil")
+    assert (peak is not None) == bool(reported)
+    assert peak is None or 1_000_000 < peak < 1_000_000_000_000
 
 
 def test_the_run_report_records_bytes_wall_time_and_peak_memory(tmp_path: Path, caplog) -> None:
