@@ -1,0 +1,73 @@
+{
+  "attributes": {
+    "study": "shg-storms-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "recipe",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/ffrd-tutorial/recipe"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "catalog",
+      "paths": {
+        "default": "{ATTR::scenario}/data/catalog/shg-storms.pyhcatlg"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "watershed",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "event_products",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/ffrd-tutorial/run-files"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "export-event",
+      "type": "export-event",
+      "description": "The run's files, from the whole recipe: storms.csv (hms-runner), blocks.json (consequences-runner), seeds.json (a kept plugin that reads seeds) and failure_elevations (ras-runner and ressim-runner).",
+      "attributes": {
+        "export_formats": "[\"storms-csv\", \"ffrd-blocks\", \"ffrd-seeds\", \"failure-elevations\"]",
+        "numbering": "exported",
+        "basin_path_template": "basins/{storm_date:%Y-%m-%d}_baseline",
+        "storm_center_unit": "metre",
+        "storm_naming": "hms-runner",
+        "polygon_coordinate_reference_system": "EPSG:5070",
+        "ffrd_plugins": "[\"hms-runner\", \"ressim-runner\", \"ras-runner\", \"consequences-runner\"]",
+        "fragility_locations": "{\"133277878bd6be85ba410b8b7ff7a3ce6bf9c71ff2d0fa0a3e41d8949a1ba945#0\": \"Dam1\"}"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "name": "FFRD tutorial, one event job's HEC-HMS files",
+  "provider": {
+    "type": "docker",
+    "concurrency": 1,
+    "queue": "docker-local"
+  },
+  "plugins": [
+    "../../../manifests/plugin/stochastics-plugin.local.json"
+  ],
+  "event": {
+    "compute-manifests": [
+      "compute-manifest.json"
+    ]
+  },
+  "generator": {
+    "type": "array",
+    "start": 1,
+    "end": 6
+  },
+  "secrets-manager": {
+    "type": "env",
+    "secrets": {
+      "CC_AWS_ACCESS_KEY_ID": "CC_AWS_ACCESS_KEY_ID",
+      "CC_AWS_SECRET_ACCESS_KEY": "CC_AWS_SECRET_ACCESS_KEY",
+      "FFRD_AWS_ACCESS_KEY_ID": "FFRD_AWS_ACCESS_KEY_ID",
+      "FFRD_AWS_SECRET_ACCESS_KEY": "FFRD_AWS_SECRET_ACCESS_KEY",
+      "AORC_AWS_ACCESS_KEY_ID": "AORC_AWS_ACCESS_KEY_ID",
+      "AORC_AWS_SECRET_ACCESS_KEY": "AORC_AWS_SECRET_ACCESS_KEY"
+    }
+  }
+}

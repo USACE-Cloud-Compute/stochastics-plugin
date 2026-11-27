@@ -1,0 +1,93 @@
+{
+  "attributes": {
+    "study": "shg-storms-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "catalog",
+      "paths": {
+        "default": "{ATTR::scenario}/data/catalog/shg-storms.pyhcatlg"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "watershed",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "transposition_domain",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/transposition-domain.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "prepared",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/ffrd-tutorial/prepare/shg-storms.prepared.npz"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "recipe",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/ffrd-tutorial/recipe"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "recipe_slices",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/ffrd-tutorial/slices"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Steps 1, 2, 3 and 6b: decide every event of three synthetic years once (storm occurrences, storms and placements, in place of the block files, seeds and full-simulation SST) and one fragility capacity per structure and year (in place of the fragility sampler), cut into slices of two recipe rows (one row per event job).",
+      "attributes": {
+        "transposition_generator": "iid-events",
+        "event_sampler": "{\"depth_units\": \"in\", \"band_ends\": [0.5, 1.0], \"pattern_neighbours\": 3, \"parent\": {\"type\": \"RainfallParentDefinition\", \"version\": 1, \"interpretation\": \"pot_gpd\", \"critical_duration_hours\": 1.0, \"depth_units\": \"in\", \"reference_arrival_rate\": 3.0, \"distribution\": {\"family\": \"GeneralizedPareto\", \"parameters\": [0.05, 0.2, -0.1]}}}",
+        "synthetic_years": "3",
+        "master_seed": "20261127",
+        "time_step_hours": "1",
+        "window_steps": "7",
+        "critical_duration_hours": "1",
+        "unit_system": "USCustomary",
+        "polygon_coordinate_reference_system": "EPSG:5070",
+        "first_event_number": "1",
+        "events_per_slice": "2",
+        "fragility": "{\"design\": \"independent\", \"structures\": [{\"token\": \"133277878bd6be85ba410b8b7ff7a3ce6bf9c71ff2d0fa0a3e41d8949a1ba945#0\", \"curves\": [{\"contract\": \"stochastics.fragility.response-curve\", \"version\": \"1.0\", \"kind\": \"system-response\", \"load_units\": \"ft\", \"structure\": \"Dam 1\", \"mode\": null, \"toe\": null, \"top\": null, \"loads\": [100.0, 104.0, 108.0], \"probabilities\": [0.0, 0.3, 1.0]}]}]}"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

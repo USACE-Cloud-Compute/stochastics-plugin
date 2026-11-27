@@ -1,0 +1,86 @@
+{
+  "manifest_name": "stochastics-build-domain",
+  "plugin_definition": "stochastics-plugin",
+  "command": [
+    "stochastics-plugin",
+    "run"
+  ],
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": {
+    "payload_attributes": {
+      "study": "six-storm-fixture",
+      "scenario": "baseline",
+      "output_root": "simulations"
+    },
+    "data_sources": [
+      {
+        "name": "transposition_domain",
+        "paths": {
+          "default": "{ATTR::scenario}/data/geometry/transposition-domain-wgs84.geojson"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "watershed",
+        "paths": {
+          "default": "{ATTR::scenario}/data/geometry/watershed-wgs84.geojson"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "name": "domain",
+      "paths": {
+        "geometry": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.geometry",
+        "sampling_map": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.shg4k"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "build-domain",
+      "type": "build-domain",
+      "description": "Build the AORC scan geometry and sampling map.",
+      "attributes": {
+        "geometry_name": "trinity",
+        "confirm_archive_download": "true"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ],
+  "retry_attempts": 2,
+  "job_timeout": 7200,
+  "tags": {
+    "plugin": "stochastics-plugin",
+    "action": "build-domain",
+    "local_manifest": "build-domain.json",
+    "verified": "false"
+  },
+  "resource_requirements": [
+    {
+      "resource_type": "VCPU",
+      "value": "2"
+    },
+    {
+      "resource_type": "MEMORY",
+      "value": "8192"
+    }
+  ]
+}

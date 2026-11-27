@@ -1,0 +1,68 @@
+{
+  "attributes": {
+    "study": "shg-storms-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "catalog",
+      "paths": {
+        "default": "{ATTR::scenario}/data/catalog/shg-storms.pyhcatlg"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "watershed",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "transposition_domain",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/transposition-domain.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "prepared",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/ffrd-tutorial/prepare/shg-storms.prepared.npz",
+        "summary": "{ATTR::scenario}/{ATTR::output_root}/ffrd-tutorial/prepare/prepare-summary.json"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "prepare",
+      "type": "prepare",
+      "description": "Step 6 (fishnets): every storm's exact valid placements over the transposition domain and their basin depths, prepared once. No fishnet file is written or read.",
+      "attributes": {
+        "polygon_coordinate_reference_system": "EPSG:5070",
+        "transposition_design": "{\"type\": \"UniformTranspositionDesign\", \"strata_count\": 2}"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

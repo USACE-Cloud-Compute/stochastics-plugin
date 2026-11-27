@@ -18,6 +18,14 @@ This guide has one page per action:
 | [Frequency curves](assemble-frequency.md) | `assemble-frequency` | the run's frequency curves from its recipes and routed responses |
 | [Study run](run-study.md) | `run-study` | a storm-transposition study run, and the study arm's bundle that `sample-events` composes |
 
+Two pages cover the chain as a whole:
+
+- [Migrating from the replaced plugins](migration.md) maps every input, output and attribute of the seed generator,
+  hms-mutator, SLAM, storm-cloud, the fragility sampler (and the frequency-curve aggregation the chain lacked) to the action that
+  replaces it.
+- [The FFRD tutorial](ffrd-tutorial.md) runs the FFRD chain of the cloud-compute tutorial step for step on a small
+  fixture, with the plugin's compute manifests and payloads in `tutorials/ffrd-local/`.
+
 ## How the actions chain
 
 A storm-transposition study routed by HEC-HMS runs the chain below. Each arrow is a `depends-on` edge between
@@ -40,6 +48,29 @@ build-domain ─▶ build-catalog ─▶ prepare ─▶ sample-events ─▶ exp
 | `hms-runner` | `storms.csv` and the event's HEC-HMS files | one peak table per exported duration | `assemble-frequency` |
 | `assemble-frequency` | the recipe(s) and the peak tables or `stochastics.responses` files | `frequency_curves` | people, the Studio |
 | `run-study` | the study folder | `study_bundle`, `run_record` | `prepare`, `sample-events` (`study-recipe`) |
+
+A study run from a study bundle starts with `run-study`, which runs the study arm once and publishes its bundle (the
+source and normalized catalogs, the normal grid, the storm weights and the lapse-rate tables); `prepare` and `sample-events`
+(`transposition_generator: study-recipe`) read the bundle in place of a catalog, and `export-event` reads it
+(`study_bundle`) for each event's storm:
+
+```
+run-study ─▶ prepare ─▶ sample-events ─▶ export-event ─▶ hms-runner ─▶ assemble-frequency
+ (study      (bundle     (recipe,         (storms.csv,    (peak tables)  (frequency
+  bundle)     receipt)    routed recipe)   .grid, .met,                   curves)
+                                           DSS)
+```
+
+In the FFRD chain the same recipe also feeds the kept runners. `export-event` writes, from the whole recipe, the
+files the replaced plugins wrote:
+
+| Format | File | Read by |
+|---|---|---|
+| `ffrd-blocks` | `blocks.json` (one block per synthetic year) | consequences-runner |
+| `ffrd-seeds` | `seeds.json` (one seed set per `ffrd_plugins` name) | the kept runners that read seeds |
+| `failure-elevations` | `failure_elevations.csv` and one `failure_elevations.json` per event | ras-runner, ressim-runner |
+
+basin-record-gen stays upstream of the chain: its basin and control files are the `basin_file_index` input.
 
 The other families of `sample-events` (rainfall-frequency, volume-frequency, date-index chains) start from study
 documents instead of a catalog and skip `build-domain`, `build-catalog` and `prepare`. `hms-runner` routes
