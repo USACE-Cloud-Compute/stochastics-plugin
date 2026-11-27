@@ -1,7 +1,7 @@
 {
   "name": "stochastics-plugin",
   "image_and_tag": "ghcr.io/usace-cloud-compute/stochastics-plugin:0.1.0",
-  "description": "Stochastics cloud-compute plugin: build-domain, build-catalog, prepare, sample-events, export-event, resample-catalog",
+  "description": "Stochastics cloud-compute plugin: build-domain, build-catalog, prepare, sample-events, export-event, resample-catalog, assemble-frequency, run-study",
   "command": [
     "stochastics-plugin",
     "run"

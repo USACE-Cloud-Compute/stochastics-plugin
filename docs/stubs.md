@@ -30,12 +30,30 @@ There is no common entry point: `export-event` calls each module's public functi
 | `failure-elevations` | `ffrd.write_failure_elevations`, over `apply.fragility.failure_elevations` (the fragility sampler's table and per-event `failure_elevations.json`) | the whole `recipe`, with fragility capacities | `fragility_locations`; optional `no_failure`, `no_failure_values` |
 | `volume-hydrograph` (alone, no catalog) | `apply.hydrograph.write_volume_event`, `apply.secondaries` (every decided secondary); `dss.write_flow_series`, `flow_series_window`; `hms_gage.GageRecord`, `write_gage_file`; `hms_met.rewrite_control` with a control specification | `hydrograph_patterns`; with secondaries `secondary_patterns` (copula-linked) and `record` (seasonal); optional `control_specification` | `event_index`, `gage_modified_time`; with secondaries `secondary_gages`, and `record_table` for seasonal ones |
 | `chain-gages` (alone, no catalog) | `apply.chains.gather_chain`; `dss.write_gage_series` (precipitation, temperature), `write_flow_series` (flow); `hms_gage.write_gage_file`; `hms_met.rewrite_control` with a control specification | `record`; optional `control_specification` | `event_index`, `chain_gage_series`, `record_table`; `gage_modified_time` with a flow series |
+| `hms-gage-dss` (alone, a rainfall-frequency recipe) | `apply.materialized.rainfall_event`; `dss.write_gage_series`; `hms_gage.GageRecord`, `write_gage_file`; `hms_met.rewrite_control` | `rainfall_patterns`, `meteorologic_model` (Specified Average precipitation), `control_specification` | `event_index`, `gage_modified_time`, `rainfall_gages`; optional `hms_forced_start` |
+| `hms-specified-hyetograph` (alone, a rainfall-frequency recipe) | the `hms-gage-dss` functions, with `hms_met.write_specified_hyetograph_met` writing the meteorologic model | `rainfall_patterns`, `control_specification` (a `meteorologic_model` is refused) | as `hms-gage-dss`, and `hms_met_name`; optional `hms_basin_models` |
 
 Inputs that neither the recipe, the catalog nor a declared data source carries are attributes: the basin path
 template, the Grid Manager name, the DSS area name (stormhub passes the catalog identifier, which the blob does not
 record), and the `.grid` modified time (`grid_modified_time`, required so the `.grid` is byte-stable,
 cc-standards STD-DET-008). The sub-basin hyetographs have no producer in the plugin chain yet; the input is a CSV the
 plugin defines (a header of sub-basin names, one row of depths per interval).
+
+Four attributes choose how the files of one run agree with each other and with the kept runners:
+
+| Attribute | Values | Formats |
+|---|---|---|
+| `storm_naming` | `storm-cloud` (default: `<YYYYMMDD>_<D>hr_st1_r<rank>`), `hms-runner` (`e<NNNNNN>_<YYYYMMDD>`, one storm per event) | `storms-csv`, `hms-grid`, `hms-met`, `dss-precipitation` |
+| `grid_scope` | `catalog` (default: every catalog storm), `event` (the event's own blocks, then the optional `model_grid` input's other blocks); `hms-runner` naming needs `event` with `grid_schema: hms-4.13` | `hms-grid` |
+| `numbering` | `event-index` (default: `event_index + event_number_offset`), `exported` (the routed events numbered 1, 2, ...; whole recipe only) | `storms-csv`, `ffrd-blocks`, `ffrd-seeds`, `failure-elevations` |
+| `temperature_source` | `catalog-storm` (default: the storm's AORC temperature, with `dss_include_temperature`), `event-lapse` (the event's own temperature, transposed to its placement and lapse-adjusted; needs `study_bundle` and `hms-runner` naming) | `dss-precipitation` |
+
+A run of `storms-csv`, `hms-grid`, `hms-met` and `dss-precipitation` under `storm_naming: hms-runner` with
+`storm_center_unit: metre` and the storm's temperature records the qualification `hms-runner-confirmed`, the route a
+live hms-runner run confirmed; every other run that writes a file HEC-HMS reads records `provisional-hms-contract`
+and lists those formats as `provisional_formats`. A study bundle (`study_bundle`) stands in for the catalog,
+normalization record, normal grid, watershed, transposition domain and source catalog of a normalized study, and
+`basin_file_index` gives each `storms.csv` row the basin file its event drew.
 
 ## HEC-HMS clock, DSS source and `.grid` time
 

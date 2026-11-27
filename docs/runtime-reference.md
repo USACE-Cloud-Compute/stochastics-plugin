@@ -10,7 +10,7 @@
   `constraints/linux-py312.txt`.
 - Image: `ghcr.io/usace-cloud-compute/stochastics-plugin:<version>` (local: `stochastics-plugin:local`); it runs as
   the non-root user `stochastics` and writes only below `/tmp`. Plugin manifests: `manifests/plugin/`; compute
-  manifests: `manifests/compute/`.
+  manifests: `manifests/compute/` (local) and `manifests/aws-batch/` (AWS Batch, unverified).
 - Network egress: the payload's S3 stores; `build-domain` and `build-catalog` also read the AORC archive at
   `archive_base_url` (the public NOAA bucket by default), or, with `aorc_source: signed-mirror`, a credentialed
   mirror bucket (signed requests; the `AORC` credentials profile or the job role). `export-event` reads the chunk
@@ -19,7 +19,8 @@
 - Scaling: a cloud-compute run decides once in its planner (`sample-events` with `recipe_slices`) and fans out one
   CC event job per job of the plan; the actions are single-process except the archive commands of `build-domain` and
   `build-catalog`, whose worker count comes from the cgroup limits (`worker_count`, `CC_NUM_WORKERS` override).
-  The compute environment of the manifests (2 vCPU, 8 GiB) is a placeholder until measured (STD-PLG-030).
+  The plugin manifest's compute environment (2 vCPU, 8 GiB) is the default; each AWS Batch compute manifest sizes
+  its own job from the measured resources below.
 
 ## Actions
 
@@ -65,6 +66,36 @@ Every attribute (name, type, default, whether required) is in the schemas under 
 An input whose schema admits further path keys (`fragility_curves` of `sample-events`) fetches every path key the payload declares for it, each one file.
 Compute manifests carry attributes as strings; the plugin parses them into the declared types (JSON for objects
 and arrays). Every action also accepts `worker_count` and `memory_per_worker_megabytes`.
+
+## Measured resources
+
+One row per action and size. The figures were measured on a Windows 11 workstation (22 logical CPUs, 63.5 GB, a
+USB SSD for data, Docker Desktop for the containers), with the plugin's `run-local`, the smoke runs' batch drivers
+and the Stochastics study runner; none comes from AWS. Each action's run report ends with one record of the objects
+and bytes it committed, its wall time and the process's peak memory (`peak_memory_bytes`). The AWS Batch manifests
+(`manifests/aws-batch/`) take their vCPU, memory and job timeout from this table.
+
+| Action | Size | Wall time | Peak memory | Workers | Written | Measured |
+|---|---|---|---|---|---|---|
+| `build-domain` | | not measured | not measured | | | |
+| `build-catalog` | | not measured as an action | | | | the study catalog build inside `run-study` below: 5,073 s, 1.55 GB, 1.2 vCPU |
+| `run-study` | Duwamish SOP v2 study (2,186 storms) | 7,566 s | 3.00 GB | 1 process (1.9 vCPU at most, in the normalized catalog) | the bundle, 4.6 GB (1.7 GB of it the source catalog) | the Stochastics study runner that `run-study` calls, Stochastics with the lapse-file fix |
+| `prepare` | Duwamish SOP v2 bundle | 87 s (catalog and kernels) | 2.6 GB | 1 process | | the bundle composition, timed apart (table above) |
+| `sample-events` | Duwamish SOP v1, five events | 17.4 s | | 1 process | the recipe | `run-local` |
+| `sample-events` | Duwamish SOP v2 bundle, 100 years (4,081 events) | 185 s | 2.6 GB | 1 process | the recipe | the bundle composition (table above) |
+| `export-event` | Duwamish SOP v1, one event (`storms-csv`, `hms-grid`, `hms-met`, `dss-precipitation`) | 19 to 28 s | | 1 process | storm DSS about 2.14 MB | `run-local`, five events |
+| `export-event` | Duwamish SOP v1, 1,000 events | 23.6 s an event (2,996 s on 8 processes) | | 8 processes | | the smoke run's batch driver, naive arm |
+| `export-event` | Duwamish SOP v1, 1,000 events | 27.4 s an event (4,588 s on 6 processes) | | 6 processes | | the smoke run's batch driver, importance arm |
+| `export-event` | Duwamish SOP v2, one event (study bundle) | 90 s for a process's first event, 8.0 to 9.2 s after | 2.17 GB | 1 process | | three events in one process |
+| `resample-catalog` | | not measured | not measured | | | |
+| `assemble-frequency` | Duwamish SOP v1, five events, one 72-hour peak table | 2.0 s | | 1 process | the curves and diagnostics | `run-local` |
+| hms-runner (kept) | Duwamish SOP v1, 1,000 events | 95.9 s an invocation (HEC-HMS 31.2 s), 161.1 s at most | 2.91 GB a container | 10 containers | simulation DSS about 1.80 MB an event | the smoke run, naive arm |
+| hms-runner (kept) | Duwamish SOP v2 | pending: the v2 smoke chain | | | | |
+
+The v2 export's 2.17 GB holds the study's bundle index, geometry and normal grid once per process and decodes only
+the storms an event places; before that change a v2 worker held 28.9 GB. A process's first v2 event pays a one-off
+cost in Stochastics (the lineage fingerprint of the catalog's arrival rate), most of its 90 s. Rows without a
+figure are not measured; their AWS manifests keep the plugin manifest's placeholder of 2 vCPU and 8 GiB.
 
 ## Outputs, checkpoints and exit codes
 

@@ -1,0 +1,111 @@
+{
+  "attributes": {
+    "study": "shg-storms-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "recipe_slices",
+      "paths": {
+        "recipe": "{ATTR::scenario}/{ATTR::output_root}/ffrd-tutorial/recipe",
+        "slices": "{ATTR::scenario}/{ATTR::output_root}/ffrd-tutorial/slices"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "catalog",
+      "paths": {
+        "default": "{ATTR::scenario}/data/catalog/shg-storms.pyhcatlg"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "watershed",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "meteorologic_model",
+      "paths": {
+        "default": "{ATTR::scenario}/data/hms/SST.met"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "control_specification",
+      "paths": {
+        "default": "{ATTR::scenario}/data/hms/SST.control"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "domain",
+      "paths": {
+        "geometry": "{ATTR::scenario}/data/domain/shg.geometry",
+        "sampling_map": "{ATTR::scenario}/data/domain/shg.shg4k"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "aorc_cache",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/catalog/aorc-cache"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "event_products",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/ffrd-tutorial/events/{ENV::CC_EVENT_NUMBER}"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "export-event",
+      "type": "export-event",
+      "description": "One event job's HEC-HMS files from its own slice: the storm's .grid, the .met and .control, and the storm's DSS grids with temperature.",
+      "attributes": {
+        "export_formats": "[\"hms-grid\", \"hms-met\", \"dss-precipitation\"]",
+        "event_index": "{ENV::CC_EVENT_NUMBER}",
+        "output_stem": "shg",
+        "storm_center_unit": "metre",
+        "storm_naming": "hms-runner",
+        "grid_scope": "event",
+        "grid_schema": "hms-4.13",
+        "grid_manager_name": "shg-storms",
+        "grid_modified_time": "2026-10-22T09:00:00",
+        "dss_area_name": "shg storms",
+        "dss_include_temperature": "true",
+        "polygon_coordinate_reference_system": "EPSG:5070"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

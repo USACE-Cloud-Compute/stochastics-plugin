@@ -48,6 +48,30 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Added
 
+- **A compute manifest for every action, locally and for AWS Batch.** `manifests/compute/run-study.json` completes
+  the local set. `manifests/aws-batch/` holds one compute manifest per action for the plugin manifest
+  `manifests/plugin/stochastics-plugin.json`, each its local manifest with the AWS plugin definition, two retries
+  and the job's vCPU, memory and timeout from the measured resource table. **No AWS run has been made with them:**
+  each carries the tag `"verified": "false"`. The plugin manifest's description names all eight actions.
+- **The migration guide** (`docs/guide/migration.md`). One section per replaced plugin (the seed generator,
+  hms-mutator, SLAM, storm-cloud, the fragility sampler and the frequency-curve aggregation) maps each input,
+  output and attribute to the action and attribute that replace it, with its parity page. It states that fishnets
+  need no export and that basin-record-gen stays a prerequisite, and how the kept runners read the plugin's files
+  (`numbering: exported`, `storm_naming: hms-runner`).
+- **The FFRD tutorial** (`docs/guide/ffrd-tutorial.md`, `tutorials/ffrd-local/`). It follows cc-home's Trinity
+  local chain step for step on the repository's SHG fixture: `prepare`, `sample-events` (the events and the
+  fragility capacities), `export-event` from the whole recipe (`storms.csv`, `blocks.json`, `seeds.json`,
+  `failure_elevations`) and per event job (the `.grid`, `.met`, `.control` and DSS), then `assemble-frequency`
+  after the kept runners. Each step folder holds its cccli compute file, compute manifest and payload; a test runs
+  the plugin steps end to end.
+- **The guide index** links both pages, and shows the study-bundle chain (`run-study`, `prepare`,
+  `sample-events`, `export-event`) and the FFRD files the kept runners read.
+- **The measured resource table** (`docs/runtime-reference.md`): wall time, peak memory, workers and bytes per
+  action and size, from the Duwamish runs, with a row left for the SOP v2 HEC-HMS figures. Each action's last run
+  record now also states the bytes it committed and the process's peak memory.
+- **`docs/stubs.md`** lists the Mode 2 gage formats (`hms-gage-dss`, `hms-specified-hyetograph`) and the
+  run-wide attributes `storm_naming`, `grid_scope`, `numbering` and `temperature_source`, with the route's
+  qualification.
 - **`export-event` serves the SOP v2+ arm.** A `sop-v2plus` study recipe is checked against the parametric fit's
   catalog, and `temperature_source: event-lapse` accepts it.
 - **`export-event` format `hms-specified-hyetograph`.** The Mode 2 gage delivery with the meteorologic model written

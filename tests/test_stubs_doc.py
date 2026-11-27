@@ -36,3 +36,21 @@ def test_every_engine_format_has_a_row_naming_its_functions() -> None:
 def test_no_tracker_column() -> None:
     text = (ROOT / "docs" / "stubs.md").read_text(encoding="utf-8")
     assert "HYDRO" not in text
+
+
+def test_every_stochastics_written_format_has_a_row() -> None:
+    import json
+
+    schema = json.loads((ROOT / "src" / "stochastics_plugin" / "schemas" / "export-event.schema.json").read_text(
+        encoding="utf-8"))
+    formats = set(schema["properties"]["attributes"]["properties"]["export_formats"]["items"]["enum"])
+    # The event manifests are the plugin's own views of the recipe; every other format is a Stochastics writer.
+    expected = formats - {"event-manifest", "event-manifest-row"}
+    assert set(_format_rows()) == expected, sorted(set(_format_rows()) ^ expected)
+
+
+def test_the_run_wide_attributes_are_documented() -> None:
+    text = (ROOT / "docs" / "stubs.md").read_text(encoding="utf-8")
+    for name in ("storm_naming", "grid_scope", "numbering", "temperature_source", "study_bundle", "basin_file_index",
+                 "hms-runner-confirmed", "provisional-hms-contract"):
+        assert f"`{name}`" in text, name

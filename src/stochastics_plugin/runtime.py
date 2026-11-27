@@ -57,11 +57,35 @@ from stochastics_plugin.worker_sizing import WorkerSizing, compute_threads, limi
 
 __all__ = ["EVENT_NUMBER", "PARTIAL_DIRECTORY_KINDS", "PER_EVENT_KINDS", "ActionContext", "ActionOutcome",
            "ActionSpec", "default_work_root", "per_event_identity", "reading_input", "refusals", "run_action",
-           "run_event_numbers", "validate_action"]
+           "peak_memory_bytes", "run_event_numbers", "validate_action"]
 
 log = logging.getLogger("stochastics_plugin.runtime")
 
 _STAGED_COMPLETE = ".staged-complete"
+
+
+def peak_memory_bytes() -> int | None:
+    """Return the process's peak resident memory so far in bytes, or None where the platform does not report it.
+
+    Linux (the image) reports the peak resident set size through ``getrusage`` (``ru_maxrss``, in KiB); Windows
+    reports the peak working set through ``psutil`` when it is installed. The figure is the process's peak since it
+    started, so in a process that runs several actions it covers the earlier ones too.
+
+    Returns
+    -------
+    int or None
+        The peak in bytes.
+    """
+    try:
+        import resource
+    except ImportError:
+        try:
+            import psutil
+        except ImportError:
+            return None
+        peak = getattr(psutil.Process().memory_info(), "peak_wset", None)
+        return int(peak) if peak else None
+    return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) * 1024
 
 
 def _staged_complete(root: Path, key: str) -> bool:
@@ -789,7 +813,10 @@ def run_action(spec: ActionSpec, payload: Any, action: Any, resolver: DataSource
         {"run_key": key, "index": checkpoint.directory_index(staged)}))
     document_written = checkpoint.commit(objects, primary_store, marker, key, identity, spec.name)
     elapsed = time.monotonic() - started
-    log.info("%s %s: %d objects committed, marker %s, %.1f s", spec.name, status, len(objects), marker, elapsed)
+    peak = peak_memory_bytes()
+    written = sum(item.local.stat().st_size for item in objects)
+    log.info("%s %s: %d objects committed (%d bytes), marker %s, %.1f s, peak memory %s", spec.name, status,
+             len(objects), written, marker, elapsed, "unreported" if peak is None else f"{peak / 1e9:.2f} GB")
     if context.summary:
         log.info("%s summary: %s", spec.name, context.summary)
     if not keep_work_directory:
