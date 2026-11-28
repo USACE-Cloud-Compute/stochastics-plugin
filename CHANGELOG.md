@@ -177,9 +177,11 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Fixed
 
-- **`assemble-frequency` reads an importance-weighted fixed quota with its stratum's sample variance.** When a
-  stratum holds rows of unequal weight (a site-mixture recipe's importance weights), the stratified measure takes
-  `weighted_errors`; the binomial form of equal weights it used before reported a naive run's standard errors for
-  such a run (a 100-year importance smoke run read SE / AEP 0.29, 0.70 and 0.99 at AEP 0.1, 0.02 and 0.01, the
-  100-year binomial value). The curves' levels and AEPs are unchanged; equal weights in every stratum keep the
-  binomial form, so naive runs are unchanged.
+- **`assemble-frequency` reads unequal weights in a stratum with their own standard error.** When a stratum holds
+  binned rows of unequal weight, the stratified measure takes `weighted_errors`: `"self-normalized"` (the linearized
+  ratio variance) when the rows were self-normalized to the stratum mass, as a site-mixture recipe's importance
+  weights and a rainfall- or volume-frequency recipe's `importance_weighted` bins are, the sample-variance form
+  otherwise. The binomial form of equal weights it used before reported a naive run's standard errors for such a run
+  (a 100-year importance smoke run read SE / AEP 0.29, 0.70 and 0.99 at AEP 0.1, 0.02 and 0.01, the 100-year
+  binomial value). The curves' levels and AEPs are unchanged; weights within a relative 1e-12 count as equal, so
+  naive runs are unchanged. Needs Stochastics with `weighted_errors="self-normalized"` (USACE-RMC/Stochastics#49).

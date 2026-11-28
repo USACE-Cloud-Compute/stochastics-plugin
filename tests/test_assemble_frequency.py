@@ -1016,10 +1016,11 @@ def test_the_importance_recipe_itself_is_assembled(store, tmp_path: Path) -> Non
     assert (out / "frequency.curves.parquet").exists() and outcome.summary["events"] == 40
 
 
-def test_unequal_weights_in_a_stratum_take_the_sample_variance_error(store, tmp_path: Path) -> None:
+def test_self_normalized_stratum_weights_take_the_linearized_ratio_error(store, tmp_path: Path) -> None:
     # A site-mixture recipe's rows in one stratum carry unequal importance ratios: the binomial form of equal weights
     # reads its error as a naive run's (session 2's stage-2 smoke: SE / AEP 0.29, 0.70, 0.99 at 0.1, 0.02, 0.01, the
-    # 100-year binomial value, on the importance run). The stratum's sample variance is the error of those weights.
+    # 100-year binomial value, on the importance run). The rows are self-normalized to the stratum mass, so each
+    # stratum is a ratio estimate read by its linearized variance.
     from stochastics.postprocess import measures
     from stochastics.postprocess.assemble import assemble
 
@@ -1029,7 +1030,12 @@ def test_unequal_weights_in_a_stratum_take_the_sample_variance_error(store, tmp_
     assert weights.max() > 1.5 * weights.min()
     _, out, sha = _whole_run(store_root, seeded, tmp_path, recipe, dict(GRID), name="importance")
     table = _table(recipe)
-    weighted = assemble(table, measures.StratifiedAnnual(weighted_errors=True), level_nodes=12, aep_nodes=10)
+    assert table.normalization == "self-normalized-within-stratum"
+    weighted = assemble(table, measures.StratifiedAnnual(weighted_errors="self-normalized"), level_nodes=12,
+                        aep_nodes=10)
+    unnormalized = assemble(table, measures.StratifiedAnnual(weighted_errors=True), level_nodes=12, aep_nodes=10)
+    assert not np.allclose(weighted.realizations[0][0].standard_error,
+                           unnormalized.realizations[0][0].standard_error)
     binomial = assemble(table, measures.StratifiedAnnual(), level_nodes=12, aep_nodes=10)
     assert not np.allclose(weighted.realizations[0][0].standard_error, binomial.realizations[0][0].standard_error)
     _same_files(out, _expected(tmp_path, "frequency", weighted, table, sha))
@@ -1041,7 +1047,10 @@ def test_equal_weights_in_every_stratum_keep_the_binomial_error() -> None:
     attributes = {"measure": "auto", "normalization": "ordinary", "missing_event_policy": "renormalize_within_bin",
                   "log_levels": False}
     assert _measure(attributes, _table(_fixed_quota())).weighted_errors is False
-    assert _measure(attributes, _table(_site_mixture())).weighted_errors is True
+    assert _measure(attributes, _table(_site_mixture())).weighted_errors == "self-normalized"
+    parent = _table(_parent("fixed-quota-event"))
+    assert parent.normalization == "unnormalized"
+    assert _measure(attributes, parent).weighted_errors != "self-normalized"
 
 
 # -- the comparison against a reference run -------------------------------------------------------------------------
