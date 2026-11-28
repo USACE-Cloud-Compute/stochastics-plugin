@@ -174,3 +174,11 @@ All notable changes to `stochastics-plugin` are recorded here.
   reads.
 - The error of an S3 403 names each cause S3 does not tell apart: no `s3:ListBucket` (a missing key answered with
   403), invalid or expired credentials, or a KMS key policy or bucket policy that denies the access.
+
+### Fixed
+
+- **A local store read waits out a concurrent replacement on Windows.** `LocalDirectoryStore.read_bytes` retries the
+  sharing errors (winerror 5, 32, 33) a publisher's atomic replacement causes for at most 150 ms, as the replacement
+  itself already did; a checkpoint validator reading the marker while another publisher replaced it failed with
+  `PermissionError` (`test_same_run_concurrent_publishers_do_not_share_temporary_objects`, once in about seven runs).
+  Other permission errors and POSIX errors are not retried.

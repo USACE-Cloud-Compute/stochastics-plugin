@@ -100,6 +100,22 @@ def _replace_local(source: Path, target: Path) -> None:
             time.sleep(0.01 * 2**attempt)
 
 
+def _read_local(path: Path) -> bytes:
+    """Read a local object, allowing bounded Windows sharing conflicts with a concurrent replacement.
+
+    A publisher replacing the object (``_replace_local``) briefly holds it; Windows refuses the open in that
+    interval. Permanent permission errors still escape after at most 150 ms; POSIX errors are never retried here.
+    """
+    for attempt in range(5):
+        try:
+            return path.read_bytes()
+        except PermissionError as error:
+            if getattr(error, "winerror", None) not in (5, 32, 33) or attempt == 4:
+                raise
+            time.sleep(0.01 * 2**attempt)
+    raise AssertionError("unreachable")
+
+
 def check_key(key: str) -> str:
     """Return a store key without its leading slash, refusing traversal, empty parts and control characters.
 
@@ -351,7 +367,7 @@ class LocalDirectoryStore:
             The object's content, or None when it is absent.
         """
         path = self._path(key)
-        return path.read_bytes() if path.is_file() else None
+        return _read_local(path) if path.is_file() else None
 
     def upload(self, local: Path, key: str) -> None:
         """Write a local file to an object.

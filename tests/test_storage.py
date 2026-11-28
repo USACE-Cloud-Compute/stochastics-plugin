@@ -90,6 +90,48 @@ def test_local_replace_permission_failure_is_bounded(tmp_path: Path, monkeypatch
     assert (tmp_path / "source").read_bytes() == b"result"
 
 
+@pytest.mark.parametrize("winerror", [5, 32, 33])
+def test_local_read_retries_windows_replacement_conflict(tmp_path: Path, monkeypatch, winerror: int) -> None:
+    # A concurrent publisher replacing the object holds it for an instant; Windows refuses the open meanwhile (the
+    # plugin suite's test_same_run_concurrent_publishers_do_not_share_temporary_objects failed on it once).
+    store = LocalDirectoryStore("test", tmp_path)
+    (tmp_path / "target").write_bytes(b"result")
+    read = Path.read_bytes
+    calls = []
+
+    def transient(path):
+        calls.append(path)
+        if len(calls) == 1:
+            error = PermissionError("concurrent replacement")
+            error.winerror = winerror
+            raise error
+        return read(path)
+
+    monkeypatch.setattr(storage.Path, "read_bytes", transient)
+    assert store.read_bytes("target") == b"result"
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("winerror, expected_calls", [(5, 5), (None, 1)])
+def test_local_read_permission_failure_is_bounded(tmp_path: Path, monkeypatch, winerror, expected_calls) -> None:
+    store = LocalDirectoryStore("test", tmp_path)
+    (tmp_path / "target").write_bytes(b"result")
+    calls = []
+    error = PermissionError("permanent failure")
+    if winerror is not None:
+        error.winerror = winerror
+
+    def denied(path):
+        calls.append(path)
+        raise error
+
+    monkeypatch.setattr(storage.Path, "read_bytes", denied)
+    monkeypatch.setattr(storage.time, "sleep", lambda seconds: None)
+    with pytest.raises(PermissionError, match="permanent failure"):
+        store.read_bytes("target")
+    assert len(calls) == expected_calls
+
+
 @pytest.mark.parametrize("operation", ["upload", "write_bytes"])
 def test_local_failed_publication_cleans_its_staging_file(tmp_path: Path, monkeypatch, operation) -> None:
     store = LocalDirectoryStore("test", tmp_path / "store")
