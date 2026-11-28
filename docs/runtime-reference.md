@@ -90,11 +90,12 @@ and bytes it committed, its wall time and the process's peak memory (`peak_memor
 | `export-event` | Duwamish SOP v1, 1,000 events | 23.6 s an event (2,996 s on 8 processes) | | 8 processes | | the smoke run's batch driver, naive arm |
 | `export-event` | Duwamish SOP v1, 1,000 events | 27.4 s an event (4,588 s on 6 processes) | | 6 processes | | the smoke run's batch driver, importance arm |
 | `export-event` | Duwamish SOP v2, one event (study bundle) | 90 s for a process's first event, 8.0 to 9.2 s after | 2.17 GB | 1 process | | three events in one process |
+| `export-event` | Duwamish SOP v2 naive, 4,081 events | in two parts: 8,001 s on 8 processes to 2,935 events, which stalled under the 15 GB free-memory guard, then 2,402.8 s on 5 processes for the rest | 2.65 GB a process (the second part) | 8, then 5 processes | | the smoke run's batch driver |
 | `export-event` | Duwamish SOP v2 importance and v2+ naive, 4,081 and 4,051 events | 9.1 and 10.4 s an event (7,446 s and 8,464 s on 5 processes) | 3.13 GB a process | 5 processes | | the smoke runs' batch driver |
 | `resample-catalog` | | not measured | not measured | | | |
 | `assemble-frequency` | Duwamish SOP v1, five events, one 72-hour peak table | 2.0 s | | 1 process | the curves and diagnostics | `run-local` |
 | hms-runner (kept) | Duwamish SOP v1, 1,000 events | 95.9 s an invocation (HEC-HMS 31.2 s), 161.1 s at most | 2.91 GB a container | 10 containers | simulation DSS about 1.80 MB an event (the five-event run) | the smoke run, naive arm |
-| hms-runner (kept) | Duwamish SOP v2 naive, v2 importance and v2+ naive (4,081, 4,081 and 4,051 events) | 50.1 to 53.8 s an invocation (HEC-HMS 18.5 to 19.1 s), 79.5 s at most; 40,947 s, 42,518 s and 43,608 s a run (staging 2,227 to 2,732 s more) | 2.87 GB a container, 9.3 to 9.9 GB for all five | 5 containers | | the smoke runs |
+| hms-runner (kept) | Duwamish SOP v2 naive, v2 importance and v2+ naive (4,081, 4,081 and 4,051 events) | 50.1 to 53.8 s an invocation (HEC-HMS 18.5 to 19.1 s), 79.5 s at most; 40,947 s, 42,518 s and 43,608 s a run (staging 2,227 to 2,732 s more) | 2.86 to 2.87 GB a container, 9.3 to 9.9 GB for all five | 5 containers | | the smoke runs |
 
 The v2 export's 2.17 GB holds the study's bundle index, geometry and normal grid once per process and decodes only
 the storms an event places; before that change a v2 worker held 28.9 GB. A process's first v2 event pays a one-off
