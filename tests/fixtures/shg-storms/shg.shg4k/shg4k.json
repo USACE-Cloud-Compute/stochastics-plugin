@@ -1,7 +1,7 @@
 {
   "arrays_sha256": "a2ef14d1cffdbd8266e1157bb4e4ea8420ff5e6e41009b85bdebed151a2ea841",
   "band_count": 6,
-  "contract": "pyhydrologics.forcing.shg-sampling-map",
+  "contract": "stochastics.forcing.shg-sampling-map",
   "coordinates_sha256": "fdeb773afc51e4fb084939a5d5b7a73a47941fe5a23d1cd520ffefdd5bf55cb7",
   "domain": {
     "name": "transposition-domain.geojson",
@@ -10,8 +10,8 @@
   "environment": {
     "fixture": "tests/fixtures/shg-storms/make_fixture.py"
   },
-  "fingerprint": "d45f4b81cdc9301cb30b84b4f3594a7b6c0fc490dae5b8b42fa4af66acb3f4e2",
-  "geometry_fingerprint": "5dea57c5984ba5304e3599abbf26889b2914e1fb7d6be8af9540d0e7509e4b8c",
+  "fingerprint": "01f450c9fca86c0c195a3b121877f74d473ececf7c7089e7a5e551228bf4a240",
+  "geometry_fingerprint": "bda1038ee4c94df5cf709e5687da91e167bc9e755ab4547e5c52b36d4be7aa24",
   "grid": {
     "columns": 12,
     "crs": "EPSG:4326",

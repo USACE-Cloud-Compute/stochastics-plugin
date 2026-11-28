@@ -9,14 +9,15 @@ and synthetic year and repeats it on every event of the year:
 - ``design``: one of ``stochastics.recipe.fragility.FRAGILITY_DESIGNS`` (``independent`` by default,
   ``competing-risks``, ``segment-pick-one``, ``segment-downscale``);
 - ``master_seed``: optional; the recipe's master seed by default;
-- ``structures``: each with its content ``token`` (for a Hydrologics reservoir, the reservoir's own content token)
+- ``structures``: each with its content ``token`` (for a reservoir, the reservoir's own content token)
   and its curves, either inline (``curves``: ``stochastics.fragility.response-curve`` 1.0 records, read with
   ``ResponseCurve.from_dict``) or read from a path of the ``fragility_curves`` input (``source``):
   ``format: plugin`` (``stochastics.fragility.readers.read_plugin_curves``: the fragility-curve plugin's model JSON
   or location CSV, the curves of one ``location``), ``format: system-response``
   (``read_system_response``: the mean curves of the named ``modes`` of a System-Response analysis) or
-  ``format: hydrologics-srf`` (``read_hydrologics_srf``: a ``SystemResponseFunction`` XML element, or an element
-  holding one such as a ``ReservoirModel``); optionally ``modes`` (a subset of a location's failure modes),
+  ``format: response-function-xml`` (``read_response_function_xml``: a ``SystemResponseFunction`` XML element, or an
+  element holding one such as a ``ReservoirModel``; ``stochastics_plugin._earlier_identifiers`` reads the format's
+  earlier name as this one); optionally ``modes`` (a subset of a location's failure modes),
   ``segment`` and ``sites`` (the segment designs).
 
 The recipe's columns are ``u__Fragility:<token>`` (``u__Fragility:<token>.<mode>`` for competing risks) and
@@ -30,6 +31,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from typing import Any
 
+from stochastics_plugin._earlier_identifiers import FRAGILITY_FORMATS
 from stochastics_plugin.errors import ConfigurationError
 from stochastics_plugin.runtime import ActionContext, refusals
 
@@ -41,13 +43,13 @@ FRAGILITY_ATTRIBUTE = "fragility"
 FRAGILITY_INPUT = "fragility_curves"
 """The input whose paths hold the curve files the ``source`` entries read (one path key per file)."""
 
-FORMATS = ("plugin", "system-response", "hydrologics-srf")
+FORMATS = ("plugin", "system-response", "response-function-xml")
 """The curve-file formats a ``source`` entry reads."""
 
 _SOURCE_KEYS = {
     "plugin": ({"format", "path_key", "location", "load_units", "modes"}, ("location", "load_units")),
     "system-response": ({"format", "path_key", "location", "load_units", "modes"}, ("location", "modes")),
-    "hydrologics-srf": ({"format", "path_key", "location", "load_units"}, ("location", "load_units")),
+    "response-function-xml": ({"format", "path_key", "location", "load_units"}, ("location", "load_units")),
 }
 """The keys each format takes, and the keys it requires."""
 
@@ -96,6 +98,7 @@ def precheck(attributes: dict[str, Any]) -> None:
             continue
         source = entry["source"]
         kind = source.get("format") if isinstance(source, dict) else None
+        kind = FRAGILITY_FORMATS.get(kind, kind) if isinstance(kind, str) else kind
         if kind not in FORMATS:
             raise ConfigurationError(f"{label}.source.format must be one of {', '.join(FORMATS)}.")
         taken, required = _SOURCE_KEYS[kind]
@@ -121,14 +124,14 @@ def _selected(curves: list[Any], modes: list[str] | None, label: str) -> list[An
 
 def _source_curves(context: ActionContext, source: dict[str, Any], label: str) -> list[Any]:
     """Read the curves one ``source`` entry names from its path of the ``fragility_curves`` input."""
-    from stochastics.fragility.readers import read_hydrologics_srf, read_plugin_curves, read_system_response
+    from stochastics.fragility.readers import read_plugin_curves, read_response_function_xml, read_system_response
 
     path_key = source.get("path_key", "default")
     path = context.optional_input(FRAGILITY_INPUT, path_key)
     if path is None:
         raise ConfigurationError(f"{label}.source reads path {path_key!r} of the {FRAGILITY_INPUT} input; declare "
                                  "it.", data_source=FRAGILITY_INPUT)
-    kind, location = source["format"], source["location"]
+    kind, location = FRAGILITY_FORMATS.get(source["format"], source["format"]), source["location"]
     with refusals(f"the {kind} curves of {label}", parsing=True):
         if kind == "plugin":
             curves = [curve for curve in read_plugin_curves(path, load_units=source["load_units"])
@@ -151,7 +154,7 @@ def _source_curves(context: ActionContext, source: dict[str, Any], label: str) -
         except ET.ParseError as error:
             raise ConfigurationError(f"{label}: {path_key!r} is not XML: {error}",
                                      data_source=FRAGILITY_INPUT) from error
-        return [read_hydrologics_srf(root, structure=location, load_units=source["load_units"])]
+        return [read_response_function_xml(root, structure=location, load_units=source["load_units"])]
 
 
 def apply(context: ActionContext, recipe: Any) -> Any:

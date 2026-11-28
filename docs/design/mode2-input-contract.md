@@ -8,7 +8,7 @@ behind it, each with its reason.
 References:
 
 - Stochastics, for the Mode 2 generator, its inputs and the recipe slices of a cloud-compute (CC) run.
-- The Hydrologics stochastics split design, sections 5, 6, 9.3 and 9.4.
+- The Stochastics data contracts (`docs/contracts.md` of Stochastics), Sections 30 to 33 and 41.
 
 ## 1. What the generator needs
 
@@ -71,7 +71,7 @@ an input error (exit 3).
 | `stochastics.recipe.stored-point-mean` 1.0 (section 30.9) | `stochastics.recipe.rainfall.StoredPointMean.from_document` | the stored expected-probability curve of an uncertain source | `PointEstimate` |
 | `stochastics.recipe.stored-point-table` 1.0 (section 30.9) | `stochastics.recipe.point_table.StoredPointMedian.from_document` | the co-monotonic median nodes of an uncertain table | `PointEstimate` |
 
-The Atlas 14 directory (`pyhydrologics.frequency.atlas14-curve` 1.0, section 19.1) holds its curve as
+The Atlas 14 directory (`stochastics.frequency.atlas14-curve` 1.0, section 19.1) holds its curve as
 `frequency-curve.json`. That file is a section 26 record, so the data source points at it directly.
 The plugin never reads the Atlas 14 provenance record.
 
@@ -86,7 +86,7 @@ would be repeated in every CC event.
 | Full archive (recommended when `export-event` runs in the same study) | `storm_patterns` (file) | `stochastics.patterns` 1.0 (section 33) | `stochastics.contracts.PatternsArchive.read` (recomputes the summary from `prepared.npy`), then `.prepared` | `grid` = `prepared.grid`, `units` = `prepared.units`, `patterns` = `prepared.summary` |
 | Summary only (light; enough for `sample-events`) | `pattern_summary` (directory) and `forcing_units` (directory) | `stochastics.pattern-summary` 1.0 (section 32.2) and `stochastics.forcing-units` 1.0 (section 32.1) | `ForcingUnitsDocument.read`, `PatternSummaryDocument.read(..., units=...)`, `PatternSummaryDocument.check_units` | the `grid` both documents name, the units table, the summary table |
 
-The pattern summary is the split design's section 5.3 table. It carries:
+The pattern summary is the `stochastics.pattern-summary` 1.0 table (Stochastics contracts Section 32). It carries:
 
 - `weight` and `eligible_months`, which feed the month pools;
 - `peak_value` and `peak_start_step`, which give the scale factor.
@@ -142,7 +142,7 @@ No versioned record exists for either object (section 9). The recipe records the
 This is `stochastics.random-slots` 1.0 (section 32.3), read by
 `stochastics.contracts.RandomSlotsDocument.read`. It is passed whole, which carries `per_event_seam`.
 
-An HEC-HMS run declares no slots, so the data source is normally absent. Hydrologics replay declares
+An HEC-HMS run declares no slots, so the data source is normally absent. A replay in the reference engine declares
 them.
 
 ### 2.7 Level grids (data source `level_grids`, optional JSON file)
@@ -246,7 +246,7 @@ master_seed=..., mode=..., realizations=R)` and gets an engine-layout recipe:
 - `PointEstimate` and `Predictive` use `engine-single-pass`;
 - `FullUncertainty` uses `engine-full-uncertainty`.
 
-The recipe holds R × bins × M rows (M = `events_per_magnitude_bin`). It equals the Hydrologics
+The recipe holds R × bins × M rows (M = `events_per_magnitude_bin`). It equals the reference engine's
 `RainfallFrequencySimulation`'s decisions at that master seed.
 
 The job belongs in a setup compute that runs once, like `build-catalog` and `prepare` (question 9). Every mode is
@@ -263,7 +263,7 @@ Each CC event's job reads the plan's side tables and the one slice holding its j
 materializes its rows with the same calls a whole-recipe job makes: the job of event number n holds rows
 `[(n − first_event_number) × rows_per_job, ...)`, which the index names. No job draws, and no plugin code computes
 a realization, a stratum or a weight: they are the recipe's columns. The fan-in (section 7) joins the jobs'
-responses with the planner's recipe, so a planned run is the whole run bit for bit, and it replays in Hydrologics
+responses with the planner's recipe, so a planned run is the whole run bit for bit, and it replays in the reference engine
 as the whole run does.
 
 ### 5.3 Versioned seeds.json assignments
@@ -349,7 +349,7 @@ the measure's `missing_event_policy`, for every within-bin rule.
 | Areal-reduction records: `ArealReductionFactor` and `ArealReductionSource` have `to_dict`/`from_dict`, but no contract identifier or version. | Carried as attributes. A versioned record (`stochastics.frequency.areal-reduction` 1.0, say) would let a study author publish them as files. |
 | Seasonality record: `SeasonalitySource` has no `to_dict`/`from_dict`; the fixed month weights have no record. | The plugin builds the source from the recipe's recorded form with the constructor. |
 | Stratification record: the `MagnitudeStratification` dictionary has a `type` but no contract or version. | Attribute only (like `transposition_design`). |
-| Pattern producers: nothing in the plugin chain produces `stochastics.patterns`, `stochastics.pattern-summary` or `stochastics.forcing-units`. Stochastics has `pattern_preparation.patterns_archive_from_templates` (section 24 templates to section 33), and pyhydrologics exports them from Hydrologics. The HEC-HMS DSS import is not implemented. | The study author supplies the documents. A later `prepare-patterns` action could call `patterns_archive_from_templates`. |
+| Pattern producers: nothing in the plugin chain produces `stochastics.patterns`, `stochastics.pattern-summary` or `stochastics.forcing-units`. Stochastics has `pattern_preparation.patterns_archive_from_templates` (section 24 templates to section 33), and the reference engine's bindings export them from it. The HEC-HMS DSS import is not implemented. | The study author supplies the documents. A later `prepare-patterns` action could call `patterns_archive_from_templates`. |
 | Curve producer: nothing in the plugin produces the frequency-curve record (`stochastics.frequency.atlas14`'s curve needs the Atlas 14 service). | The study author supplies `frequency-curve.json`. |
 | HEC-HMS hand-off of a Mode 2 event: `write_rainfall_event` and `dss.write_gage_series` exist, but no Stochastics function writes a `.met` for gage or specified-hyetograph precipitation, and `storms.csv` / `hms-runner` are SST only (`storm_path`, `x`, `y`). | Mode 2 recipes can be produced but not routed by `hms-runner`. |
 | Chunking: `generate_rainfall_frequency` takes no `realizations_per_chunk` (the SST generator does). | A large whole-run `FullUncertainty` recipe is one chunk. |
@@ -385,7 +385,7 @@ the measure's `missing_event_policy`, for every within-bin rule.
    attributes are optional and must match. This prevents two declarations of one grid.
 
 7. **Where does the run's seed come from?**
-   Answer: the one `master_seed` attribute, in [0, 2^31) so the recipe replays in Hydrologics. The planner decides
+   Answer: the one `master_seed` attribute, in [0, 2^31) so the recipe replays in the reference engine. The planner decides
    every stream from it, the Latin hypercube over the run's realizations included, so no other seed exists.
 
 8. **How does a CC event number map to the rows it exports?**

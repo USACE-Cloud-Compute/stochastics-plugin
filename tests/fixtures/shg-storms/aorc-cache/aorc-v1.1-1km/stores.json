@@ -1,5 +1,5 @@
 {
-  "contract": "pyhydrologics.forcing.chunk-cache",
+  "contract": "stochastics.forcing.chunk-cache",
   "version": "1.0",
   "stores": {
     "1980": {

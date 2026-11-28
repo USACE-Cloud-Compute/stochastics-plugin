@@ -246,7 +246,7 @@ def write_catalog_stac(context: ActionContext, blob: Path, reports: Path, geomet
     with refusals("the STAC tree"):
         blob_asset = stac.ExportFile(key=CATALOG_BLOB_ASSET, path=context.output("catalog"), href=blob_href,
                                      media_type="application/octet-stream", title=Path(keys["default"]).name,
-                                     description="The storm catalog blob (pyhydrologics.forcing.catalog-blob) the "
+                                     description="The storm catalog blob (stochastics.forcing.catalog-blob) the "
                                                  "items describe.")
         stac.write_storm_catalog(root, catalog_id=a["catalog_name"], description=a["stac_catalog_description"],
                                  watershed=domains[0], transposition_region=domains[1],

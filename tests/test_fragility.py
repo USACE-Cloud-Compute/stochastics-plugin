@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from stochastics_plugin import cli
+from stochastics_plugin._earlier_identifiers import FRAGILITY_FORMATS, current_document
 from stochastics_plugin.errors import ConfigurationError
 from tests.conftest import DATA, FIXTURE, OUTPUT, ROOT, payload_document, seed_store, write_payload
 from tests.test_manifests import _as_payload
@@ -43,7 +44,7 @@ SYSTEM_RESPONSE = {"success": True, "unitSystem": "uscustomary", "systemResponse
 SRF_XML = ("<ReservoirModel><SystemResponseFunction><Curve><OrderedPairedData><Ordinates>"
            '<Ordinate X="50" Y="0.1" /><Ordinate X="60" Y="0.3" /><Ordinate X="70" Y="0.85" />'
            "</Ordinates></OrderedPairedData></Curve></SystemResponseFunction></ReservoirModel>")
-"""A Hydrologics reservoir model element holding its system-response function."""
+"""A reservoir model element holding its system-response function."""
 
 
 @pytest.fixture
@@ -207,7 +208,7 @@ def test_compute_manifest_plans_the_sample_payloads_recipe(store, tmp_path: Path
 def test_every_curve_format_reads_through_its_reader(store, tmp_path: Path) -> None:
     import xml.etree.ElementTree as ET
 
-    from stochastics.fragility.readers import read_hydrologics_srf, read_plugin_curves, read_system_response
+    from stochastics.fragility.readers import read_plugin_curves, read_response_function_xml, read_system_response
     from stochastics.recipe.fragility import FragilityStructure, add_fragility
     from stochastics.recipe.sst import generate_sst_iid
 
@@ -220,7 +221,7 @@ def test_every_curve_format_reads_through_its_reader(store, tmp_path: Path) -> N
     block = {"structures": [
         {"token": tokens[0], "source": {"format": "system-response", "path_key": "response", "location": "Dam B",
                                         "modes": ["systemResponseCurve"]}},
-        {"token": tokens[1], "source": {"format": "hydrologics-srf", "path_key": "reservoir", "location": "Dam C",
+        {"token": tokens[1], "source": {"format": "response-function-xml", "path_key": "reservoir", "location": "Dam C",
                                         "load_units": "ft"}},
         {"token": tokens[2], "source": {"format": "plugin", "location": "Levee A", "load_units": "ft",
                                         "modes": ["seepage"]}}]}
@@ -230,7 +231,7 @@ def test_every_curve_format_reads_through_its_reader(store, tmp_path: Path) -> N
     structures = [
         FragilityStructure(tokens[0], read_system_response(folder / "response.json", structure="Dam B")[
             "systemResponseCurve"].mean),
-        FragilityStructure(tokens[1], read_hydrologics_srf(ET.parse(folder / "reservoir.xml").getroot(),
+        FragilityStructure(tokens[1], read_response_function_xml(ET.parse(folder / "reservoir.xml").getroot(),
                                                            structure="Dam C", load_units="ft")),
         FragilityStructure(tokens[2], [curve for curve in read_plugin_curves(folder / "fragility-curves.json",
                                                                              load_units="ft")
@@ -243,6 +244,28 @@ def test_every_curve_format_reads_through_its_reader(store, tmp_path: Path) -> N
 
     # Assert
     assert _recipe(seeded, "run").fingerprint == expected.fingerprint
+
+
+@pytest.mark.parametrize("earlier", sorted(FRAGILITY_FORMATS))
+def test_an_earlier_format_name_reads_as_its_current_one(store, tmp_path: Path, earlier: str) -> None:
+    # Arrange: the same structure under the earlier format name and under the current one.
+    store_root, seeded = store
+    (seeded / DATA / "fragility" / "reservoir.xml").write_text(SRF_XML, encoding="utf-8")
+    files = {"reservoir": "reservoir.xml"}
+
+    def block(name: str) -> dict[str, Any]:
+        return {"structures": [{"token": f"{'c' * 64}#0", "source": {
+            "format": name, "path_key": "reservoir", "location": "Dam C", "load_units": "ft"}}]}
+
+    # Act
+    _run(_fragility_payload(block(FRAGILITY_FORMATS[earlier]), files=files), store_root, tmp_path / "current")
+    current = _recipe(seeded, "run").fingerprint
+    _run(_fragility_payload(block(earlier), files=files), store_root, tmp_path / "earlier")
+
+    # Assert
+    assert _recipe(seeded, "run").fingerprint == current
+    assert current_document({"attributes": {"fragility": block(earlier)}})["attributes"]["fragility"] == block(
+        FRAGILITY_FORMATS[earlier])
 
 
 @pytest.mark.parametrize(("design", "columns"), [
@@ -291,10 +314,10 @@ _FILES = {"default": "fragility-curves.json"}
      "needs modes"),
     ({"structures": [{"token": LEVEE, "source": {**_PLUGIN["source"], "curve": "x"}}]}, _FILES, "10",
      "does not take curve"),
-    ({"structures": [{"token": LEVEE, "source": {"format": "hydrologics-srf", "location": "Dam",
+    ({"structures": [{"token": LEVEE, "source": {"format": "response-function-xml", "location": "Dam",
                                                  "load_units": "ft", "modes": ["x"]}}]}, _FILES, "10",
      "does not take modes"),
-    ({"structures": [{"token": LEVEE, "source": {"format": "hydrologics-srf", "location": "Dam",
+    ({"structures": [{"token": LEVEE, "source": {"format": "response-function-xml", "location": "Dam",
                                                  "load_units": "ft"}}]}, _FILES, "10", "not XML"),
     ({"design": "segment-pick-one", "structures": [_INLINE]}, None, "10", "needs a segment"),
     ({"design": "competing-risks", "structures": [_INLINE]}, None, "10", "mode label"),

@@ -31,6 +31,7 @@ PACKAGE = "stochastics_plugin"
 
 MODULES = (
     "stochastics_plugin",
+    "stochastics_plugin._earlier_identifiers",
     "stochastics_plugin.actions",
     "stochastics_plugin.actions._aorc_source",
     "stochastics_plugin.actions._archive",

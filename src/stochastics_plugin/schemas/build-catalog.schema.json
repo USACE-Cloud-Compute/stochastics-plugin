@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/build-catalog.schema.json",
   "title": "build-catalog",
-  "description": "Build a storm catalog blob (contract pyhydrologics.forcing.catalog-blob): from the AORC archive over a scan geometry (stochastics archive fetch, stats, rank and catalog, with optional forced storm dates and their forced-storms record), or from a stormhub event tree (stochastics.catalog.readers.read_stormhub_catalog and write_catalog_blob). The AORC chunk cache can be published as an output for export-event.",
+  "description": "Build a storm catalog blob (contract stochastics.forcing.catalog-blob): from the AORC archive over a scan geometry (stochastics archive fetch, stats, rank and catalog, with optional forced storm dates and their forced-storms record), or from a stormhub event tree (stochastics.catalog.readers.read_stormhub_catalog and write_catalog_blob). The AORC chunk cache can be published as an output for export-event.",
   "type": "object",
   "required": ["attributes", "inputs", "outputs"],
   "properties": {

@@ -27,7 +27,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 STORE_YEAR = 1980
-CACHE_METADATA = (".pyhydrologics-manifest.json",)
+CACHE_METADATA = (".stochastics-manifest.json",)
 LAST_MODIFIED = "Thu, 22 Oct 2026 09:00:00 GMT"
 LISTING_MODIFIED = "2026-10-22T09:00:00.000Z"
 

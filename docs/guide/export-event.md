@@ -13,7 +13,7 @@ recipe, the catalog and the declared inputs into them. The writers and their req
 
 | `export_formats` entry | Scope | Writes |
 |---|---|---|
-| `event-manifest` | a realization | the event-manifest view (`pyhydrologics.forcing.event-manifest` 1.0) |
+| `event-manifest` | a realization | the event-manifest view (`stochastics.forcing.event-manifest` 1.0) |
 | `event-manifest-row` | an event | the manifest row of `event_index` |
 | `storms-csv` | a realization | `storms.csv` (hms-runner's seven columns), `storms.weights.csv` (event number, weight, multiplier), `storms.crs.json` |
 | `hms-grid` | the catalog | the HEC-HMS Grid Manager file `<output_stem>.grid` of every catalog storm |

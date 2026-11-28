@@ -24,6 +24,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 
+from stochastics_plugin._earlier_identifiers import current_document
 from stochastics_plugin.errors import ConfigurationError
 
 __all__ = ["action_document", "apply_defaults", "coerce_attributes", "load_schema", "validate_document"]
@@ -183,6 +184,7 @@ def validate_document(action: str, document: Mapping[str, Any]) -> dict[str, Any
         ``x-format-message`` reports a ``pattern`` violation with that text and the value given.
     """
     schema = load_schema(action)
+    document = current_document(document)
     validator = Draft202012Validator(schema)
     errors = sorted(validator.iter_errors(document), key=lambda e: (_pointer(e.absolute_path), e.message))
     if errors:

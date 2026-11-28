@@ -15,7 +15,7 @@ through ``stochastics.recipe.secondaries.add_secondaries`` (``docs/design/second
   ``variant_block_steps``. One record serves every seasonal secondary of the payload, as the default mode's one
   shared chain needs (each model gathers its own series by the shared indices);
 - ``secondary_mode``: ``default`` (one shared seasonal chain, the Stochastics default) or ``engine-parity`` (the
-  Hydrologics drivers' draws, whole run only).
+  reference engine's drivers' draws, whole run only).
 
 Every computation is a Stochastics call; this module reads the declarations and routes them.
 """

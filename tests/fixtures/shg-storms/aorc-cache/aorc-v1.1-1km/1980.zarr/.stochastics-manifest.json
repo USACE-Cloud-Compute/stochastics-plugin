@@ -1,5 +1,5 @@
 {
-  "contract": "pyhydrologics.forcing.chunk-cache",
+  "contract": "stochastics.forcing.chunk-cache",
   "version": "1.0",
   "source": "https://noaa-nws-aorc-v1-1-1km.s3.amazonaws.com/1980.zarr",
   "objects": {

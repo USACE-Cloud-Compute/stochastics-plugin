@@ -254,5 +254,5 @@ finds its checkpoint.
 - `build-domain` `scan-geometry` has no `aorc_source` (the `slam` method has one): its probe download runs
   `stochastics archive geometry`, whose `--source s3` reads only the process environment (the job-role route
   needs a source object the command cannot take).
-- The materialization adapter (`stochastics.forcing.materialized` 1.0, split design §7.6) is planned in
+- The materialization adapter (`stochastics.forcing.materialized` 1.0, Stochastics contracts Section 41) is planned in
   Stochastics; `export-event` will gain its profiles when it exists.

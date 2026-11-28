@@ -117,11 +117,15 @@ All notable changes to `stochastics-plugin` are recorded here.
   sites) and a design; `stochastics.recipe.fragility.add_fragility` then writes one capacity uniform per structure
   (or failure mode) and synthetic year into the recipe (`u__Fragility:<token>`, `fragility_location__<segment>`),
   which the slices carry to every event job. Curve files are read by the Stochastics readers of the fragility-curve
-  plugin's files, System-Response analyses and Hydrologics `SystemResponseFunction` XML. `fragility_curves` takes
+  plugin's files, System-Response analyses and `SystemResponseFunction` XML. `fragility_curves` takes
   one file per path key the payload names. Example: `payloads/sample-events-fragility.payload.json` and
   `manifests/compute/sample-events-fragility.json`.
 
 ### Changed
+
+- **The `fragility` source format `response-function-xml`** names the `SystemResponseFunction` XML reader
+  (`stochastics.fragility.readers.read_response_function_xml`). The format's earlier name is still accepted and
+  read as this one (`stochastics_plugin._earlier_identifiers`).
 
 - **`export-event` re-extracts a storm through an hour without data.** On `dss_grid_source: aorc-cache`, a catalog
   storm longer than `StormExtractor.extract`'s block (which stops at the first hour without data in any cell, as a
@@ -152,7 +156,7 @@ All notable changes to `stochastics-plugin` are recorded here.
   (previously `c937307`, then `d4473b8`, then `cb7109e`; still `hydrostochastics` 0.2.0 on `pynumerics` 2.3.0 with the same dependencies). It
   brings importance-sampled storm transposition with its within-bin default, credible ranges, tabular curve
   generation, knowledge uncertainty for storm transposition, the six-basin studies, golden replays that no longer
-  load the Hydrologics engine, the GROW fixes, the annual-scale Beta limits with unresolved rows reported instead of
+  load the reference engine, the GROW fixes, the annual-scale Beta limits with unresolved rows reported instead of
   refused, the v2 routed-recipe composer, the HEC-HMS legacy files and exports, v1 temperature, the bundle reader's
   choice of lapse estimate, the study's parametric step and the composer's SOP v2+ arm, and the importance layout of
   a study whose sub-basins do not partition its watershed, the Duwamish study's (see the Stochastics changelog).

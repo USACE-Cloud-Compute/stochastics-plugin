@@ -241,7 +241,7 @@ reaches the year's capacity. The recipe must be a single pass laid over syntheti
 |---|---|
 | `design` | `independent` (default: one uniform per structure for its failure modes combined by De Morgan's rule), `competing-risks` (one uniform per failure mode), `segment-pick-one` (one breach site of each levee segment per year, at the full segment curve), `segment-downscale` (every site at the downscaled segment curve) |
 | `master_seed` | optional; the run's `master_seed` by default |
-| `structures` | each with its content `token` (for a Hydrologics reservoir, the reservoir's own content token), and either `curves` (inline `stochastics.fragility.response-curve` 1.0 records) or `source` (a file of the `fragility_curves` input); `segment` and `sites` for the segment designs |
+| `structures` | each with its content `token` (for a reservoir, the reservoir's own content token), and either `curves` (inline `stochastics.fragility.response-curve` 1.0 records) or `source` (a file of the `fragility_curves` input); `segment` and `sites` for the segment designs |
 
 A `source` names the file's `format`, its `path_key` in `fragility_curves` (default `default`) and a `location`:
 
@@ -249,11 +249,11 @@ A `source` names the file's `format`, its `path_key` in `fragility_curves` (defa
 |---|---|---|
 | `plugin` | `read_plugin_curves`: the fragility-curve plugin's model JSON or location CSV; the curves of `location` | `load_units` (`ft`, `m` or `percent-height`); optional `modes`, a subset of the location's failure modes |
 | `system-response` | `read_system_response`: the mean curves of a System-Response analysis | `modes` (the curve names, for example `systemResponseCurve`); optional `load_units` (read from `unitSystem` otherwise) |
-| `hydrologics-srf` | `read_hydrologics_srf`: a `SystemResponseFunction` XML element, or an element holding one such as a `ReservoirModel` | `load_units` (`ft` or `m`) |
+| `response-function-xml` | `read_response_function_xml`: a `SystemResponseFunction` XML element, or an element holding one such as a `ReservoirModel` | `load_units` (`ft` or `m`) |
 
 `fragility_curves` takes one file per path key, named by the payload. The recipe gains the columns
 `u__Fragility:<token>` (`u__Fragility:<token>.<mode>` under `competing-risks`) and `fragility_location__<segment>`
-(`segment-pick-one`), Stochastics contracts Section 30.13. The Hydrologics recipe replay reads the combined
+(`segment-pick-one`), Stochastics contracts Section 30.13. The reference engine's recipe replay reads the combined
 `u__Fragility:<token>` column of a reservoir with a fragility curve; the segment columns are for external consumers.
 Slices carry the columns unchanged, so every event job reads its year's uniform. The uniforms live in the recipe and
 its slices only: `export-event`'s HEC-HMS products (`storms.csv`, the `.met` file, DSS) do not carry them, because

@@ -1,4 +1,4 @@
-"""``build-catalog``: build a storm catalog blob (contract ``pyhydrologics.forcing.catalog-blob``).
+"""``build-catalog``: build a storm catalog blob (contract ``stochastics.forcing.catalog-blob``).
 
 ``catalog_source`` ``aorc-archive`` runs the archive data plane over the build-domain artifacts:
 ``stochastics archive fetch`` (the AORC chunks the windows read, into a cache in the work directory), ``stats``

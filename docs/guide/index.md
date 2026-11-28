@@ -75,8 +75,8 @@ basin-record-gen stays upstream of the chain: its basin and control files are th
 The other families of `sample-events` (rainfall-frequency, volume-frequency, date-index chains) start from study
 documents instead of a catalog and skip `build-domain`, `build-catalog` and `prepare`. `hms-runner` routes
 storm-transposition events only (it reads `storms.csv` rows with a storm grid and centre); the responses of a
-rainfall- or volume-frequency recipe come from a model that routes it (for example the Hydrologics engine through
-`pyhydrologics`), written as `stochastics.responses` 1.0, which `assemble-frequency` reads the same way.
+rainfall- or volume-frequency recipe come from a model that routes it (for example a hydrologic model's own
+exporter), written as `stochastics.responses` 1.0, which `assemble-frequency` reads the same way.
 
 ## Decide once, fan out
 
@@ -138,7 +138,7 @@ contract governs.
 
 ## What the results mean
 
-The plugin's results are the Stochastics results: they are verified by parity with the Hydrologics reference
+The plugin's results are the Stochastics results: they are verified by parity with the reference
 implementation and by known-truth Monte Carlo tests in the Stochastics repository. Scientific validation of the
 methods on real basins is unqualified; a frequency curve from this plugin is a model result, not an observed
 frequency.

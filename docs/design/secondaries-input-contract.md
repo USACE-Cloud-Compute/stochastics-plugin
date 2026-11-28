@@ -10,7 +10,7 @@ the family's generator wrote the primary decisions; the plugin builds the declar
 | Attribute | Content |
 |---|---|
 | `secondaries` | A non-empty list of declarations, one per secondary element, each with its `option` and `token` (the element's content token `{64 hexadecimal}#{occurrence}`, its seed identity) |
-| `secondary_mode` | `default` (the default: the engine's copula-linked draws and one shared seasonal chain, the Stochastics default) or `engine-parity` (the Hydrologics drivers' draws, one chain per secondary; whole run only) |
+| `secondary_mode` | `default` (the default: the engine's copula-linked draws and one shared seasonal chain, the Stochastics default) or `engine-parity` (the reference engine drivers' draws, one chain per secondary; whole run only) |
 
 ### 1.1 Copula-linked (`option: copula-linked`, volume-frequency only)
 

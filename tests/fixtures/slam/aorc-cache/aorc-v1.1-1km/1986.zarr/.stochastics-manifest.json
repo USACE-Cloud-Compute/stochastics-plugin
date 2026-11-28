@@ -1,7 +1,7 @@
 {
-  "contract": "pyhydrologics.forcing.chunk-cache",
+  "contract": "stochastics.forcing.chunk-cache",
   "version": "1.0",
-  "source": "https://noaa-nws-aorc-v1-1-1km.s3.amazonaws.com/1981.zarr",
+  "source": "https://noaa-nws-aorc-v1-1-1km.s3.amazonaws.com/1986.zarr",
   "objects": {
     ".zattrs": {
       "size": 2,
@@ -34,76 +34,76 @@
       "sha256": "081227dcb9deaff76ec81f5fdc85a5b3cb1eda3a81bf98101ef784a9a206d19f"
     },
     "APCP_surface/0.0.0": {
-      "size": 1715,
+      "size": 1695,
       "etag": "",
       "last_modified": "",
-      "sha256": "a936967f481b3796bb8a8a0717382f653ff930cb815a5d3e18cbce211d936b8e"
+      "sha256": "1105614e857e7d509ccd0180310e8a75a45e77de8af2f8cd5f0e629a19bfbba3"
     },
     "APCP_surface/0.0.1": {
-      "size": 1683,
+      "size": 1677,
       "etag": "",
       "last_modified": "",
-      "sha256": "402c8d61ad4235ebdc64c5fc13bf6bca0949942b50b5eb8b7462b80cee01d8e2"
+      "sha256": "d356e759c40eeedb49b5032e5990b6fd058f6725573edd1d5fdd36b872d717b3"
     },
     "APCP_surface/0.1.0": {
+      "size": 1712,
+      "etag": "",
+      "last_modified": "",
+      "sha256": "c45e0bef68aac153adf6a7e8ab22ac57a45d50672978c70d4863b5e4a4812a54"
+    },
+    "APCP_surface/0.1.1": {
       "size": 1698,
       "etag": "",
       "last_modified": "",
-      "sha256": "31cfa859d2434440225bf7b5ad931fbf8b99a2239ae445fd5642c5f371c2e11d"
-    },
-    "APCP_surface/0.1.1": {
-      "size": 1700,
-      "etag": "",
-      "last_modified": "",
-      "sha256": "078136cff8a105ffeaf95f71bafcd093fb0c924907803e924f3bbe050e77fbb5"
+      "sha256": "e5fb9630635261b8a01e1ac304e97aa2e96e54145eeb1c68c81e40b7b62d82d7"
     },
     "APCP_surface/1.0.0": {
-      "size": 1678,
+      "size": 1696,
       "etag": "",
       "last_modified": "",
-      "sha256": "79d3ae2f5faaa4a13e728531a5b8acdbf2859a6e7d3beff9d551db6dce07db3c"
+      "sha256": "663cf3fbc4f4a76631333ad792363a1c5150d45f20cc2a2026ee70e644bd9ec2"
     },
     "APCP_surface/1.0.1": {
-      "size": 1720,
+      "size": 1687,
       "etag": "",
       "last_modified": "",
-      "sha256": "9b947c6bdc6551f9cf4f9701e69b437ad5e65250a68500c52cc2e1d986d2ed4f"
+      "sha256": "cebb4c90b1277b2d2927a233f02b8839c83f79384293cab4920d2da63993aa09"
     },
     "APCP_surface/1.1.0": {
-      "size": 1717,
+      "size": 1677,
       "etag": "",
       "last_modified": "",
-      "sha256": "cc3bbe204f3f9654bfd2d5ae00c13c941808b367159126ecf28acef8a3acffc1"
+      "sha256": "34397584ba89b605a46a3ad84f329e867f23733f16ee99ab2f58d0990cc989e6"
     },
     "APCP_surface/1.1.1": {
-      "size": 1716,
+      "size": 1712,
       "etag": "",
       "last_modified": "",
-      "sha256": "33be2b9f580fb5ad3ce8f5eacbb2feae705f5072e91766a088f8e43eda8b54f9"
+      "sha256": "062af913e210598d87e7ded0d3d8bc76f22251b61de4097eca5d6ba4babd2919"
     },
     "APCP_surface/2.0.0": {
-      "size": 1703,
+      "size": 1705,
       "etag": "",
       "last_modified": "",
-      "sha256": "9a4e3497508ab4ee0e57effcf8caf55f874913811052c9d520ef7c6fbe92c3e1"
+      "sha256": "dfb6e8380987557369afe2f4923a9a184a96f4907613b5bb17b3a4b9b6915757"
     },
     "APCP_surface/2.0.1": {
-      "size": 1689,
+      "size": 1714,
       "etag": "",
       "last_modified": "",
-      "sha256": "05cd8e7bb4db9f3cd31f71c4ecdec56de90c69444516212f6b30eaf562dc1e10"
+      "sha256": "635e44696ec5b818cd09aeb678a54f40486679d48eeffb3c94f0fc0aecb1879a"
     },
     "APCP_surface/2.1.0": {
-      "size": 1688,
+      "size": 1701,
       "etag": "",
       "last_modified": "",
-      "sha256": "f09ee3eb3d2d3187e003343cfe7e0a433697f2e74b548db74e18f5279bba8b4a"
+      "sha256": "f580d4ad17aa41230561a9844554888d7931e807e77da9e6983f0708f9e74a14"
     },
     "APCP_surface/2.1.1": {
-      "size": 1706,
+      "size": 1677,
       "etag": "",
       "last_modified": "",
-      "sha256": "cd5361a0c85a3ea6207e08505c277cda8c7f768891670224c13334ab83e2ccca"
+      "sha256": "3f7af3fcac837a961f24a8ef0f1ce36e24c7e13ad7fe8b3bba5d4930a39dbf5d"
     },
     "latitude/.zarray": {
       "size": 231,
@@ -157,19 +157,19 @@
       "size": 116,
       "etag": "",
       "last_modified": "",
-      "sha256": "78b2c505db8fd4148cd3a96d311404223d68e46e81a142cfa0604c7de621ddb6"
+      "sha256": "dc988d180f509ca7a9eb901904af6c407fcd96c94d4e7463df232c61210da4f9"
     },
     "time/1": {
       "size": 116,
       "etag": "",
       "last_modified": "",
-      "sha256": "f189890fe027a22bb9027a15aa70c70bc291cec645a12dd295597901440ccb8b"
+      "sha256": "22c1ba695e93f68933439012f0d957d9f3a110902938e70fe55be7d72e2aca51"
     },
     "time/2": {
       "size": 116,
       "etag": "",
       "last_modified": "",
-      "sha256": "d12c2c86e91ca88a1b331a1977f5eaffa467bd52a4c98b43f562b0a072a70d64"
+      "sha256": "9dc30e0e98a4ae733e41d2ba4d8a9cda236dcd15a427c60266d4197f6d73f299"
     }
   },
   "absent": []
