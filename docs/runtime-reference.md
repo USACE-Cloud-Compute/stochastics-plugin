@@ -82,15 +82,19 @@ and bytes it committed, its wall time and the process's peak memory (`peak_memor
 | `run-study` | Duwamish SOP v2 study (2,186 storms) | 7,566 s | 3.00 GB | 1 process (1.9 vCPU at most, in the normalized catalog) | the bundle, 4.6 GB (1.7 GB of it the source catalog) | the Stochastics study runner that `run-study` calls |
 | `prepare` | Duwamish SOP v2 bundle | 87 s (catalog and kernels) | 2.6 GB (the whole composition's peak) | 1 process | | the Stochastics bundle composer, kernels timed apart (table above) |
 | `sample-events` | Duwamish SOP v1, five events | 17.4 s | | 1 process | the recipe | `run-local` |
+| `prepare` | Duwamish SOP v2 and v2+ bundles | 43.3 to 48.7 s | | 1 process | the prepared kernels | the smoke runs, three arms |
+| `sample-events` | Duwamish SOP v2 naive and v2+ naive, 100 years (4,081 and 4,051 events) | 233.2 s and 395.3 s | | 1 process | the recipe | the smoke runs |
+| `sample-events` | Duwamish SOP v2 importance, 4,081 events | 1,177.3 s | | 1 process | the recipe and its routing view | the smoke run |
 | `sample-events` | Duwamish SOP v2 bundle, 100 years (4,081 events) | 185 s | 2.6 GB (the whole composition's peak) | 1 process | the recipe | the Stochastics bundle composer (table above) |
 | `export-event` | Duwamish SOP v1, one event (`storms-csv`, `hms-grid`, `hms-met`, `dss-precipitation`) | 19 to 28 s | | 1 process | storm DSS about 2.14 MB | `run-local`, five events |
 | `export-event` | Duwamish SOP v1, 1,000 events | 23.6 s an event (2,996 s on 8 processes) | | 8 processes | | the smoke run's batch driver, naive arm |
 | `export-event` | Duwamish SOP v1, 1,000 events | 27.4 s an event (4,588 s on 6 processes) | | 6 processes | | the smoke run's batch driver, importance arm |
 | `export-event` | Duwamish SOP v2, one event (study bundle) | 90 s for a process's first event, 8.0 to 9.2 s after | 2.17 GB | 1 process | | three events in one process |
+| `export-event` | Duwamish SOP v2 importance and v2+ naive, 4,081 and 4,051 events | 9.1 and 10.4 s an event (7,446 s and 8,464 s on 5 processes) | 3.13 GB a process | 5 processes | | the smoke runs' batch driver |
 | `resample-catalog` | | not measured | not measured | | | |
 | `assemble-frequency` | Duwamish SOP v1, five events, one 72-hour peak table | 2.0 s | | 1 process | the curves and diagnostics | `run-local` |
 | hms-runner (kept) | Duwamish SOP v1, 1,000 events | 95.9 s an invocation (HEC-HMS 31.2 s), 161.1 s at most | 2.91 GB a container | 10 containers | simulation DSS about 1.80 MB an event (the five-event run) | the smoke run, naive arm |
-| hms-runner (kept) | Duwamish SOP v2 | pending: the v2 smoke chain | | | | |
+| hms-runner (kept) | Duwamish SOP v2 naive, v2 importance and v2+ naive (4,081, 4,081 and 4,051 events) | 50.1 to 53.8 s an invocation (HEC-HMS 18.5 to 19.1 s), 79.5 s at most; 40,947 s, 42,518 s and 43,608 s a run (staging 2,227 to 2,732 s more) | 2.87 GB a container, 9.3 to 9.9 GB for all five | 5 containers | | the smoke runs |
 
 The v2 export's 2.17 GB holds the study's bundle index, geometry and normal grid once per process and decodes only
 the storms an event places; before that change a v2 worker held 28.9 GB. A process's first v2 event pays a one-off

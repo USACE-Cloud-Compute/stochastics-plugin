@@ -89,7 +89,7 @@
     }
   ],
   "retry_attempts": 2,
-  "job_timeout": 1800,
+  "job_timeout": 3600,
   "tags": {
     "plugin": "stochastics-plugin",
     "action": "sample-events",

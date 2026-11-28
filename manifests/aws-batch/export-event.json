@@ -129,7 +129,7 @@
     },
     {
       "resource_type": "MEMORY",
-      "value": "4096"
+      "value": "6144"
     }
   ]
 }

@@ -17,8 +17,8 @@ and keys are the samples' (the repository fixtures); a study replaces them with 
 | `build-domain` | 2 | 8192 | 7200 | not measured: the plugin manifest's placeholder |
 | `build-catalog` | 2 | 8192 | 14400 | not measured as an action; the study catalog build took 5,073 s at 1.55 GB (Duwamish v2) |
 | `prepare` | 2 | 4096 | 1800 | Duwamish v2 kernels: 87 s, 2.6 GB |
-| `sample-events` | 2 | 4096 | 1800 | Duwamish v2 composition, 100 years: 185 s, 2.6 GB |
-| `export-event` | 2 | 4096 | 1800 | Duwamish v2 event: 90 s first, 8 to 9 s after, 2.17 GB |
+| `sample-events` | 2 | 4096 | 3600 | Duwamish v2 composition, 100 years: 185 s, 2.6 GB; the v2 importance arm 1,177 s |
+| `export-event` | 2 | 6144 | 1800 | Duwamish v2 events: 90 s for a process's first, 8 to 10.4 s after, 3.13 GB at most |
 | `resample-catalog` | 2 | 8192 | 1800 | not measured: the plugin manifest's placeholder |
 | `assemble-frequency` | 2 | 4096 | 1800 | Duwamish v1, five events: 2.0 s |
 | `run-study` | 2 | 6144 | 14400 | Duwamish v2 study: 7,566 s, 3.00 GB |

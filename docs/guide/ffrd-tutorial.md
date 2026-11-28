@@ -118,3 +118,31 @@ hms-runner's layout in place of the runner. It checks that every compute manifes
 schema, that each `payload.json` is the payload its manifest becomes, that the plan's job count is the generator's
 and the fan-in's, and that `storms.csv`, the DSS files, `blocks.json`, `seeds.json` and `failure_elevations` name
 the same events.
+
+## A live run
+
+The five steps ran on cccli with Docker Desktop on Windows on 28 November 2026. The setup was:
+
+- cccli `cccli:stochastics-patched`: cloudcompute-cli `b7cca2a` and cloudcompute `523cd82` with the local patch of
+  `tools/cccli`;
+- the plugin image `stochastics-plugin:local` from this repository's commit with Stochastics `cb7109e`; its
+  `--self-check` passed;
+- moto's S3 server (`motoserver/moto:5.0.28`), seeded by the loop's seeder.
+
+| Step | Jobs | cccli exit | Wall (cccli container) |
+|---|---|---|---|
+| `1-prepare/` | 1, computed | 0 | 9 s |
+| `2-sample-events/` | 1, computed (6 events in 3 slices) | 0 | 20 s |
+| `3-export-run/` | 1, computed | 0 | 8 s |
+| `4-export-event/` | 6, each computed (5 objects, about 142 KB) | 0 | 45 s |
+| `5-assemble-frequency/` | 1, computed | 0 | not timed |
+
+- **The recipe.** Its fingerprint is `0df45b5b8e88d3368e0f32ccbdac386fdf7bb30e6fd95df54ce47f22057d330f`, the same one
+  `tests/test_tutorial.py` computes through `cli.run_payload`.
+- **The store** held 80 objects under `ffrd-tutorial/`, with a checkpoint marker for each of the ten jobs. Among them:
+  - `run-files/storms-csv/storms.csv`, which names `e000001_19800501.dss` to `e000006_19800502.dss`;
+  - `run-files/ffrd-blocks/blocks.json`, `run-files/ffrd-seeds/seeds.json` and the `failure-elevations` files;
+  - each event's `.grid`, `.met`, `.control` and DSS;
+  - `frequency/ffrd-tutorial.curves.parquet`, `.curves.csv` and `.diagnostics.json`.
+- **No hydrologic routing.** hms-runner was not part of this run. Step 5 read six stand-in peak tables, in hms-runner's
+  layout, uploaded to the store beforehand (as the test writes them), so its curves are not hydrologic results.
