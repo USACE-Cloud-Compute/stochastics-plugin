@@ -20,6 +20,7 @@ A termination request (SIGTERM or SIGINT) is never retried.
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import random
@@ -83,37 +84,53 @@ def _retrying(operation: Callable[[], Any], store: str, what: str) -> Any:
     raise AssertionError("unreachable")
 
 
-def _replace_local(source: Path, target: Path) -> None:
-    """Replace atomically, allowing bounded Windows reader sharing conflicts.
+_WINDOWS = os.name == "nt"
+"""Whether the local store runs on Windows, where a file being replaced refuses other opens for an instant."""
 
-    A concurrent checkpoint validator can briefly have the destination open.
-    Windows refuses replacement in that interval; permanent permission errors
-    still escape after at most 150 ms. POSIX errors are never retried here.
+
+def _sharing_conflict(error: PermissionError) -> bool:
+    """Whether a permission error is Windows refusing a file another thread is replacing or reading.
+
+    ``os.replace`` (``MoveFileExW``) reports it as winerror 5, 32 or 33; an open through the C runtime (``open``,
+    ``Path.read_bytes``, ``shutil.copyfile``) as errno 13 with no winerror. Never on POSIX.
+    """
+    if not _WINDOWS:
+        return False
+    winerror = getattr(error, "winerror", None)
+    return winerror in (5, 32, 33) or (winerror is None and error.errno == errno.EACCES)
+
+
+def _sharing_retried(operation: Callable[[], Any]) -> Any:
+    """Run a local file operation, retrying Windows sharing conflicts for at most 150 ms.
+
+    Permanent permission errors still escape after the fifth attempt; other errors, and every POSIX error, escape at
+    once.
     """
     for attempt in range(5):
         try:
-            os.replace(source, target)
-            return
+            return operation()
         except PermissionError as error:
-            if getattr(error, "winerror", None) not in (5, 32, 33) or attempt == 4:
-                raise
-            time.sleep(0.01 * 2**attempt)
-
-
-def _read_local(path: Path) -> bytes:
-    """Read a local object, allowing bounded Windows sharing conflicts with a concurrent replacement.
-
-    A publisher replacing the object (``_replace_local``) briefly holds it; Windows refuses the open in that
-    interval. Permanent permission errors still escape after at most 150 ms; POSIX errors are never retried here.
-    """
-    for attempt in range(5):
-        try:
-            return path.read_bytes()
-        except PermissionError as error:
-            if getattr(error, "winerror", None) not in (5, 32, 33) or attempt == 4:
+            if not _sharing_conflict(error) or attempt == 4:
                 raise
             time.sleep(0.01 * 2**attempt)
     raise AssertionError("unreachable")
+
+
+def _replace_local(source: Path, target: Path) -> None:
+    """Replace atomically, allowing bounded Windows reader sharing conflicts (``_sharing_retried``).
+
+    A concurrent checkpoint validator can briefly have the destination open, and Windows refuses replacement in that
+    interval.
+    """
+    _sharing_retried(lambda: os.replace(source, target))
+
+
+def _read_local(path: Path) -> bytes | None:
+    """Read a local object, waiting out a concurrent replacement; None when it was deleted before the open."""
+    try:
+        return _sharing_retried(path.read_bytes)
+    except FileNotFoundError:
+        return None
 
 
 def check_key(key: str) -> str:
@@ -351,7 +368,7 @@ class LocalDirectoryStore:
         if not source.is_file():
             raise InputError(f"Object {key!r} is absent from store {self.name!r}.")
         local.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, local)
+        _sharing_retried(lambda: shutil.copyfile(source, local))
 
     def read_bytes(self, key: str) -> bytes | None:
         """Return an object's bytes, or None when it is absent.
