@@ -1,7 +1,7 @@
 {
-  "contract": "pyhydrologics.forcing.chunk-cache",
+  "contract": "stochastics.forcing.chunk-cache",
   "version": "1.0",
-  "source": "https://noaa-nws-aorc-v1-1-1km.s3.amazonaws.com/1980.zarr",
+  "source": "https://noaa-nws-aorc-v1-1-1km.s3.amazonaws.com/1981.zarr",
   "objects": {
     ".zattrs": {
       "size": 2,
@@ -34,76 +34,76 @@
       "sha256": "081227dcb9deaff76ec81f5fdc85a5b3cb1eda3a81bf98101ef784a9a206d19f"
     },
     "APCP_surface/0.0.0": {
-      "size": 1733,
+      "size": 1715,
       "etag": "",
       "last_modified": "",
-      "sha256": "9e4392add8eb9d28798b4e024e5a0b69f1b47540d33ff4b77e8d5e83db7d3fab"
+      "sha256": "a936967f481b3796bb8a8a0717382f653ff930cb815a5d3e18cbce211d936b8e"
     },
     "APCP_surface/0.0.1": {
-      "size": 1688,
+      "size": 1683,
       "etag": "",
       "last_modified": "",
-      "sha256": "73518529183c5783c31df540fa07f0cddffffbe2e80e5bc163ab2fcaeb37f174"
+      "sha256": "402c8d61ad4235ebdc64c5fc13bf6bca0949942b50b5eb8b7462b80cee01d8e2"
     },
     "APCP_surface/0.1.0": {
-      "size": 1686,
-      "etag": "",
-      "last_modified": "",
-      "sha256": "a36ce0d59893299ab258233d1e8065aa40428d77de82ef5420842319626a6752"
-    },
-    "APCP_surface/0.1.1": {
-      "size": 1702,
-      "etag": "",
-      "last_modified": "",
-      "sha256": "c2bfc17d0df6da3883435a9ab158fd71f9c2244e9853d553dbd68f3de846109e"
-    },
-    "APCP_surface/1.0.0": {
-      "size": 1691,
-      "etag": "",
-      "last_modified": "",
-      "sha256": "74c79485d3dd71e9f3a5010ec51fb9a1b8f4358d1a61aed54ed6f9e42e2bc1ae"
-    },
-    "APCP_surface/1.0.1": {
-      "size": 1707,
-      "etag": "",
-      "last_modified": "",
-      "sha256": "bc744d29d8d71105834fa596e9b05ad731ea4fdb09d89d54cfd83d408bd482aa"
-    },
-    "APCP_surface/1.1.0": {
       "size": 1698,
       "etag": "",
       "last_modified": "",
-      "sha256": "c81676d422e2c88dbb8b71dbcafb3f990c3c052b1900ae9a142bde19811d434a"
+      "sha256": "31cfa859d2434440225bf7b5ad931fbf8b99a2239ae445fd5642c5f371c2e11d"
     },
-    "APCP_surface/1.1.1": {
+    "APCP_surface/0.1.1": {
       "size": 1700,
       "etag": "",
       "last_modified": "",
-      "sha256": "76670fd5906a00ef044bb1daefe29140f9daccd178426969c8560949f706b168"
+      "sha256": "078136cff8a105ffeaf95f71bafcd093fb0c924907803e924f3bbe050e77fbb5"
+    },
+    "APCP_surface/1.0.0": {
+      "size": 1678,
+      "etag": "",
+      "last_modified": "",
+      "sha256": "79d3ae2f5faaa4a13e728531a5b8acdbf2859a6e7d3beff9d551db6dce07db3c"
+    },
+    "APCP_surface/1.0.1": {
+      "size": 1720,
+      "etag": "",
+      "last_modified": "",
+      "sha256": "9b947c6bdc6551f9cf4f9701e69b437ad5e65250a68500c52cc2e1d986d2ed4f"
+    },
+    "APCP_surface/1.1.0": {
+      "size": 1717,
+      "etag": "",
+      "last_modified": "",
+      "sha256": "cc3bbe204f3f9654bfd2d5ae00c13c941808b367159126ecf28acef8a3acffc1"
+    },
+    "APCP_surface/1.1.1": {
+      "size": 1716,
+      "etag": "",
+      "last_modified": "",
+      "sha256": "33be2b9f580fb5ad3ce8f5eacbb2feae705f5072e91766a088f8e43eda8b54f9"
     },
     "APCP_surface/2.0.0": {
-      "size": 1685,
+      "size": 1703,
       "etag": "",
       "last_modified": "",
-      "sha256": "339371438029f7eae2a99e370c4906000e25ff2e1ddc0bd8d14ecfcb33a2a185"
+      "sha256": "9a4e3497508ab4ee0e57effcf8caf55f874913811052c9d520ef7c6fbe92c3e1"
     },
     "APCP_surface/2.0.1": {
-      "size": 1702,
+      "size": 1689,
       "etag": "",
       "last_modified": "",
-      "sha256": "b845ea2b9292bacfa8449c026f1efc255d90ed54918dde7d8e47ca76cc0ddcd5"
+      "sha256": "05cd8e7bb4db9f3cd31f71c4ecdec56de90c69444516212f6b30eaf562dc1e10"
     },
     "APCP_surface/2.1.0": {
-      "size": 1702,
+      "size": 1688,
       "etag": "",
       "last_modified": "",
-      "sha256": "936f02347817e3b6a1145838091a50ada85d5a2b3ab2be2c51655b187086e012"
+      "sha256": "f09ee3eb3d2d3187e003343cfe7e0a433697f2e74b548db74e18f5279bba8b4a"
     },
     "APCP_surface/2.1.1": {
-      "size": 1690,
+      "size": 1706,
       "etag": "",
       "last_modified": "",
-      "sha256": "5133c06655279ea715d09545c8776efb5e20163473d7bbb37c1088071244c075"
+      "sha256": "cd5361a0c85a3ea6207e08505c277cda8c7f768891670224c13334ab83e2ccca"
     },
     "latitude/.zarray": {
       "size": 231,
@@ -157,19 +157,19 @@
       "size": 116,
       "etag": "",
       "last_modified": "",
-      "sha256": "a4e9ba249c89d9d269a2d3e1f32162eebedd8e6fec625106c49217a8eda04593"
+      "sha256": "78b2c505db8fd4148cd3a96d311404223d68e46e81a142cfa0604c7de621ddb6"
     },
     "time/1": {
       "size": 116,
       "etag": "",
       "last_modified": "",
-      "sha256": "d9b5956acbfa8afb4d3653fc00924710132dc532f20d93bb65558a3b8a8eb46f"
+      "sha256": "f189890fe027a22bb9027a15aa70c70bc291cec645a12dd295597901440ccb8b"
     },
     "time/2": {
-      "size": 117,
+      "size": 116,
       "etag": "",
       "last_modified": "",
-      "sha256": "c1dcc467648e524a845578951ff9d29f717a7c0c37c6777ac5651cd808812c01"
+      "sha256": "d12c2c86e91ca88a1b331a1977f5eaffa467bd52a4c98b43f562b0a072a70d64"
     }
   },
   "absent": []

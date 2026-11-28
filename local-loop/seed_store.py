@@ -70,7 +70,7 @@ def ensure_bucket(s3, bucket: str) -> None:
 MIRROR_STORE = "aorc-cache/aorc-v1.1-1km/1980.zarr"
 """The fixture store's objects inside the committed chunk cache (the cache keeps each object's bytes verbatim)."""
 
-CACHE_BOOKKEEPING = (".pyhydrologics-manifest.json",)
+CACHE_BOOKKEEPING = (".stochastics-manifest.json",)
 
 
 def seed_mirror() -> None:

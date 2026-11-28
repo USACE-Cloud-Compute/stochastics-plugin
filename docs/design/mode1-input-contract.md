@@ -73,7 +73,7 @@ for a holder that keeps the prepared flows). `assemble-frequency` assembles the 
 stratified measure. `export-event` writes an event's inflow for HEC-HMS (section 6).
 
 Scientific validation of the recipes is out of scope: the tests compare every recipe with the direct Stochastics
-calls (`tests/test_mode1.py`), which reproduce the Hydrologics driver's draws.
+calls (`tests/test_mode1.py`), which reproduce the reference engine driver's draws.
 
 ## 6. Export of an event's inflow (`export-event`, `volume-hydrograph`)
 

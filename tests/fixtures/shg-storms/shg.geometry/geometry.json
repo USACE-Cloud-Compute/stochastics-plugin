@@ -1,11 +1,11 @@
 {
   "arrays_sha256": "ff311f7df5f68e28e1cce10e66db3ea7e4432bded65ec05160b617fd07dfda64",
-  "contract": "pyhydrologics.forcing.scan-geometry",
+  "contract": "stochastics.forcing.scan-geometry",
   "domain": {
     "name": "transposition-domain.geojson",
     "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
   },
-  "fingerprint": "5dea57c5984ba5304e3599abbf26889b2914e1fb7d6be8af9540d0e7509e4b8c",
+  "fingerprint": "bda1038ee4c94df5cf709e5687da91e167bc9e755ab4547e5c52b36d4be7aa24",
   "grid": {
     "columns": 12,
     "crs": "EPSG:4326",

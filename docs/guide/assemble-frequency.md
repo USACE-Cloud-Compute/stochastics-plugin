@@ -183,5 +183,5 @@ on a few weighted events, whatever its standard error says.
 
 A curve is the frequency the model and the sampling design imply, with its simulation error. The standard errors
 are Monte Carlo error at fixed model parameters; knowledge uncertainty enters only through `FullUncertainty`
-realizations and the optional Beta limits. The methods are verified by parity with the Hydrologics reference
+realizations and the optional Beta limits. The methods are verified by parity with the reference
 implementation and by known-truth Monte Carlo tests; their scientific validation on real basins is unqualified.

@@ -39,7 +39,7 @@ BASELINE = Path(__file__).with_name("public_tree_baseline.json")
 """The listing-mode baseline: file path to the number of times it still carries the term."""
 
 ALLOWED: dict[str, str] = {
-    "tests/public_tree_baseline.json": "the listing-mode baseline names the files that still carry the term",
+    "src/stochastics_plugin/_earlier_identifiers.py": "the payload values an earlier version accepted, still read",
 }
 """Paths (a file, or a folder ending in ``/``) that keep the term on purpose, each with its one-line reason."""
 
@@ -140,5 +140,8 @@ if __name__ == "__main__":
         risen = {p: c for p, c in new.items() if c > old.get(p, 0)}
         if risen:
             sys.exit(f"refusing to raise the baseline: {sorted(risen)}")
-    BASELINE.write_text(json.dumps(dict(sorted(new.items())), indent=1) + "\n", encoding="utf-8", newline="\n")
+    if new:
+        BASELINE.write_text(json.dumps(dict(sorted(new.items())), indent=1) + "\n", encoding="utf-8", newline="\n")
+    else:
+        BASELINE.unlink(missing_ok=True)
     print(f"{BASELINE.name}: {len(new)} files, {sum(new.values())} occurrences")

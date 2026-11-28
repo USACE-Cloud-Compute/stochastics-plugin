@@ -184,7 +184,7 @@ def test_build_catalog_writes_the_stormhub_tree_of_its_catalog(built, tmp_path: 
     geometry, coordinates = _stac_geometry()
     blob = stac.ExportFile(key="catalog_blob", path=store / CATALOG / "shg.catalog", href="../../shg.catalog",
                            media_type="application/octet-stream", title="shg.catalog",
-                           description="The storm catalog blob (pyhydrologics.forcing.catalog-blob) the items "
+                           description="The storm catalog blob (stochastics.forcing.catalog-blob) the items "
                                        "describe.")
     expected = tmp_path / "expected"
     stac.write_storm_catalog(

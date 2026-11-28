@@ -1,6 +1,6 @@
 # Storm catalog: `build-catalog`
 
-`build-catalog` builds the storm catalog blob (contract `pyhydrologics.forcing.catalog-blob`) that every
+`build-catalog` builds the storm catalog blob (contract `stochastics.forcing.catalog-blob`) that every
 storm-transposition step reads.
 
 | `catalog_source` | Stochastics calls | What happens |
