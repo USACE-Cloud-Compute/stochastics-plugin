@@ -8,7 +8,7 @@ behind it, each with its reason.
 References:
 
 - Stochastics, for the Mode 2 generator, its inputs and the recipe slices of a cloud-compute (CC) run.
-- The Stochastics split design, sections 5, 6, 9.3 and 9.4.
+- The Stochastics data contracts (`docs/contracts.md` of Stochastics), Sections 30 to 33 and 41.
 
 ## 1. What the generator needs
 
@@ -86,7 +86,7 @@ would be repeated in every CC event.
 | Full archive (recommended when `export-event` runs in the same study) | `storm_patterns` (file) | `stochastics.patterns` 1.0 (section 33) | `stochastics.contracts.PatternsArchive.read` (recomputes the summary from `prepared.npy`), then `.prepared` | `grid` = `prepared.grid`, `units` = `prepared.units`, `patterns` = `prepared.summary` |
 | Summary only (light; enough for `sample-events`) | `pattern_summary` (directory) and `forcing_units` (directory) | `stochastics.pattern-summary` 1.0 (section 32.2) and `stochastics.forcing-units` 1.0 (section 32.1) | `ForcingUnitsDocument.read`, `PatternSummaryDocument.read(..., units=...)`, `PatternSummaryDocument.check_units` | the `grid` both documents name, the units table, the summary table |
 
-The pattern summary is the split design's section 5.3 table. It carries:
+The pattern summary is the `stochastics.pattern-summary` 1.0 table (Stochastics contracts Section 32). It carries:
 
 - `weight` and `eligible_months`, which feed the month pools;
 - `peak_value` and `peak_start_step`, which give the scale factor.
