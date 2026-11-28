@@ -213,11 +213,30 @@ def precheck(attributes: dict[str, Any]) -> None:
         run_event_numbers(a)
 
 
-def _measure(attributes: dict[str, Any], weight_scope: str) -> Any:
-    """The measure the attributes and the table's weight scope select."""
+def _unequal_stratum_weights(table: Any) -> bool:
+    """Whether a stratum of a realization holds rows of unequal weight (an importance-sampled fixed quota)."""
+    weights = np.asarray(table.weight, dtype=np.float64)
+    keys = np.stack([np.asarray(table.realization_id, dtype=np.int64), np.asarray(table.stratum_id, dtype=np.int64)])
+    _, group = np.unique(keys, axis=1, return_inverse=True)
+    group = group.ravel()
+    high = np.full(group.max(initial=-1) + 1, -np.inf)
+    low = np.full(high.size, np.inf)
+    np.maximum.at(high, group, weights)
+    np.minimum.at(low, group, weights)
+    return bool(np.any(high > low))
+
+
+def _measure(attributes: dict[str, Any], table: Any) -> Any:
+    """The measure the attributes and the table's weight scope select.
+
+    The stratified measure takes its rows' sample variance (``weighted_errors``) when a stratum holds rows of unequal
+    weight, as a site-mixture recipe's importance ratios are; the binomial form of equal weights would read such a
+    run's standard errors as a naive run's. With equal weights in every stratum the binomial form is kept.
+    """
     from stochastics.postprocess import measures
 
     a = attributes
+    weight_scope = table.weight_scope
     name = a["measure"]
     if name == "auto":
         name = {"fixed-quota-event": "stratified-annual", "iid-event": "poisson-events"}.get(weight_scope,
@@ -228,7 +247,8 @@ def _measure(attributes: dict[str, Any], weight_scope: str) -> Any:
                 raise ConfigurationError(f"A {weight_scope} table is read by the stratified measure, which takes "
                                          "no normalization; set measure explicitly.")
             return measures.StratifiedAnnual(missing_event_policy=a["missing_event_policy"],
-                                             is_logarithmic=bool(a["log_levels"]))
+                                             is_logarithmic=bool(a["log_levels"]),
+                                             weighted_errors=_unequal_stratum_weights(table))
         if name == "poisson-events":
             return measures.PoissonEvents(normalization=a["normalization"], is_logarithmic=bool(a["log_levels"]))
         return measures.AnnualMaximum(positions=a.get("plotting_positions", "weibull"),
@@ -657,7 +677,7 @@ def run(context: ActionContext) -> None:
         raise ConfigurationError(f"distribution_percentiles summarize a {SINGLE_QUANTILE} run; this recipe is "
                                  f"{recipe.manifest.design}, read as frequency curves.")
     table = _event_table(context, recipe, responses, record, index)
-    measure = _measure(a, table.weight_scope)
+    measure = _measure(a, table)
     grids = _grids(a)
     targets = list(a["targets"]) if "targets" in a else list(table.targets)
 

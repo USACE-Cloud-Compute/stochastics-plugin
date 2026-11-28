@@ -174,3 +174,12 @@ All notable changes to `stochastics-plugin` are recorded here.
   reads.
 - The error of an S3 403 names each cause S3 does not tell apart: no `s3:ListBucket` (a missing key answered with
   403), invalid or expired credentials, or a KMS key policy or bucket policy that denies the access.
+
+### Fixed
+
+- **`assemble-frequency` reads an importance-weighted fixed quota with its stratum's sample variance.** When a
+  stratum holds rows of unequal weight (a site-mixture recipe's importance weights), the stratified measure takes
+  `weighted_errors`; the binomial form of equal weights it used before reported a naive run's standard errors for
+  such a run (a 100-year importance smoke run read SE / AEP 0.29, 0.70 and 0.99 at AEP 0.1, 0.02 and 0.01, the
+  100-year binomial value). The curves' levels and AEPs are unchanged; equal weights in every stratum keep the
+  binomial form, so naive runs are unchanged.
