@@ -63,11 +63,11 @@ All notable changes to `stochastics-plugin` are recorded here.
   fragility capacities), `export-event` from the whole recipe (`storms.csv`, `blocks.json`, `seeds.json`,
   `failure_elevations`) and per event job (the `.grid`, `.met`, `.control` and DSS), then `assemble-frequency`
   after the kept runners. Each step folder holds its cccli compute file, compute manifest and payload; a test runs
-  the plugin steps end to end.
+  the plugin steps end to end, and a live run on the patched cccli with local Docker and moto is recorded in the guide.
 - **The guide index** links both pages, and shows the study-bundle chain (`run-study`, `prepare`,
   `sample-events`, `export-event`) and the FFRD files the kept runners read.
 - **The measured resource table** (`docs/runtime-reference.md`): wall time, peak memory, workers and bytes per
-  action and size, from the Duwamish runs, with a row left for the SOP v2 HEC-HMS figures. Each action's last run
+  action and size, from the Duwamish SOP v1, v2 and v2+ runs, the kept hms-runner included. Each action's last run
   record now also states the bytes it committed and the process's peak memory.
 - **`docs/stubs.md`** lists the Mode 2 gage formats (`hms-gage-dss`, `hms-specified-hyetograph`) and the
   run-wide attributes `storm_naming`, `grid_scope`, `numbering` and `temperature_source`, with the route's
