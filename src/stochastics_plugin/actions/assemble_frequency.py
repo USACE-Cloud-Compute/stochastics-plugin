@@ -213,11 +213,48 @@ def precheck(attributes: dict[str, Any]) -> None:
         run_event_numbers(a)
 
 
-def _measure(attributes: dict[str, Any], weight_scope: str) -> Any:
-    """The measure the attributes and the table's weight scope select."""
+def _stratum_error_form(table: Any) -> bool | str:
+    """The ``weighted_errors`` of a table's stratified read.
+
+    False (the binomial form) when every stratum of a realization holds binned rows of equal weight (within a
+    relative 1e-12); otherwise ``"self-normalized"`` (the linearized ratio variance) for rows self-normalized to their
+    stratum mass, as a site-mixture recipe's are, and the sample-variance form (True) for any other weighting. Only
+    the rows the kernel bins count: routed, missing and skipped-draw rows in a stratum (``stratum_id >= 0``).
+    """
+    from stochastics.postprocess import survival
+
+    channel = np.asarray(table.channel)
+    channel = channel[:, 0] if channel.ndim == 2 else channel
+    stratum = np.asarray(table.stratum_id, dtype=np.int64)
+    binned = np.isin(channel, (survival.CHANNEL_ROUTED, survival.CHANNEL_MISSING, survival.CHANNEL_SKIPPED_DRAW))
+    binned &= stratum >= 0
+    if not bool(binned.any()):
+        return False
+    weights = np.asarray(table.weight, dtype=np.float64)[binned]
+    keys = np.stack([np.asarray(table.realization_id, dtype=np.int64)[binned], stratum[binned]])
+    _, group = np.unique(keys, axis=1, return_inverse=True)
+    group = group.ravel()
+    high = np.full(int(group.max()) + 1, -np.inf)
+    low = np.full(high.size, np.inf)
+    np.maximum.at(high, group, weights)
+    np.minimum.at(low, group, weights)
+    if not bool(np.any(high - low > 1e-12 * high)):
+        return False
+    return "self-normalized" if table.normalization == "self-normalized-within-stratum" else True
+
+
+def _measure(attributes: dict[str, Any], table: Any) -> Any:
+    """The measure the attributes and the table's weight scope select.
+
+    The stratified measure reads the error of unequal row weights in a stratum (``weighted_errors``, chosen by
+    ``_stratum_error_form``): a site-mixture recipe's self-normalized importance weights take the linearized ratio
+    variance; the binomial form of equal weights would read such a run's standard errors as a naive run's. With
+    equal weights in every stratum the binomial form is kept.
+    """
     from stochastics.postprocess import measures
 
     a = attributes
+    weight_scope = table.weight_scope
     name = a["measure"]
     if name == "auto":
         name = {"fixed-quota-event": "stratified-annual", "iid-event": "poisson-events"}.get(weight_scope,
@@ -228,7 +265,8 @@ def _measure(attributes: dict[str, Any], weight_scope: str) -> Any:
                 raise ConfigurationError(f"A {weight_scope} table is read by the stratified measure, which takes "
                                          "no normalization; set measure explicitly.")
             return measures.StratifiedAnnual(missing_event_policy=a["missing_event_policy"],
-                                             is_logarithmic=bool(a["log_levels"]))
+                                             is_logarithmic=bool(a["log_levels"]),
+                                             weighted_errors=_stratum_error_form(table))
         if name == "poisson-events":
             return measures.PoissonEvents(normalization=a["normalization"], is_logarithmic=bool(a["log_levels"]))
         return measures.AnnualMaximum(positions=a.get("plotting_positions", "weibull"),
@@ -657,7 +695,7 @@ def run(context: ActionContext) -> None:
         raise ConfigurationError(f"distribution_percentiles summarize a {SINGLE_QUANTILE} run; this recipe is "
                                  f"{recipe.manifest.design}, read as frequency curves.")
     table = _event_table(context, recipe, responses, record, index)
-    measure = _measure(a, table.weight_scope)
+    measure = _measure(a, table)
     grids = _grids(a)
     targets = list(a["targets"]) if "targets" in a else list(table.targets)
 
