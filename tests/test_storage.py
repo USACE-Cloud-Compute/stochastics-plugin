@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import io
+import os
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -63,6 +67,7 @@ def test_local_replace_retries_windows_reader_conflict(tmp_path: Path, monkeypat
             raise error
         replace(source, target)
 
+    monkeypatch.setattr(storage, "_WINDOWS", True)
     monkeypatch.setattr(storage.os, "replace", transient)
     store.promote("source", "target")
     assert len(calls) == 2
@@ -82,12 +87,114 @@ def test_local_replace_permission_failure_is_bounded(tmp_path: Path, monkeypatch
         calls.append((source, target))
         raise error
 
+    monkeypatch.setattr(storage, "_WINDOWS", True)
     monkeypatch.setattr(storage.os, "replace", denied)
     monkeypatch.setattr(storage.time, "sleep", lambda seconds: None)
     with pytest.raises(PermissionError, match="permanent failure"):
         store.promote("source", "target")
     assert len(calls) == expected_calls
     assert (tmp_path / "source").read_bytes() == b"result"
+
+
+def _sharing_error() -> PermissionError:
+    """The error a Windows open raises while another thread replaces the file: errno 13 and no winerror."""
+    return PermissionError(errno.EACCES, "Permission denied")
+
+
+@pytest.mark.parametrize("operation", ["read_bytes", "download"])
+def test_local_reads_retry_a_windows_sharing_conflict(tmp_path: Path, monkeypatch, operation: str) -> None:
+    # A concurrent publisher replacing the object holds it for an instant, and the C runtime's open refuses it with
+    # errno 13 and no winerror (the plugin suite's test_same_run_concurrent_publishers_do_not_share_temporary_objects
+    # failed on it once).
+    store = LocalDirectoryStore("test", tmp_path / "store")
+    store.write_bytes("target", b"result")
+    calls = []
+    real = {"read_bytes": Path.read_bytes, "download": storage.shutil.copyfile}[operation]
+
+    def transient(*arguments):
+        calls.append(arguments)
+        if len(calls) == 1:
+            raise _sharing_error()
+        return real(*arguments)
+
+    monkeypatch.setattr(storage, "_WINDOWS", True)
+    monkeypatch.setattr(storage.time, "sleep", lambda seconds: None)
+    if operation == "read_bytes":
+        monkeypatch.setattr(storage.Path, "read_bytes", transient)
+        assert store.read_bytes("target") == b"result"
+    else:
+        monkeypatch.setattr(storage.shutil, "copyfile", transient)
+        store.download("target", tmp_path / "copy")
+        assert (tmp_path / "copy").read_bytes() == b"result"
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("windows, error, expected_calls", [
+    (True, _sharing_error(), 5),
+    (False, _sharing_error(), 1),
+    (True, PermissionError(errno.EPERM, "Operation not permitted"), 1),
+])
+def test_local_read_permission_failure_is_bounded(tmp_path: Path, monkeypatch, windows, error, expected_calls) -> None:
+    store = LocalDirectoryStore("test", tmp_path)
+    (tmp_path / "target").write_bytes(b"result")
+    calls = []
+
+    def denied(path):
+        calls.append(path)
+        raise error
+
+    monkeypatch.setattr(storage, "_WINDOWS", windows)
+    monkeypatch.setattr(storage.Path, "read_bytes", denied)
+    monkeypatch.setattr(storage.time, "sleep", lambda seconds: None)
+    with pytest.raises(PermissionError):
+        store.read_bytes("target")
+    assert len(calls) == expected_calls
+
+
+def test_an_object_deleted_before_its_read_is_absent(tmp_path: Path, monkeypatch) -> None:
+    # Another publisher can delete a marker between the existence check and the open.
+    store = LocalDirectoryStore("test", tmp_path)
+    (tmp_path / "target").write_bytes(b"result")
+
+    def gone(path):
+        raise FileNotFoundError(errno.ENOENT, "No such file", str(path))
+
+    monkeypatch.setattr(storage.Path, "read_bytes", gone)
+    assert store.read_bytes("target") is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the sharing conflict is a Windows behavior")
+def test_reads_during_concurrent_replacements_never_fail(tmp_path: Path) -> None:
+    # Real threads: two publishers replace one object while two readers read it, for one second.
+    store = LocalDirectoryStore("test", tmp_path)
+    store.write_bytes("k", b"0" * 4096)
+    stop = threading.Event()
+    failures: list[BaseException] = []
+
+    def publish(mark: bytes) -> None:
+        while not stop.is_set():
+            try:
+                store.write_bytes("k", mark * 4096)
+            except PermissionError:
+                pass  # the writer's own bound; this test is about the readers
+
+    def read() -> None:
+        while not stop.is_set():
+            try:
+                data = store.read_bytes("k")
+                assert data is not None and len(data) == 4096
+            except BaseException as error:  # noqa: BLE001 - every reader failure is the finding
+                failures.append(error)
+
+    threads = [threading.Thread(target=publish, args=(m,)) for m in (b"a", b"b")]
+    threads += [threading.Thread(target=read) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    time.sleep(1.0)
+    stop.set()
+    for thread in threads:
+        thread.join()
+    assert failures == []
 
 
 @pytest.mark.parametrize("operation", ["upload", "write_bytes"])

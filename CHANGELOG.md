@@ -188,3 +188,12 @@ All notable changes to `stochastics-plugin` are recorded here.
   (a 100-year importance smoke run read SE / AEP 0.29, 0.70 and 0.99 at AEP 0.1, 0.02 and 0.01, the 100-year
   binomial value). The curves' levels and AEPs are unchanged; weights within a relative 1e-12 count as equal, so
   naive runs are unchanged. Needs Stochastics with `weighted_errors="self-normalized"` (USACE-RMC/Stochastics#49).
+- **Local store reads wait out a concurrent replacement on Windows.** `LocalDirectoryStore.read_bytes` and
+  `download` retry the sharing conflict a publisher's atomic replacement causes for at most 150 ms, as the
+  replacement itself already did. An open through the C runtime reports it as errno 13 with no winerror, which
+  `os.replace` reports as winerror 5, 32 or 33; both count, on Windows only. A checkpoint validator reading the
+  marker while another publisher replaced it failed with `PermissionError`
+  (`test_same_run_concurrent_publishers_do_not_share_temporary_objects`, once in about seven runs; two writers
+  against two readers failed 22 to 47 reads a run before, none after). An object deleted between the existence check
+  and the read is absent (`read_bytes` returns None). Other permission errors and every POSIX error are not
+  retried.
