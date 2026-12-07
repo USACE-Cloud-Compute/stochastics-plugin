@@ -84,6 +84,7 @@ COPY --chown=stochastics:stochastics scripts /home/stochastics/plugin/scripts
 COPY --chown=stochastics:stochastics src /home/stochastics/plugin/src
 COPY --chown=stochastics:stochastics local-loop /home/stochastics/plugin/local-loop
 COPY --chown=stochastics:stochastics tools /home/stochastics/plugin/tools
+COPY --chown=stochastics:stochastics tutorials /home/stochastics/plugin/tutorials
 COPY --chown=stochastics:stochastics constraints /home/stochastics/plugin/constraints
 COPY --chown=stochastics:stochastics .github /home/stochastics/plugin/.github
 COPY --chown=stochastics:stochastics README.md LICENSE Dockerfile .gitignore CHANGELOG.md CITATION.cff /home/stochastics/plugin/
