@@ -12,7 +12,10 @@ environment and git attribute files) and refuses:
 * planning vocabulary (program plan, workstream, cut-over, orchestrator, numbered waves and rounds);
 * decision-log phrasing ("owner decision", "owner answer", "owner-accepted", "(owner, ..."), which records who
   decided instead of why the code is as it is;
-* names of AI assistants or their tooling, and "AI-generated" markers;
+* names of AI assistants or their tooling, "AI-generated" markers and references to AI agents (the README's "Use of
+  AI tools" section names the assistant on purpose);
+* work-log narration (review fixes, numbered sessions or lanes, an owner's rules, dated retirements, sprint and
+  phase labels), which records how the work went instead of what the code does;
 * narration that describes the plugin or the package relative to the code it was derived from ("the oracle",
   "the port", "engine-bound");
 * absolute Windows paths (``C:\\`` or ``C:/``), which name one machine;
@@ -66,6 +69,14 @@ LABELS: dict[str, re.Pattern[str]] = {
     "working record": re.compile(
         r"\bBACKLOG\b|\bPROGRESS\.md\b|\bNEXT-SESSION\b|\bWEEKLY-PLAN\b|\bHydro-Program\b"
         r"|(?i:\bhand-?(?:over|off) notes?\b|\bwork(?:ing)? log\b)"),
+    "work-log narration": re.compile(
+        r"(?i)\breview fix(?:es)?\b|\blanes? \d+\b|\bsessions? \d+\b"
+        r"|\bthe (?:owner|maintainers?) (?:ruled|said|asked)\b|\bowner(?:'s)? (?:rule|rules|guidance)\b"
+        r"|\bguidance of 20\d\d|\bamendment of 20\d\d|\bruling \d+\b"
+        r"|\bdocs/superpowers/|(?-i:\bsprint\b)|\brelease sprint\b|\bpkg-(?:perf|study|docs|modes|release|legacy)\b"
+        r"|\b(?:retired|removed|adopted|amended|ruled)\s+\(?(?:on\s+)?20\d\d-\d\d-\d\d|(?-i:\bPhase [A-H]\b)"),
+    "agent reference": re.compile(
+        r"(?i)\b(?:AI|coding|LLM|autonomous)\s+agents?\b|\bsub-?agents?\b|\bLLMs?\b|(?-i:\bAnthropic\b)"),
 }
 """Labels refused anywhere in scanned text."""
 
@@ -87,6 +98,10 @@ ALLOWED: dict[tuple[str, str], str] = {
         "Ignore rules must name the local tooling paths they exclude from version control.",
     (".gitignore", "copilot"):
         "Ignore rules must name the local tooling paths they exclude from version control.",
+    ("README.md", "Claude"):
+        "The \"Use of AI tools\" section discloses the assistant the code was developed with.",
+    ("README.md", "Anthropic"):
+        "The \"Use of AI tools\" section discloses the assistant the code was developed with.",
     ("tools/cccli/upstream-reports/cloudcompute.md", "s:\\"):
         "The unchanged upstream diff contains the Go format string %s followed by a colon and newline escape.",
 }
@@ -198,6 +213,20 @@ def test_public_text_cites_no_internal_labels() -> None:
     ("--repository C:/GIT/Stochastics", "Windows path"),
     ("recorded in BACKLOG.md", "working record"),
     ("see the hand-over note", "working record"),
+    ("# --- review fixes ---", "work-log narration"),
+    ("stopped in lane 16", "work-log narration"),
+    ("(session 2's stage-2 smoke)", "work-log narration"),
+    ("the owner ruled it out", "work-log narration"),
+    ("(owner guidance of 2026-11-14)", "work-log narration"),
+    ("(ruling 5)", "work-log narration"),
+    ("(pkg-perf run 1)", "work-log narration"),
+    ("in the release sprint", "work-log narration"),
+    ("adopted 2026-11-17", "work-log narration"),
+    ("the Phase C cards", "work-log narration"),
+    ("written by coding agents", "agent reference"),
+    ("a subagent reviewed it", "agent reference"),
+    ("an LLM wrote it", "agent reference"),
+    ("with Anthropic tools", "agent reference"),
 ])
 def test_patterns_catch_known_labels(sample: str, kind: str) -> None:
     """Each refused label kind matches a representative sample."""
