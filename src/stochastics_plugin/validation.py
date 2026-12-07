@@ -30,6 +30,8 @@ from stochastics_plugin.errors import ConfigurationError
 __all__ = ["action_document", "apply_defaults", "coerce_attributes", "load_schema", "validate_document"]
 
 _INTEGER = re.compile(r"[+-]?[0-9]+")
+_NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+"""A decimal number in ASCII digits. ``float`` alone would also read ``1_000`` and digits of other scripts."""
 
 
 @cache
@@ -58,11 +60,8 @@ def _parse(text: str, types: tuple[str, ...]) -> Any:
             return text
         if kind == "integer" and _INTEGER.fullmatch(stripped):
             return int(stripped)
-        if kind == "number":
-            try:
-                value = float(stripped)
-            except ValueError:
-                continue
+        if kind == "number" and _NUMBER.fullmatch(stripped):
+            value = float(stripped)
             if math.isfinite(value):
                 return int(stripped) if _INTEGER.fullmatch(stripped) else value
         if kind == "boolean" and stripped.lower() in ("true", "false"):
