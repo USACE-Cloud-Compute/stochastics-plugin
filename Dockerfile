@@ -88,6 +88,7 @@ COPY --chown=stochastics:stochastics tutorials /home/stochastics/plugin/tutorial
 COPY --chown=stochastics:stochastics constraints /home/stochastics/plugin/constraints
 COPY --chown=stochastics:stochastics .github /home/stochastics/plugin/.github
 COPY --chown=stochastics:stochastics README.md LICENSE Dockerfile .gitignore CHANGELOG.md CITATION.cff /home/stochastics/plugin/
+COPY --chown=stochastics:stochastics CONTRIBUTING.md CODE_OF_CONDUCT.md /home/stochastics/plugin/
 USER stochastics
 WORKDIR /home/stochastics/plugin
 RUN git init -q && git add -A
