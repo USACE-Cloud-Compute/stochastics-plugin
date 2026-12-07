@@ -184,6 +184,11 @@ All notable changes to `stochastics-plugin` are recorded here.
 
 ### Fixed
 
+- A string attribute is read as a number only when it is a decimal number in ASCII digits (`0.5`, `5e-1`, `-1E3`).
+  `1_000` and digits of other scripts, which Python's `float` accepts, were read as numbers; they are now left as
+  text and refused by the schema (exit 2).
+- The test image (`--target test`) holds `tutorials/`, `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`, so the tutorial
+  and link tests run in it. The image's test run stopped at collection before, with no test run.
 - **`assemble-frequency` reads unequal weights in a stratum with their own standard error.** When a stratum holds
   binned rows of unequal weight, the stratified measure takes `weighted_errors`: `"self-normalized"` (the linearized
   ratio variance) when the rows were self-normalized to the stratum mass, as a site-mixture recipe's importance

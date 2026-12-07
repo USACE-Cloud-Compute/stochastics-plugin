@@ -66,6 +66,21 @@ def test_string_attributes_are_parsed_into_their_declared_types() -> None:
     assert formats == {"export_formats": ["event-manifest"]}
 
 
+@pytest.mark.parametrize("text", ["1_000", "\u0661\u0662", "0x10", "1e", ".", "+", "nan", "inf", "-Infinity", "1 000"])
+def test_a_number_attribute_is_parsed_only_from_an_ascii_decimal_number(text: str) -> None:
+    """Python's float() also reads digit-group underscores and non-ASCII digits; a manifest number is neither."""
+    schema = load_schema("sample-events")
+    assert coerce_attributes({"basin_hit_probability": text}, schema) == {"basin_hit_probability": text}
+
+
+@pytest.mark.parametrize("text,value", [("0.5", 0.5), (" 5e-1 ", 0.5), ("+.5", 0.5), ("5.", 5.0), ("-1E3", -1000.0),
+                                        ("7", 7)])
+def test_a_number_attribute_reads_every_decimal_and_exponent_form(text: str, value: float) -> None:
+    schema = load_schema("sample-events")
+    parsed = coerce_attributes({"basin_hit_probability": text}, schema)["basin_hit_probability"]
+    assert parsed == value and type(parsed) is type(value)
+
+
 def _document(attributes: dict) -> dict:
     return action_document(attributes, {"catalog": {"default": "c"}}, {"catalog_realizations": {"default": "o"}})
 
