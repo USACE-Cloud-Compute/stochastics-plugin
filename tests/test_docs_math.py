@@ -3,8 +3,10 @@
 GitHub applies Markdown backslash escapes inside ``$$ ... $$`` blocks and bare ``$ ... $`` spans, so ``\\{``, ``\\,``
 and ``\\\\`` are lost and ``_`` can turn into emphasis. Two forms pass through untouched: a fenced block whose
 language is ``math`` for display math, and ``$`` followed by a backtick code span for inline math. The documents
-use only those (the Stochastics package's documentation follows the same convention). The plugin's documents carry
-no math today; this test keeps any that is added renderable.
+use only those (the Stochastics package's documentation follows the same convention), with four further rules GitHub
+needs: ``\\lt`` and ``\\gt`` for ``<`` and ``>`` in inline math, no math fence indented into a list item, no letter or
+digit straight before inline math, and a row break ``\\\\`` at the start of a line rather than its end.
+The plugin's documents carry no math today; this test keeps any that is added renderable.
 """
 
 from __future__ import annotations
@@ -44,18 +46,30 @@ def _markdown() -> list[str]:
 
 def problems(text: str) -> list[str]:
     """Return one line per math form GitHub would mangle, outside fenced code and code spans."""
-    found, fence = [], None
-    for number, line in enumerate(text.splitlines(), 1):
+    found, fence, math = [], None, False
+    lines = text.splitlines()
+    for number, line in enumerate(lines, 1):
         opening = FENCE.match(line)
         if opening:
             marker = opening.group(1)
             if fence is None:
                 fence = marker
+                math = line.strip()[len(marker):].strip() == "math"
+                if math and line[:1].isspace():
+                    found.append(f"{number}: an indented math fence (GitHub shows it as code)")
             elif marker.startswith(fence[0]) and len(marker) >= len(fence):
                 fence = None
             continue
         if fence is not None:
+            closing = number < len(lines) and FENCE.match(lines[number])
+            if math and line.rstrip().endswith("\\\\") and not closing:
+                found.append(f"{number}: a math line ending in \\\\ (GitHub adds a backslash; start the next line)")
             continue
+        for span in MATH_SPAN.finditer(line):
+            if re.search("[<>]", span.group(0)):
+                found.append(f"{number}: < or > in inline math (GitHub escapes it twice; write \\lt or \\gt)")
+            if span.start() and line[span.start() - 1].isalnum():
+                found.append(f"{number}: a letter or digit right before inline math (GitHub leaves it as text)")
         prose = CODE_SPAN.sub("", MATH_SPAN.sub("", line))
         if DISPLAY.search(prose):
             found.append(f"{number}: $$ display math (use a ```math fence)")
@@ -71,7 +85,10 @@ def test_documents_use_the_github_math_forms() -> None:
     assert not bad, "Math GitHub does not render verbatim:\n  " + "\n  ".join(bad)
 
 
-@pytest.mark.parametrize("text", ["$$\nx^2\n$$", "the rate $\\lambda_k$ per year"])
+@pytest.mark.parametrize("text", [
+    "$$\nx^2\n$$", "the rate $\\lambda_k$ per year", "when $`x < 0`$ holds", "the Beta$`(1, n)`$ law",
+    "- item\n\n  ```math\n  x\n  ```", "```math\na \\\\\nb\n```",
+])
 def test_refused_forms_are_caught(text: str) -> None:
     """Both mangled forms are reported."""
     assert problems(text)
@@ -79,7 +96,7 @@ def test_refused_forms_are_caught(text: str) -> None:
 
 @pytest.mark.parametrize("text", [
     "```math\n\\lambda = \\{1, 2\\}\n```", "the rate $`\\lambda_k`$ per year", "costs $5 and $10",
-    "`echo $HOME $PATH`", "```bash\nexport A=$B$C\n```",
+    "`echo $HOME $PATH`", "```bash\nexport A=$B$C\n```", "when $`x \\lt 0`$ holds", "```math\na\n\\\\ b\n```",
 ])
 def test_accepted_forms_pass(text: str) -> None:
     """Fenced math, code-span math, dollar amounts and code are accepted."""
