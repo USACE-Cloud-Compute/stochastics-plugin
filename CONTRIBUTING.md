@@ -41,6 +41,7 @@ Pull requests may take several weeks or longer to review. Before submitting code
 3. **Include unit tests** that validate against known results (R, SciPy, Mathematica, or published tables)
 4. **Use pytest** as the testing framework
 5. **Ensure the applicable tests, lint and documentation gates pass**
+6. **Review what you submit**: if you use AI coding tools, you remain responsible for every line, and you have read, tested and verified it as you would your own (the maintainers' own practice is in the README's "Use of AI tools")
 
 See [project-specific development requirements](docs/development/contributing.md) for setup, dependency identities, coding rules and separate Windows/Linux validation. Follow the [Code of Conduct](CODE_OF_CONDUCT.md), and use [CITATION.cff](CITATION.cff) when citing this software.
 
