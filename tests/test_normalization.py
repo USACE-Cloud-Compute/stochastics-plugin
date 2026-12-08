@@ -493,3 +493,20 @@ def test_the_default_normal_grid_margin_is_the_engines_storm_reach(spy) -> None:
     margin = normal_grid_margin({}, region)
     assert len(calls) == 1 and calls[0][0][0] is region and margin > 0
     assert normal_grid_margin({"normal_grid_margin_cells": 2}, region) == 2 and len(calls) == 1
+
+
+def test_a_mean_annual_maximum_grid_records_no_aep(chain, tmp_path: Path) -> None:
+    document = _document()
+    document["actions"] = [document["actions"][0]]
+    prepare = document["actions"][0]
+    for output in prepare["outputs"]:
+        output["paths"] = {key: value.replace("shg-normalized", "index") for key, value in output["paths"].items()}
+    prepare["attributes"]["normal_grid_statistic"] = "mean-annual-maximum"
+    with pytest.raises(ConfigurationError, match="annual_exceedance_probability"):
+        _run(document, chain["store_root"], tmp_path / "with-aep")
+    del prepare["attributes"]["normal_grid_annual_exceedance_probability"]
+    _run(document, chain["store_root"], tmp_path / "work")
+    output = next(o for o in prepare["outputs"] if o["name"] == "normalized_catalog")
+    path = next((chain["store_root"]).rglob(output["paths"]["record"].rsplit("/", 1)[-1]))
+    record = json.loads(path.read_text("utf-8"))
+    assert (record["producer_version"], record["statistic"], record["annual_exceedance_probability"]) == ("2.0", "mean-annual-maximum", None)
