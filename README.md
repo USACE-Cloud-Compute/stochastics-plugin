@@ -19,7 +19,7 @@ HEC consumer acceptance, simultaneous plugin execution or cloud-scale qualificat
 ## Install
 
 Use Python 3.12 and the .NET 10 runtime. The current packages are
-`stochastics-plugin` 0.1.0, `hydrostochastics` 0.2.0 and
+`stochastics-plugin` 0.1.0, `hydrostochastics` 0.3.0 and
 `pynumerics` 2.3.0. The SDK is pinned to
 `05aa719457a2cc7fd489578ac9edd2dcb2fa6b4b` in `pyproject.toml`.
 `pynumerics` installs from PyPI; until `hydrostochastics` is published, install it from a recorded
@@ -39,7 +39,7 @@ On Windows, create the environment with `py -3.12 -m venv .venv` and use
 `.venv\Scripts\python.exe` and `.venv\Scripts\stochastics-plugin.exe`.
 The staging script records the exact Stochastics commit in
 `build/stochastics-src/STOCHASTICS_COMMIT`; its default is
-`f34bd276f97206f42c9602f5f95eb06561adc468`. See the [runtime reference](docs/runtime-reference.md)
+`16c1afec70c79729dffd863fb87954dbfa3d9c6d`. See the [runtime reference](docs/runtime-reference.md)
 for Docker build contexts, dependency constraints and environment variables.
 
 ## Container image

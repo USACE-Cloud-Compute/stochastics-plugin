@@ -145,10 +145,12 @@ All notable changes to `stochastics-plugin` are recorded here.
 - The pin moves to Stochastics `e03c57b2` (#45 to #49): persisted identifiers named `stochastics.*` (earlier names
   still read), recipes that may name their watershed, the study elevation fill and Beta band, and the stratified
   measure's `weighted_errors="self-normalized"` (the linearized ratio error of self-normalized strata).
-- The pin moves to Stochastics `f34bd276`: the isopercentile normalization record 2.0, whose normal grid carries a
+- The pin moves to Stochastics `16c1afec`: the isopercentile normalization record 2.0, whose normal grid carries a
   `statistic` (`quantile` with its AEP, or `mean-annual-maximum`, the index-flood index, with none). `prepare` takes
   `normal_grid_statistic` (default `quantile`) and requires `normal_grid_annual_exceedance_probability` only for a
-  quantile; `export-event` reads the grid with the record's statistic. Version 1.0 records still read.
+  quantile; `export-event` reads the grid with the record's statistic. Version 1.0 records still read. The pinned
+  distribution is `hydrostochastics` 0.3.0, the version that commit carries; the FFRD tutorial's recipe fingerprint
+  is re-recorded (`2e9441d5`, moved by Stochastics' changes since `e03c57b2`).
 
 - **`export-event` reads a study bundle's catalog on demand.** With a `study_bundle`, the bundle's and the source
   catalog's storms are decoded only when an event places them (the blob loaded `mapped` with its known

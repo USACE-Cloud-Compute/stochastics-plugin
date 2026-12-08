@@ -138,8 +138,11 @@ The five steps ran on cccli with Docker Desktop on Windows on 28 November 2026. 
 | `5-assemble-frequency/` | 1, computed | 0 | not timed |
 
 - **The recipe.** Its fingerprint was `0df45b5b8e88d3368e0f32ccbdac386fdf7bb30e6fd95df54ce47f22057d330f`, the one
-  `tests/test_tutorial.py` computed through `cli.run_payload` at Stochastics `cb7109e`. At the pinned Stochastics
-  `e03c57b2` the test computes `be32b04ec5d8501b36e64be7bcf57642a4eab4f368fb86fa1304432a4302f005` and asserts it.
+  `tests/test_tutorial.py` computed through `cli.run_payload` at Stochastics `cb7109e`. At Stochastics `e03c57b2`
+  the test computed `be32b04ec5d8501b36e64be7bcf57642a4eab4f368fb86fa1304432a4302f005`; at the pinned `16c1afec` it
+  computes `2e9441d54abf280e638c5f437ee977b933a3bc5184447f6d489f92d3f51f73aa` and asserts it. The recipe moved with
+  Stochastics' own changes between the two commits (its `main` alone gives the same value), not with the
+  normalization record.
 - **The store** held 80 objects under `ffrd-tutorial/`, with a checkpoint marker for each of the ten jobs. Among them:
   - `run-files/storms-csv/storms.csv`, which names `e000001_19800501.dss` to `e000006_19800502.dss`;
   - `run-files/ffrd-blocks/blocks.json`, `run-files/ffrd-seeds/seeds.json` and the `failure-elevations` files;

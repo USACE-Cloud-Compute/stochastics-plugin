@@ -111,7 +111,7 @@ def test_every_plugin_step_runs(tutorial) -> None:
 def test_the_event_jobs_are_the_plans(tutorial) -> None:
     index = _json(tutorial["base"] / "slices" / "index.json")
     # The recipe the live cccli run recorded (docs/guide/ffrd-tutorial.md, "A live run").
-    assert index["recipe_fingerprint"] == "be32b04ec5d8501b36e64be7bcf57642a4eab4f368fb86fa1304432a4302f005"
+    assert index["recipe_fingerprint"] == "2e9441d54abf280e638c5f437ee977b933a3bc5184447f6d489f92d3f51f73aa"
     attributes = _json(TUTORIAL / "5-assemble-frequency" / "payload.json")["actions"][0]["attributes"]
     jobs = int(attributes["realization_count"]) * int(attributes["events_per_realization"])
     assert index["jobs"] == jobs == tutorial["generator"]["end"] - tutorial["generator"]["start"] + 1
