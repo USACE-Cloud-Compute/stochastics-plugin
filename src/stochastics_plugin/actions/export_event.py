@@ -732,7 +732,8 @@ class _Study:
                                           duration_hours=record.duration_hours,
                                           annual_exceedance_probability=record.annual_exceedance_probability,
                                           units=record.normal_grid_units, resampling=a["normal_grid_resampling"],
-                                          band=int(a["normal_grid_band"]), margin_cells=margin, statistic=record.statistic)
+                                          band=int(a["normal_grid_band"]), margin_cells=margin,
+                                          statistic=record.statistic)
             self.context.summary["normal_grid_margin_cells"] = margin
             if normal.fingerprint != record.normal_grid_fingerprint:
                 raise InputError("The normal_grid raster, read with normal_grid_resampling, normal_grid_band and "

@@ -509,4 +509,5 @@ def test_a_mean_annual_maximum_grid_records_no_aep(chain, tmp_path: Path) -> Non
     output = next(o for o in prepare["outputs"] if o["name"] == "normalized_catalog")
     path = next((chain["store_root"]).rglob(output["paths"]["record"].rsplit("/", 1)[-1]))
     record = json.loads(path.read_text("utf-8"))
-    assert (record["producer_version"], record["statistic"], record["annual_exceedance_probability"]) == ("2.0", "mean-annual-maximum", None)
+    assert (record["producer_version"], record["statistic"], record["annual_exceedance_probability"]) == (
+        "2.0", "mean-annual-maximum", None)

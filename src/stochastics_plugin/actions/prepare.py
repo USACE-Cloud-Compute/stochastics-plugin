@@ -13,8 +13,8 @@ the catalog grid and ``normalize_catalog`` divides the storm blocks by it and ma
 climatology-adjustment grid (``stochastics.normalization``). The kernels, the design and the cache are prepared on
 the normalized catalog, which is written as the ``normalized_catalog`` output (``write_catalog_blob``, with the
 source blob's provenance, source ranks and validity grid) together with its record (contract
-``stochastics.normalization.isopercentile`` 2.0 (1.0 read), path ``record``): the catalog blob cannot carry the record yet, so
-it travels beside the blob. ``sample-events`` samples the normalized blob, and ``export-event`` reads the record
+``stochastics.normalization.isopercentile`` 2.0 (1.0 read), path ``record``): the catalog blob cannot carry the record
+yet, so it travels beside the blob. ``sample-events`` samples the normalized blob, and ``export-event`` reads the record
 to normalize the exported storms exactly once. A catalog that already carries a climatology adjustment is refused
 (the ratio would be applied twice).
 
@@ -77,8 +77,8 @@ def _normalize(context: ActionContext) -> tuple[Any, Any] | None:
         statistic = a.get("normal_grid_statistic", "quantile")
         aep = a.get("normal_grid_annual_exceedance_probability")
         if (statistic == "quantile") != (aep is not None):
-            raise ConfigurationError("normal_grid_annual_exceedance_probability is required for a quantile normal grid and "
-                                     "refused for a mean-annual-maximum one, which has no AEP.",
+            raise ConfigurationError("normal_grid_annual_exceedance_probability is required for a quantile normal grid "
+                                     "and refused for a mean-annual-maximum one, which has no AEP.",
                                      data_source="normal_grid_annual_exceedance_probability")
         normal = read_normal_grid(normal_path, catalog.grid, duration_hours=float(a["normal_grid_duration_hours"]),
                                   annual_exceedance_probability=None if aep is None else float(aep),
