@@ -13,7 +13,7 @@ the catalog grid and ``normalize_catalog`` divides the storm blocks by it and ma
 climatology-adjustment grid (``stochastics.normalization``). The kernels, the design and the cache are prepared on
 the normalized catalog, which is written as the ``normalized_catalog`` output (``write_catalog_blob``, with the
 source blob's provenance, source ranks and validity grid) together with its record (contract
-``stochastics.normalization.isopercentile`` 1.0, path ``record``): the catalog blob cannot carry the record yet, so
+``stochastics.normalization.isopercentile`` 2.0 (1.0 read), path ``record``): the catalog blob cannot carry the record yet, so
 it travels beside the blob. ``sample-events`` samples the normalized blob, and ``export-event`` reads the record
 to normalize the exported storms exactly once. A catalog that already carries a climatology adjustment is refused
 (the ratio would be applied twice).
@@ -74,10 +74,16 @@ def _normalize(context: ActionContext) -> tuple[Any, Any] | None:
         provenance = read_blob_header(context.input("catalog")).provenance
     margin = normal_grid_margin(a, bind_geometry(context, (catalog, data_valid)).region)
     with reading_input("normal_grid"):
+        statistic = a.get("normal_grid_statistic", "quantile")
+        aep = a.get("normal_grid_annual_exceedance_probability")
+        if (statistic == "quantile") != (aep is not None):
+            raise ConfigurationError("normal_grid_annual_exceedance_probability is required for a quantile normal grid and "
+                                     "refused for a mean-annual-maximum one, which has no AEP.",
+                                     data_source="normal_grid_annual_exceedance_probability")
         normal = read_normal_grid(normal_path, catalog.grid, duration_hours=float(a["normal_grid_duration_hours"]),
-                                  annual_exceedance_probability=float(a["normal_grid_annual_exceedance_probability"]),
+                                  annual_exceedance_probability=None if aep is None else float(aep),
                                   units=a["normal_grid_units"], resampling=a["normal_grid_resampling"],
-                                  band=int(a["normal_grid_band"]), margin_cells=margin)
+                                  band=int(a["normal_grid_band"]), margin_cells=margin, statistic=statistic)
     with refusals("the isopercentile normalization"):
         result = normalize_catalog(catalog, normal, applied_by=a["normalization_applied_by"],
                                    ratio_direction=a["normalization_ratio_direction"])

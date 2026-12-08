@@ -40,7 +40,8 @@
         "normalization_applied_by": {"type": "string", "enum": ["stochastics", "hec_hms"], "description": "With the normal_grid input: who applies the isopercentile ratio to the storms HEC-HMS reads: export-event (stochastics: the exported storm is scaled, HEC-HMS applies no bias grid) or HEC-HMS (hec_hms: the raw storm is exported and HEC-HMS receives the normal grid as its bias grid). Recorded in the normalization record; the sampling catalog is the same."},
         "normalization_ratio_direction": {"type": "string", "enum": ["destination_over_source", "source_over_destination"], "default": "destination_over_source", "description": "The ratio's orientation: the normal grid at the new location over the observed location (the HEC-HMS bias-grid reading), or its reciprocal."},
         "normal_grid_duration_hours": {"type": "number", "exclusiveMinimum": 0, "description": "The normal grid's duration, in hours (recorded; for example 72)."},
-        "normal_grid_annual_exceedance_probability": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "The normal grid's annual exceedance probability (recorded; for example 0.01)."},
+        "normal_grid_statistic": {"type": "string", "enum": ["quantile", "mean-annual-maximum"], "default": "quantile", "description": "What the normal grid holds: a frequency depth at one annual exceedance probability (for example Atlas 14 at 100 years), or each cell's mean annual maximum, the index of the index-flood method, which has no AEP (recorded; the ratio depends on the values only)."},
+        "normal_grid_annual_exceedance_probability": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "A quantile normal grid's annual exceedance probability (recorded; for example 0.01). Required for normal_grid_statistic quantile, refused for mean-annual-maximum."},
         "normal_grid_units": {"type": "string", "minLength": 1, "description": "The normal grid's depth units (recorded; the ratio does not depend on them), for example in or 0.001 in."},
         "normal_grid_resampling": {"type": "string", "enum": ["average", "bilinear", "nearest"], "default": "average", "description": "The GDAL resampling of the raster onto the catalog grid (stochastics.normalization.read_normal_grid)."},
         "normal_grid_band": {"type": "integer", "minimum": 1, "default": 1, "description": "The raster band to read."},
@@ -76,7 +77,7 @@
         },
         "normalized_catalog": {
           "type": "object",
-          "description": "With the normal_grid input: default: the normalized catalog blob that sample-events and export-event read; record: its normalization record (contract stochastics.normalization.isopercentile 1.0), beside the blob.",
+          "description": "With the normal_grid input: default: the normalized catalog blob that sample-events and export-event read; record: its normalization record (contract stochastics.normalization.isopercentile 2.0 (1.0 read)), beside the blob.",
           "required": ["default", "record"],
           "properties": {
             "default": {"type": "string", "x-kind": "file"},
@@ -101,7 +102,12 @@
       "if": {"properties": {"inputs": {"required": ["normal_grid"]}}},
       "then": {
         "properties": {
-          "attributes": {"required": ["normalization_applied_by", "normal_grid_duration_hours", "normal_grid_annual_exceedance_probability", "normal_grid_units"]},
+          "attributes": {
+            "required": ["normalization_applied_by", "normal_grid_duration_hours", "normal_grid_units"],
+            "if": {"properties": {"normal_grid_statistic": {"const": "mean-annual-maximum"}}, "required": ["normal_grid_statistic"]},
+            "then": {"not": {"required": ["normal_grid_annual_exceedance_probability"]}},
+            "else": {"required": ["normal_grid_annual_exceedance_probability"]}
+          },
           "outputs": {"required": ["normalized_catalog"]}
         }
       }

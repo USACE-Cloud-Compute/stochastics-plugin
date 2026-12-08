@@ -70,7 +70,7 @@ normalization record, normal grid, watershed, transposition domain and source ca
 
 `prepare` with a `normal_grid` input normalizes the catalog (`read_normal_grid`, `normalize_catalog`) and prepares
 the kernels on the normalized catalog. The normalized blob is the `normalized_catalog` output and its record
-(contract `stochastics.normalization.isopercentile` 1.0) the same output's `record` path, beside the blob: the blob
+(contract `stochastics.normalization.isopercentile` 2.0 (1.0 read)) the same output's `record` path, beside the blob: the blob
 cannot carry the record yet (the catalog has no field for the climatology-adjustment producer). `sample-events`
 samples the normalized blob. `export-event` declares the record as `normalization_record`:
 

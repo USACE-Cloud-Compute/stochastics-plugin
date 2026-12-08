@@ -72,7 +72,7 @@ Key attributes:
 |---|---|
 | `prepared/default` | the prepared-kernels cache `.npz` (with the enumeration and the enumerated-depth design when requested) |
 | `prepared/summary` | a JSON summary: placement counts, the design's stratum masses |
-| `normalized_catalog/default`, `normalized_catalog/record` | with `normal_grid`: the normalized blob and its record (`stochastics.normalization.isopercentile` 1.0) |
+| `normalized_catalog/default`, `normalized_catalog/record` | with `normal_grid`: the normalized blob and its record (`stochastics.normalization.isopercentile` 2.0 (1.0 read)) |
 
 ## Refusals
 
