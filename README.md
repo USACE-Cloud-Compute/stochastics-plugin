@@ -83,6 +83,6 @@ scientific qualification dataset.
 - [Contributing](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md),
   [citation metadata](CITATION.cff) and [0BSD license](LICENSE).
 
-## AI Disclosure
+## Use of AI tools
 
-Frontier generative AI models and coding agents are used to assist with software development, documentation, testing, and verification workflows. Project maintainers remain responsible for reviewing contributions, validating scientific methods and results, and deciding what is accepted or released.
+The code and documentation of this plugin were developed with assistance from AI coding tools (Anthropic's Claude). Every change was reviewed, tested and verified by the maintainers, including against independent reference outputs: the cloud-compute plugins it replaces, run on the same inputs, and the Stochastics package's own verified results. Responsibility for the software, its methods and its results rests with USACE-RMC.

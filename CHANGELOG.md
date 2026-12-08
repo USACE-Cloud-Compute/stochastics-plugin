@@ -138,7 +138,7 @@ All notable changes to `stochastics-plugin` are recorded here.
   (`dss_include_temperature`) such a storm is still refused, at Stochastics' temperature grid that holds no data.
 - **`assemble-frequency` refuses a routing view as its recipe** (exit 2). An importance run's `routed_recipe` holds
   its events under uniform weights, the view the model routes; read as the recipe, its curves weigh the importance
-  run as a uniform one (session 2's stage-2 smoke: 70 to 80 % high, |z| up to 28). The message names the recipe to
+  run as a uniform one (in a staged smoke run: 70 to 80 % high, |z| up to 28). The message names the recipe to
   give, whose fingerprint the view records.
 - The pin moves to Stochastics `cb7109e` (#43): `storm_rate_limits` keeps the AEPs it is given, so the plugin no
   longer replaces them on the storm-rate product; `write_rainfall_event` materializes single-quantile recipes.

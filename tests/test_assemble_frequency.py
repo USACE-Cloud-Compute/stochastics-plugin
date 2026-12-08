@@ -984,7 +984,7 @@ def test_the_events_table_is_written_only_when_asked(store, tmp_path: Path) -> N
 
 def test_the_routing_view_of_an_importance_recipe_is_refused_naming_the_recipe(store, tmp_path: Path) -> None:
     # The routing view holds the recipe's events under uniform weights (design sst-uniform), the view the model
-    # routes; its curves read as uniform would be the importance run's events unweighted (session 2's stage-2 smoke:
+    # routes; its curves read as uniform would be the importance run's events unweighted (a staged smoke run:
     # 70 to 80 % high, |z| up to 28). The curves read the recipe's weights, so the recipe is the input to give.
     from stochastics.recipe.importance import routing_recipe
 
@@ -1018,7 +1018,7 @@ def test_the_importance_recipe_itself_is_assembled(store, tmp_path: Path) -> Non
 
 def test_self_normalized_stratum_weights_take_the_linearized_ratio_error(store, tmp_path: Path) -> None:
     # A site-mixture recipe's rows in one stratum carry unequal importance ratios: the binomial form of equal weights
-    # reads its error as a naive run's (session 2's stage-2 smoke: SE / AEP 0.29, 0.70, 0.99 at 0.1, 0.02, 0.01, the
+    # reads its error as a naive run's (a staged smoke run: SE / AEP 0.29, 0.70, 0.99 at 0.1, 0.02, 0.01, the
     # 100-year binomial value, on the importance run). The rows are self-normalized to the stratum mass, so each
     # stratum is a ratio estimate read by its linearized variance.
     from stochastics.postprocess import measures

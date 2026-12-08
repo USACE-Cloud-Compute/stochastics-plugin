@@ -40,8 +40,8 @@ before any action runs. Set each action's `type` to its name (see the SDK note b
 `sample-events` with `transposition_generator: study-recipe` calls `read_study_bundle`, `compose_study_recipe`,
 `basin_state_record`, `add_parameter_sets`, `add_basin_files` and `routing_recipe`. Its inputs are `study_bundle`
 (kind `study-bundle`), `basin_file_index` and `state_record`; its outputs `recipe` and `routed_recipe`. `prepare`
-with `study_bundle` writes `bundle_receipt`. Measured composition on the Duwamish bundles (pkg-perf run 1, D:
-SSD, Windows, one process, Stochastics with the lapse-file fix of PR #38), the kernel preparation timed apart:
+with `study_bundle` writes `bundle_receipt`. Measured composition on the Duwamish bundles (one timed run from a local
+SSD, Windows, one process, Stochastics with its lapse-file fix), the kernel preparation timed apart:
 
 | Bundle | Storms | Read | Catalog and kernels | Compose, 5 years | Compose, 100 years | Peak memory |
 |---|---|---|---|---|---|---|
