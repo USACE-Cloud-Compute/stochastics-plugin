@@ -1,0 +1,41 @@
+{
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0": {
+    "contract": "stochastics-plugin.hydrograph-patterns",
+    "patterns": [
+      {
+        "name": "tributary_peak",
+        "series": {
+          "start": "2001-04-01T00:00:00",
+          "step_hours": 24.0,
+          "values": [
+            20.0,
+            90.0,
+            180.0,
+            120.0,
+            60.0,
+            30.0
+          ]
+        }
+      },
+      {
+        "name": "tributary_long",
+        "series": {
+          "start": "2001-05-01T00:00:00",
+          "step_hours": 24.0,
+          "values": [
+            30.0,
+            60.0,
+            100.0,
+            110.0,
+            90.0,
+            70.0,
+            50.0,
+            40.0
+          ]
+        },
+        "weight": 2.0
+      }
+    ],
+    "version": "1.0"
+  }
+}

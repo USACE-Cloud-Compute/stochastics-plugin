@@ -1,0 +1,23 @@
+{
+  "chunks": [
+    12,
+    4,
+    5
+  ],
+  "compressor": {
+    "checksum": false,
+    "id": "zstd",
+    "level": 9
+  },
+  "dimension_separator": ".",
+  "dtype": "<i2",
+  "fill_value": -32767,
+  "filters": null,
+  "order": "C",
+  "shape": [
+    72,
+    10,
+    12
+  ],
+  "zarr_format": 2
+}

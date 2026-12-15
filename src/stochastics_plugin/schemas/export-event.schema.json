@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/export-event.schema.json",
+  "title": "export-event",
+  "description": "Write the runner inputs of one event, one realization or the catalog of a recipe: the event-manifest view (contract stochastics.forcing.event-manifest 1.0) of a realization or of one event; storms.csv with its weights table and coordinate sidecar (stochastics.exports.storms_csv); the HEC-HMS Grid Manager file of the catalog (stochastics.exports.hms_grid); the event's mutated .met and .control (stochastics.exports.hms_met); the event storm's SHG grids as HEC-DSS and optional sub-basin gage series (stochastics.exports.dss, contract stochastics.forcing.dss-export 1.0); the RainyDay daily NetCDF archive (stochastics.exports.rainyday, contract stochastics.forcing.rainyday-netcdf 1.0); the HEC-HMS bias grid of an isopercentile-normalized catalog (stochastics.normalization).",
+  "type": "object",
+  "required": ["attributes", "inputs", "outputs"],
+  "properties": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["export_formats"],
+      "properties": {
+        "rainfall_gages": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}, "description": "hms-gage-dss: exact recipe unit_id to meteorologic precipitation gage name mapping."},
+        "hms_met_name": {"type": "string", "minLength": 1, "pattern": "^[^\\r\\n/\\\\]+$", "description": "hms-specified-hyetograph: the meteorologic model's name and file stem (<hms_met_name>.met)."},
+        "hms_basin_models": {"type": "array", "items": {"type": "string", "minLength": 1, "pattern": "^[^\\r\\n]+$"}, "description": "hms-specified-hyetograph: the basin models the written meteorologic model names in its Use Basin Model lines."},
+        "hms_forced_start": {"type": "string", "description": "hms-gage-dss: explicit naive whole-hour delivery start; original recipe time remains in delivery.json."},
+        "export_formats": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "enum": ["event-manifest", "event-manifest-row", "storms-csv", "hms-grid", "hms-met", "dss-precipitation", "netcdf", "hms-bias-grid", "stac-item", "chain-gages", "volume-hydrograph", "hms-gage-dss", "ffrd-blocks", "ffrd-seeds", "failure-elevations", "hms-specified-hyetograph"]},
+          "description": "event-manifest: the realization's manifest; event-manifest-row: the manifest row of event_index; storms-csv: storms.csv of the realization (hms-runner's seven columns), storms.weights.csv and storms.crs.json; hms-grid: <output_stem>.grid of every catalog storm; hms-met: the event's .met and .control; dss-precipitation: the event storm's SHG grids as DSS (with its temperature grids when dss_include_temperature); netcdf: the RainyDay archive of the event storm's days or of a day range; hms-bias-grid: the normal_grid file, unchanged, for HEC-HMS to apply as its bias grid (a catalog normalized with applied_by hec_hms); stac-item: stac-item/<output_stem>-event-<event_index>.json, the STAC item of the event's storm from the catalog_stac tree with every file this run wrote as an asset with its SHA-256 multihash (file:checksum) and size (stochastics.exports.stac), written last; chain-gages (alone, a chain recipe): chain-gages/<output_stem>-event-<row>.dss, the gage series of chain_gage_series gathered from the record by the row's chain (stochastics.apply.chains.gather_chain; precipitation and temperature by stochastics.exports.dss.write_gage_series at intervals of 1 to 12 hours, flow by write_flow_series at intervals of one minute to one day), with chain-gages/<output_stem>-event-<row>.gage (the HEC-HMS gage file of its precipitation and flow series, when gage_modified_time is given) and the rewritten control_specification when one is given; volume-hydrograph (alone, a volume-frequency recipe): volume-hydrograph/<output_stem>-event-<row>.dss, the event's scaled inflow hydrograph of the primary source (stochastics.apply.hydrograph.write_volume_event over hydrograph_patterns) as an INST-VAL FLOW series stamped at each step start from the row's event_start (write_flow_series), its .gage, and the rewritten control_specification when one is given. ffrd-blocks, ffrd-seeds and failure-elevations: the seed generator's blocks.json and seeds.json and the fragility sampler's failure_elevations (CSV and one JSON per event), over every routed event of the whole recipe, numbered as numbering numbers storms.csv."
+        },
+        "event_index": {"type": "integer", "minimum": 0, "description": "The CC event number of the event job to export (event-manifest-row, hms-met, dss-precipitation, chain-gages, volume-hydrograph, and netcdf without a day range); usually {ENV::CC_EVENT_NUMBER}. With the recipe input the exported row is event_index - first_event_number; with recipe_slices the job is event_index - the slice index's first_job_number, and every row of that job is exported."},
+        "first_event_number": {"type": "integer", "minimum": 0, "description": "The run's first CC event number, the value sample-events numbered its first event job with (1 when absent, as in sample-events and assemble-frequency): with the recipe input the exported row is event_index - first_event_number. With recipe_slices the slice index records the number, and a different value is refused."},
+        "realization": {"type": "integer", "minimum": 0, "default": 0, "description": "The realization of the event-manifest view and of storms.csv."},
+        "output_stem": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", "default": "event", "description": "The stem of the files the plugin names: <stem>-realization-<r>.events.*, <stem>-event-<i>.events.*, <stem>.grid, <stem>.gages.dss."},
+        "storm_center_unit": {"type": "string", "enum": ["us-survey-foot", "metre"], "description": "Required with storms-csv, hms-grid and hms-met; there is no default. The projection of every storm centre (storms.csv x and y, the .grid and the .met): the CONUS Albers projection in US survey feet (storm-cloud's .grid files) or in metres (the SHG of the DSS grids)."},
+        "storm_center_rule": {"type": "string", "enum": ["placement-cell-center", "grid-center-minus-offset"], "default": "placement-cell-center", "description": "How a placement becomes the storm centre of storms.csv and the .met (stochastics.exports.storms_csv.STORM_CENTER_RULES). A storm's own centre (the .grid storm centre, and the centre grid-center-minus-offset moves) is the centre of its source placement's cell."},
+        "event_number_offset": {"type": "integer", "description": "storms.csv event_number = event_index + event_number_offset; default first_event_number when that is given (the row of recipe event e is CC event e + first_event_number, the EventNumber hms-runner matches; with recipe_slices the slice index's first_job_number), else 1 (hms-mutator numbers events from 1)."},
+        "basin_path_template": {"type": "string", "minLength": 1, "description": "storms.csv basin_path: a str.format template with the fields storm_date (a datetime), event_number, storm_index and realization, for example basins/{storm_date:%Y-%m-%d}_Trinity_calibration1 (required with storms-csv)."},
+        "storms_table_all_realizations": {"type": "boolean", "default": false, "description": "storms.csv holds the routed events of every realization instead of realization."},
+        "include_weight_columns": {"type": "boolean", "default": false, "description": "Append multiplier and weight to storms.csv itself (nine columns; hms-runner 6ebfd39 reads seven only)."},
+        "write_weights_table": {"type": "boolean", "default": true, "description": "Write storms.weights.csv (event_number, weight, multiplier) beside storms.csv."},
+        "grid_schema": {"type": "string", "enum": ["hms-4.11", "hms-4.13"], "default": "hms-4.11", "description": "The .grid schema: storm-cloud-plugin's (hms-4.11) or HEC-HMS 4.13's."},
+        "grid_manager_name": {"type": "string", "minLength": 1, "description": "The Grid Manager name of the .grid (required with hms-grid)."},
+        "grid_modified_time": {"type": "string", "minLength": 10, "description": "The modified date and time written on every grid, ISO 8601 (an offset is converted to UTC); required with hms-grid, so the .grid is byte-stable (cc-standards STD-DET-008)."},
+        "grid_dss_directory": {"type": "string", "minLength": 1, "default": "data", "description": "The directory of the storms' DSS files relative to the HEC-HMS project: DSS File Name is <directory>/<storm file name>."},
+        "dss_area_name": {"type": "string", "pattern": "^[^/]+$", "description": "The B part of the SHG grid pathnames (stormhub passes the catalog identifier), upper-cased by the writer (required with hms-grid and dss-precipitation)."},
+        "dss_version": {"type": "string", "pattern": "^[^/]+$", "default": "AORC", "description": "The F part of the SHG grid pathnames."},
+        "control_start_rule": {"type": "string", "enum": ["storm-start", "event-start", "unchanged"], "default": "storm-start", "description": "The .control start: the catalog storm's own historical date with no time shift (the default; the recipe's month anchor stays in storms.csv as provenance), the recipe's event_start (the .met shifts the storm onto it), or the start the .control already holds."},
+        "simulation_duration_hours": {"type": "integer", "minimum": 1, "description": "The .control end is the start plus these hours; the catalog's storm duration when absent."},
+        "time_shift_method": {"type": "string", "enum": ["NORMALIZE", "SPECIFIED"], "default": "NORMALIZE", "description": "The .met Time Shift Method (hms-mutator's normalize true or false)."},
+        "time_shift_additional_minutes": {"type": "integer", "default": 0, "description": "Minutes added to the time shift (hms-mutator's start_time_offset)."},
+        "shift_temperature": {"type": "boolean", "default": true, "description": "Give the .met temperature block the precipitation grid name and time shift."},
+        "dss_grid_source": {"type": "string", "enum": ["aorc-cache", "catalog"], "default": "aorc-cache", "description": "aorc-cache: re-extract the event storm in millimetres from the AORC chunks through the domain's sampling map; catalog: the catalog block itself, for millimetre catalogs on the 4-km SHG grid."},
+        "dss_layout": {"type": "string", "enum": ["storm-cloud", "flat"], "default": "storm-cloud", "description": "storm-cloud: <YYYYMMDD>_<D>hr_st1_r<rank>.dss; flat: <YYYYMMDD>.dss (contract Section 11.1)."},
+        "storm_naming": {"type": "string", "enum": ["storm-cloud", "hms-runner"], "default": "storm-cloud", "description": "storm-cloud: the catalog storm's file name (<YYYYMMDD>_<D>hr_st1_r<rank>.dss, or <YYYYMMDD>.dss with dss_layout flat). hms-runner: one storm per event, e<NNNNNN>_<YYYYMMDD> (the event number, then the catalog storm's date), with no \"st\": hms-runner upper-cases \"st\" in its copy of the DSS file and in its grid filter but not in the .met, so a storm-cloud name loses its grids. It names the storms.csv storm_path, the DSS file, the .grid blocks and the .met grids alike; storms.csv storm_date is then the catalog storm's date. It needs grid_scope event and grid_schema hms-4.13 with hms-grid."},
+        "numbering": {"type": "string", "enum": ["event-index", "exported"], "default": "event-index", "description": "The storms.csv event numbers: event-index is event_index + event_number_offset; exported numbers the routed events 1, 2, ... across realizations, the numbering of the FFRD files (blocks.json, seeds.json, failure_elevations)."},
+        "grid_scope": {"type": "string", "enum": ["catalog", "event"], "default": "catalog", "description": "catalog: the .grid of every catalog storm. event: the .grid of the event's own storm (its precipitation and temperature grids, under the hms-runner name) followed by the model grid input's blocks that are neither precipitation nor temperature grids (snow states, a -Normal bias grid); needs storm_naming hms-runner and event_index."},
+        "ffrd_plugins": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[A-Za-z0-9_.\\-]+$"}, "description": "ffrd-seeds: the plugin keys of seeds.json (for example ressim-runner, consequences_<name>); each plugin's event, block and realization seeds derive from the recipe's master seed through the streams CloudCompute:<plugin>/Event, /Block and /Realization."},
+        "fragility_locations": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1}, "description": "failure-elevations: each fragility structure's content token to its location name in the hydraulic or reservoir model (ras-runner matches the HEC-RAS structure's connection name exactly), in the column order wanted."},
+        "no_failure": {"type": "string", "enum": ["highest-load", "refuse"], "default": "highest-load", "description": "failure-elevations: what a year in which a structure cannot fail writes: the structure's highest curve load, or nothing (refused). no_failure_values gives a value per structure instead."},
+        "no_failure_values": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "number"}, "description": "failure-elevations: each structure token's no-failure elevation, in place of the no_failure rule."},
+        "dss_include_temperature": {"type": "boolean", "default": false, "description": "Also write the storm's AORC 2-m temperature grids (DEG C) in its DSS file, extracted through the domain's sampling map (stochastics TemperatureExtractor and grids_from_extracted_temperature); the chunk cache must hold the temperature chunks (build-catalog include_temperature_chunks), or they are fetched with aorc_chunk_source archive."},
+        "temperature_source": {"type": "string", "enum": ["catalog-storm", "event-lapse"], "default": "catalog-storm", "description": "The temperature an event's DSS holds: catalog-storm (SOP v1; with dss_include_temperature, the storm's AORC temperature) or event-lapse (SOP v2: the event's own temperature, transposed to its placement and lapse-adjusted, stochastics.exports.dss.export_event, F part EVENT<event_index>; needs the study_bundle input and storm_naming hms-runner)."},
+        "hyetograph_depth_unit": {"type": "string", "enum": ["mm", "in"], "default": "mm", "description": "The unit of the sub_basin_hyetographs depths."},
+        "gage_output_unit": {"type": "string", "enum": ["MM", "IN"], "description": "The units of the gage series; the hyetographs' unit when absent."},
+        "gage_basin_name": {"type": "string", "pattern": "^[^/]*$", "default": "", "description": "The A part of the gage pathnames."},
+        "gage_version": {"type": "string", "pattern": "^[^/]*$", "default": "", "description": "The F part of the gage pathnames, for example an event label."},
+        "gage_interval_hours": {"type": "integer", "enum": [1, 2, 3, 4, 6, 8, 12], "default": 1, "description": "The interval of one hyetograph row, in hours."},
+        "rainyday_file_prefix": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$", "default": "AORC", "description": "The archive's file names are <prefix>.<YYYYMMDD>.nc."},
+        "rainyday_first_day": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "x-format-message": "rainyday_first_day must be a naive UTC date YYYY-MM-DD (an AORC archive day), without a time or UTC offset", "description": "First day of the archive (with rainyday_last_day), a naive UTC date YYYY-MM-DD; the days of the event storm's window when both are absent."},
+        "rainyday_last_day": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "x-format-message": "rainyday_last_day must be a naive UTC date YYYY-MM-DD (an AORC archive day), without a time or UTC offset", "description": "Last day of the archive, inclusive, a naive UTC date YYYY-MM-DD."},
+        "rainyday_compression_level": {"type": "integer", "minimum": 0, "maximum": 9, "default": 4, "description": "The zlib level of rainrate (bytes only, never values)."},
+        "aorc_chunk_source": {"type": "string", "enum": ["cache-input", "archive"], "default": "cache-input", "description": "Where the AORC chunks of dss-precipitation (aorc-cache, temperature) and netcdf come from: the aorc_cache input, the chunk cache build-catalog published (the default), or, as a fallback, the archive (stochastics gridded fetch into the work directory)."},
+        "confirm_archive_download": {"type": "boolean", "default": false, "description": "Download the AORC chunks the event needs (aorc_chunk_source archive); false refuses the download (exit code 2)."},
+        "archive_base_url": {"type": "string", "pattern": "^https://", "description": "Root URL of the yearly AORC stores (default: the engine's public bucket)."},
+        "aorc_source": {"type": "string", "enum": ["noaa-anonymous", "signed-mirror"], "default": "noaa-anonymous", "description": "Where aorc_chunk_source archive reads the AORC chunks: the public NOAA bucket (or the anonymous root archive_base_url names), or a credentialed mirror read with signed requests. The mirror's credentials come from the cloud-compute AORC credentials profile (AORC_AWS_* or AORC_S3_* variables) or, without static keys, from the job role through boto3; never from an attribute. The source is left out of the run key: both routes fill the same cache."},
+        "hms_applies_bias_grid": {"type": "boolean", "description": "Whether the HEC-HMS run of these files applies a bias (normal) grid; required with a normalization_record, which it must match (stochastics.normalization.require_single_application): false for applied_by stochastics, true for applied_by hec_hms."},
+        "normal_grid_resampling": {"type": "string", "enum": ["average", "bilinear", "nearest"], "default": "average", "description": "The resampling prepare read the normal_grid raster with (dss-precipitation with applied_by stochastics re-reads it; the record's fingerprint is checked)."},
+        "normal_grid_band": {"type": "integer", "minimum": 1, "default": 1, "description": "The normal_grid raster band prepare read."},
+        "normal_grid_margin_cells": {"type": "integer", "minimum": 0, "description": "Cells the normal grid is read beyond the catalog grid on every side (read_normal_grid margin_cells); default the storms' reach, the largest row or column move of a valid placement, so moved storm cells stay on the normal grid and the default refuse refuses nothing. prepare and export-event must read it alike (the record's normal-grid fingerprint)."},
+        "normalization_outside_grid": {"type": "string", "enum": ["refuse", "unit_ratio"], "default": "refuse", "description": "A storm cell the event's placement moves off the catalog grid: refuse the export, or leave the cell unscaled (applied_by stochastics)."},
+        "polygon_coordinate_reference_system": {"type": "string", "default": "EPSG:4326", "description": "CRS of the watershed and transposition_domain GeoJSON positions, as sample-events and prepare bound them (the anchor cell of the storms.csv storm centres; the placement region of the isopercentile ratio)."},
+        "coverage_tolerance": {"type": "number", "minimum": 0, "default": 1e-12, "description": "Cover-rule tolerance of the valid placements, as prepare used it."},
+        "restrict_domain_to_observed_cells": {"type": "boolean", "default": true, "description": "Remove the catalog's cells without observations from the domain, as prepare did."},
+        "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (chunk downloads and storm extraction)."},
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."},
+        "chain_gage_series": {"type": "object", "description": "chain-gages: record series to {variable: precipitation | temperature | flow, location (the B part of its DSS pathname and the gage name), column (the column label of a two-dimensional series), data_type (flow only: PER-AVER, the default, for records of step means, or INST-VAL)}."},
+        "gage_location": {"type": "string", "minLength": 1, "pattern": "^[^/\r\n]*$", "description": "volume-hydrograph: the B part of the flow series pathname and the gage name (the recipe's primary source name when absent)."},
+        "secondary_gages": {"type": "object", "additionalProperties": {"type": "object", "required": ["location"], "properties": {"location": {"type": "string", "minLength": 1, "pattern": "^[^/\r\n]*$"}, "series": {"type": "string", "minLength": 1}, "scaling_mode": {"type": "string", "enum": ["entire_pattern", "peak_duration_window"]}}, "additionalProperties": false}, "description": "volume-hydrograph: each secondary source the recipe decides, by content token, to {location (the B part of its flow series pathname and its gage name), series (a seasonal secondary's series of the record input; the record's only series when absent), scaling_mode (a copula-linked secondary's pattern-set scaling mode, entire_pattern by default)}; required for every decided secondary."},
+        "gage_manager_name": {"type": "string", "minLength": 1, "pattern": "^[^\r\n]*$", "description": "The Gage Manager name of the .gage file (output_stem when absent)."},
+        "gage_modified_time": {"type": "string", "minLength": 10, "description": "The modified date and time written on every gage of the .gage file, ISO 8601 (an offset is converted to UTC); required with volume-hydrograph and with a flow series of chain-gages, so the .gage is byte-stable (cc-standards STD-DET-008). With chain-gages of precipitation and temperature only, the .gage is written when it is given."},
+        "gage_dss_directory": {"type": "string", "minLength": 1, "pattern": "^[^\r\n]*$", "default": "data", "description": "The directory of the exported DSS file relative to the HEC-HMS project: the gages' Filename is <directory>\\<file name>, with HEC-HMS's file-path separator."},
+        "record_table": {"type": "object", "required": ["step_hours", "units", "time_basis"], "description": "chain-gages: how the record input is read (stochastics.records.read_csv_record), as sample-events read it for the recipe."},
+        "chain_features": {"type": "array", "items": {"type": "string"}, "description": "chain-gages: the kNN features the recipe was generated with, for the record's fingerprint check (the recorded ones by default)."},
+        "chain_series": {"type": "array", "items": {"type": "string"}, "description": "chain-gages: the series whose validity governed the chains at generation (every series by default)."}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"export_formats": {"contains": {"const": "ffrd-seeds"}}}},
+          "then": {"required": ["ffrd_plugins"]}
+        },
+        {
+          "if": {"properties": {"export_formats": {"contains": {"const": "failure-elevations"}}}},
+          "then": {"required": ["fragility_locations"]}
+        },
+        {
+          "if": {"properties": {"export_formats": {"contains": {"const": "hms-grid"}}}},
+          "then": {"required": ["grid_manager_name", "dss_area_name", "grid_modified_time"]}
+        },
+        {
+          "if": {"properties": {"export_formats": {"contains": {"const": "dss-precipitation"}}}},
+          "then": {"required": ["dss_area_name"]}
+        }
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "recipe": {"type": "object", "description": "The sample-events recipe directory, read whole (exactly one of recipe and recipe_slices).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "seeds_json": {"type": "object", "description": "Stochastics versioned seeds.json assignments. Requires recipe_slices; binds event_index to its stored sample and refuses legacy or mismatched identities.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "rainfall_patterns": {"type": "object", "description": "hms-gage-dss: the original stochastics.patterns archive bound by the recipe.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "recipe_slices": {"type": "object", "description": "A planned cloud-compute run (exactly one of recipe and recipe_slices): recipe, the sample-events recipe directory, of which only the manifest and the side tables are fetched; slices, its recipe_slices output, of which only index.json and the one slice holding the event job are fetched (Stochastics stochastics.recipe.slices).", "required": ["recipe", "slices"], "properties": {"recipe": {"type": "string", "x-kind": "recipe-tables"}, "slices": {"type": "string", "x-kind": "slices"}}},
+        "record": {"type": "object", "description": "chain-gages: the record table (CSV) the chain recipe was decided on, read with record_table; volume-hydrograph: the secondary record its seasonal secondaries gather, read with record_table as sample-events read secondary_record.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "secondary_patterns": {"type": "object", "description": "volume-hydrograph: the hydrograph patterns of the copula-linked secondaries (a JSON object of content token to a stochastics-plugin.hydrograph-patterns 1.0 document), the document sample-events decided them on.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "hydrograph_patterns": {"type": "object", "description": "volume-hydrograph: the hydrograph patterns document (stochastics-plugin.hydrograph-patterns 1.0) the volume-frequency recipe was decided on, prepared again on the recipe's grid for its primary source.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "study_bundle": {"type": "object", "description": "The study arm's folder the recipe was composed from (stochastics.recipe.study.read_study_bundle), kind study-bundle: its catalog, normalization record, normal grid, source catalog and basin geometry, in place of catalog, normalization_record, normal_grid, source_catalog, watershed and transposition_domain.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "study-bundle"}}},
+        "catalog": {"type": "object", "description": "The catalog blob the recipe was decided on (storm dates, grid, storm blocks, source ranks).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "meteorologic_model": {"type": "object", "description": "The HEC-HMS meteorologic model (.met) to mutate (hms-met).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "control_specification": {"type": "object", "description": "The HEC-HMS control specification (.control) to mutate (hms-met; with chain-gages or volume-hydrograph its start and end become the window every written precipitation and flow series covers).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "domain": {
+          "type": "object",
+          "description": "The build-domain output: geometry (<name>.geometry; netcdf and the archive fetch) and sampling_map (<name>.shg4k; dss-precipitation with dss_grid_source aorc-cache).",
+          "required": ["geometry"],
+          "properties": {
+            "geometry": {"type": "string", "x-kind": "directory"},
+            "sampling_map": {"type": "string", "x-kind": "directory"}
+          }
+        },
+        "aorc_cache": {"type": "object", "description": "The AORC chunk cache build-catalog published (stochastics.gridded.cache.ChunkCache), holding the event's chunks (aorc_chunk_source cache-input, the default).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "normalization_record": {"type": "object", "description": "The normalization record prepare wrote beside the normalized catalog (contract stochastics.normalization.isopercentile 2.0 (1.0 read)); declared when catalog is that normalized catalog.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "normal_grid": {"type": "object", "description": "The normal-grid raster prepare normalized with: re-read to scale the DSS storm (applied_by stochastics), or staged for HEC-HMS after its SHA-256 is checked (hms-bias-grid).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "source_catalog": {"type": "object", "description": "The unadjusted catalog blob the normalized catalog was produced from (dss-precipitation with dss_grid_source catalog and a normalization_record).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "watershed": {"type": "object", "description": "The watershed GeoJSON sample-events bound: its anchor cell measures the storms.csv storm centres (storms-csv, hms-met), and with transposition_domain it is the placement region of the isopercentile ratio (applied_by stochastics).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "transposition_domain": {"type": "object", "description": "The transposition-domain GeoJSON prepare bound (with watershed).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "basin_file_index": {"type": "object", "description": "The basin index CSV (stochastics.recipe.basin_files.write_basin_index_csv) the recipe's basin_file column was decided on: storms.csv basin_path is each routed event's indexed basin file (in place of basin_path_template).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "model_grid": {"type": "object", "description": "hms-grid with grid_scope event: the HEC-HMS project's own .grid, whose blocks that are neither precipitation nor temperature grids (the snow-state grids) are written after the event's own.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "catalog_stac": {"type": "object", "description": "The catalog's STAC tree build-catalog wrote (its catalog/stac output): the event's storm item and the collection's catalog_blob checksum, which must be the catalog input's (or, for a normalized catalog, the source_catalog's) (stac-item).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "sub_basin_hyetographs": {"type": "object", "description": "Optional CSV of sub-basin hyetographs for dss-precipitation gage series: a header of sub-basin names, then one row of depths per interval, the first ending one interval after the storm start.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}}
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["event_products"],
+      "properties": {
+        "event_products": {"type": "object", "description": "The directory of the exported files (one subdirectory per HEC format).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "hms-specified-hyetograph"}}}}}},
+      "then": {"properties": {"inputs": {"required": ["rainfall_patterns", "control_specification"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "hms-gage-dss"}}}}}},
+      "then": {"properties": {"inputs": {"required": ["rainfall_patterns", "meteorologic_model", "control_specification"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"not": {"enum": ["chain-gages", "volume-hydrograph", "hms-gage-dss", "hms-specified-hyetograph"]}}}}}, "inputs": {"not": {"required": ["study_bundle"]}}}},
+      "then": {"properties": {"inputs": {"required": ["catalog"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "chain-gages"}}}}}},
+      "then": {"properties": {"inputs": {"required": ["record"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "volume-hydrograph"}}}}}},
+      "then": {"properties": {"inputs": {"required": ["hydrograph_patterns"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "hms-met"}}}}}},
+      "then": {"properties": {"inputs": {"required": ["meteorologic_model", "control_specification"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "dss-precipitation"}}, "dss_grid_source": {"not": {"const": "catalog"}}}}}},
+      "then": {"properties": {"inputs": {"required": ["domain"], "properties": {"domain": {"required": ["geometry", "sampling_map"]}}}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "netcdf"}}}}}},
+      "then": {"properties": {"inputs": {"required": ["domain"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "dss-precipitation"}}, "dss_include_temperature": {"const": true}}, "required": ["dss_include_temperature"]}}},
+      "then": {"properties": {"inputs": {"required": ["domain"], "properties": {"domain": {"required": ["geometry", "sampling_map"]}}}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"aorc_chunk_source": {"const": "cache-input"}, "export_formats": {"contains": {"const": "netcdf"}}}}}},
+      "then": {"properties": {"inputs": {"required": ["aorc_cache"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"aorc_chunk_source": {"const": "cache-input"}, "export_formats": {"contains": {"const": "dss-precipitation"}}, "dss_grid_source": {"not": {"const": "catalog"}}}}}},
+      "then": {"properties": {"inputs": {"required": ["aorc_cache"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"aorc_chunk_source": {"const": "cache-input"}, "export_formats": {"contains": {"const": "dss-precipitation"}}, "dss_include_temperature": {"const": true}}, "required": ["dss_include_temperature"]}}},
+      "then": {"properties": {"inputs": {"required": ["aorc_cache"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "hms-bias-grid"}}}}, "inputs": {"not": {"required": ["study_bundle"]}}}},
+      "then": {"properties": {"inputs": {"required": ["normalization_record", "normal_grid"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"export_formats": {"contains": {"const": "stac-item"}}}}}},
+      "then": {"properties": {"inputs": {"required": ["catalog_stac"]}}}
+    },
+    {
+      "if": {"properties": {"inputs": {"required": ["study_bundle"]}}},
+      "then": {"properties": {"attributes": {"required": ["hms_applies_bias_grid"]}}}
+    },
+    {
+      "if": {"properties": {"inputs": {"required": ["normalization_record"]}}},
+      "then": {"properties": {"attributes": {"required": ["hms_applies_bias_grid"]}}}
+    }
+  ]
+}

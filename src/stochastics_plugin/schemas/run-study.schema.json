@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/run-study.schema.json",
+  "title": "run-study",
+  "description": "Run a storm-transposition study (stochastics.study.sst_run.run_study over the study file of the fetched study folder) and publish the study arm's bundle, the folder sample-events reads with transposition_generator study-recipe (contracts Section 50 of Stochastics).",
+  "type": "object",
+  "required": ["attributes", "inputs", "outputs"],
+  "properties": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "study_file": {"type": "string", "minLength": 1, "default": "study.json", "description": "The study file, relative to the study folder. Its own paths (data_dir, out_dir, the watershed and the domain) resolve relative to it, so they name files of the fetched folder; an environment variable it names must be set in the container."},
+        "steps": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}, "description": "The study steps to run (the runner's only). Default every step. An unknown name is refused by the runner."},
+        "force": {"type": "boolean", "default": false, "description": "True reruns every chosen step even when its stamp is current."},
+        "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (reported only)."},
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "required": ["study_folder"],
+      "properties": {
+        "study_folder": {"type": "object", "description": "The study folder: the study file and every file it names relative to itself, fetched whole.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}}
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["study_bundle"],
+      "properties": {
+        "study_bundle": {"type": "object", "description": "The study arm's bundle: the bundle files of its data folder (stochastics_plugin.bundle.is_bundle_file), with the out folder's rainfall tables under out/rainfall; checked with stochastics.recipe.study.read_study_bundle before it is published.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "run_record": {"type": "object", "description": "The run's record from the out folder: report.html, run_receipt.json, gates.json, timings.csv and run_inputs.json, each when the run wrote it.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}}
+      }
+    }
+  }
+}

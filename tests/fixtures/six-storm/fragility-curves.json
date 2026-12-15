@@ -1,0 +1,13 @@
+{"name": "six-storm-fixture", "locations": [
+{"location": "Levee A", "failure_mode": "overtopping", "top_elev": "1012", "toe_elev": "1000",
+ "probability-stage": {"xvalues": [1000, 1006, 1010, 1014], "ydistributions": [
+  {"type": "DeterministicDistribution", "parameters": {"value": 0}},
+  {"type": "DeterministicDistribution", "parameters": {"value": 0.05}},
+  {"type": "DeterministicDistribution", "parameters": {"value": 0.4}},
+  {"type": "DeterministicDistribution", "parameters": {"value": 1}}]}},
+{"location": "Levee A", "failure_mode": "seepage", "top_elev": "1012", "toe_elev": "1000",
+ "probability-stage": {"xvalues": [1000, 1008, 1012], "ydistributions": [
+  {"type": "DeterministicDistribution", "parameters": {"value": 0}},
+  {"type": "DeterministicDistribution", "parameters": {"value": 0.1}},
+  {"type": "DeterministicDistribution", "parameters": {"value": 0.6}}]}}
+]}

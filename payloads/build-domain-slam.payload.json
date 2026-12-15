@@ -1,0 +1,58 @@
+{
+  "attributes": {
+    "study": "six-storm-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "watershed",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/watershed-wgs84.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "domain",
+      "paths": {
+        "transposition_domains": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.transposition-domains.geojson",
+        "run_metadata": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.domain-run.json"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "build-domain",
+      "type": "build-domain",
+      "description": "Draw the SLAM similarity transposition domains of the watershed at 2 and 4 times its area from the 24-hour annual maxima of 1981-2020 (corrected SLAM, bootstrap from the run-level seed; needs the AORC archive).",
+      "attributes": {
+        "domain_method": "slam",
+        "record_first_year": "1981",
+        "record_last_year": "2020",
+        "storm_duration_hours": "24",
+        "domain_mode": "SIM",
+        "domain_values": "[2, 4]",
+        "domain_bootstrap_seed": "7346509873450981237",
+        "confirm_archive_download": "true"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

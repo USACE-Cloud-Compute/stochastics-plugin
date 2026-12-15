@@ -1,0 +1,100 @@
+{
+  "name": "stochastics-plugin-local",
+  "image_and_tag": "stochastics-plugin:local",
+  "description": "Stochastics cloud-compute plugin against the local object store of local-loop/docker-compose.yaml",
+  "command": [
+    "stochastics-plugin",
+    "run"
+  ],
+  "compute_environment": {
+    "vcpu": "2",
+    "memory": "4096",
+    "extraHosts": [
+      "host.docker.internal:host-gateway"
+    ]
+  },
+  "environment": [
+    {
+      "name": "CC_ROOT",
+      "value": "/cc_store"
+    },
+    {
+      "name": "CC_AWS_DEFAULT_REGION",
+      "value": "us-east-1"
+    },
+    {
+      "name": "CC_AWS_S3_BUCKET",
+      "value": "cc-store"
+    },
+    {
+      "name": "FFRD_AWS_DEFAULT_REGION",
+      "value": "us-east-1"
+    },
+    {
+      "name": "FFRD_AWS_S3_BUCKET",
+      "value": "ffrd-model-library"
+    },
+    {
+      "name": "CC_LOGGING_LEVEL",
+      "value": "INFO"
+    },
+    {
+      "name": "CC_AWS_ENDPOINT",
+      "value": "http://host.docker.internal:9000"
+    },
+    {
+      "name": "FFRD_AWS_ENDPOINT",
+      "value": "http://host.docker.internal:9000"
+    },
+    {
+      "name": "AORC_AWS_DEFAULT_REGION",
+      "value": "us-east-1",
+      "_comment": "OPTIONAL: the cloud-compute AORC credentials profile of a signed AORC mirror, read only with the payload attribute aorc_source signed-mirror (stochastics.gridded.s3). Omit the AORC entries for the anonymous NOAA bucket, and omit the two keys when the job role grants s3:GetObject and s3:ListBucket on the mirror (boto3's default chain). Set AORC_S3_PREFIX when the <year>.zarr stores live under a key prefix."
+    },
+    {
+      "name": "AORC_AWS_S3_BUCKET",
+      "value": "aorc-mirror",
+      "_comment": "OPTIONAL: the cloud-compute AORC credentials profile of a signed AORC mirror, read only with the payload attribute aorc_source signed-mirror (stochastics.gridded.s3). Omit the AORC entries for the anonymous NOAA bucket, and omit the two keys when the job role grants s3:GetObject and s3:ListBucket on the mirror (boto3's default chain). Set AORC_S3_PREFIX when the <year>.zarr stores live under a key prefix."
+    },
+    {
+      "name": "AORC_AWS_ENDPOINT",
+      "value": "http://host.docker.internal:9000",
+      "_comment": "The local loop's mirror bucket on the moto store."
+    },
+    {
+      "name": "AORC_S3_ALLOW_HTTP",
+      "value": "true",
+      "_comment": "The local store speaks plain http; signed requests refuse http without it."
+    }
+  ],
+  "credentials": [
+    {
+      "name": "CC_AWS_ACCESS_KEY_ID",
+      "value": "CC_AWS_ACCESS_KEY_ID"
+    },
+    {
+      "name": "CC_AWS_SECRET_ACCESS_KEY",
+      "value": "CC_AWS_SECRET_ACCESS_KEY"
+    },
+    {
+      "name": "FFRD_AWS_ACCESS_KEY_ID",
+      "value": "FFRD_AWS_ACCESS_KEY_ID"
+    },
+    {
+      "name": "FFRD_AWS_SECRET_ACCESS_KEY",
+      "value": "FFRD_AWS_SECRET_ACCESS_KEY"
+    },
+    {
+      "name": "AORC_AWS_ACCESS_KEY_ID",
+      "value": "AORC_AWS_ACCESS_KEY_ID",
+      "_comment": "OPTIONAL: the cloud-compute AORC credentials profile of a signed AORC mirror, read only with the payload attribute aorc_source signed-mirror (stochastics.gridded.s3). Omit the AORC entries for the anonymous NOAA bucket, and omit the two keys when the job role grants s3:GetObject and s3:ListBucket on the mirror (boto3's default chain). Set AORC_S3_PREFIX when the <year>.zarr stores live under a key prefix."
+    },
+    {
+      "name": "AORC_AWS_SECRET_ACCESS_KEY",
+      "value": "AORC_AWS_SECRET_ACCESS_KEY",
+      "_comment": "OPTIONAL: the cloud-compute AORC credentials profile of a signed AORC mirror, read only with the payload attribute aorc_source signed-mirror (stochastics.gridded.s3). Omit the AORC entries for the anonymous NOAA bucket, and omit the two keys when the job role grants s3:GetObject and s3:ListBucket on the mirror (boto3's default chain). Set AORC_S3_PREFIX when the <year>.zarr stores live under a key prefix."
+    }
+  ],
+  "retry_attempts": 0,
+  "execution_timeout": 1800
+}

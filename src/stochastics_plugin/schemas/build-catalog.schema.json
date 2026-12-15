@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/build-catalog.schema.json",
+  "title": "build-catalog",
+  "description": "Build a storm catalog blob (contract stochastics.forcing.catalog-blob): from the AORC archive over a scan geometry (stochastics gridded fetch, stats, rank and catalog, with optional forced storm dates and their forced-storms record), or from a stormhub event tree (stochastics.catalog.readers.read_stormhub_catalog and write_catalog_blob). The AORC chunk cache can be published as an output for export-event.",
+  "type": "object",
+  "required": ["attributes", "inputs", "outputs"],
+  "properties": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["record_years"],
+      "properties": {
+        "catalog_source": {
+          "type": "string",
+          "enum": ["aorc-archive", "stormhub-tree"],
+          "default": "aorc-archive",
+          "description": "aorc-archive: scan, rank and extract storms from AORC; stormhub-tree: read a stormhub event tree (a zip archive of its rank directories)."
+        },
+        "catalog_name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$",
+          "default": "catalog",
+          "description": "The catalog blob is written as <name>.catalog."
+        },
+        "record_years": {"type": "number", "exclusiveMinimum": 0, "description": "Length of the precipitation record the storms were identified in, in years."},
+        "storm_duration_hours": {"type": "integer", "minimum": 1, "maximum": 720, "default": 72, "description": "Storm duration, in hours."},
+        "first_window_start": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}$", "description": "First window start, YYYY-MM-DDTHH (aorc-archive)."},
+        "last_window_start": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}$", "description": "Last window start, YYYY-MM-DDTHH (aorc-archive)."},
+        "check_every_hours": {"type": "integer", "minimum": 1, "default": 24, "description": "Hours between candidate window starts (aorc-archive)."},
+        "storm_count": {"type": "integer", "minimum": 1, "description": "Number of top-ranked storms to keep (aorc-archive)."},
+        "ranking_minimum_mean_inches": {"type": "number", "exclusiveMinimum": 0, "default": 1.0, "description": "Smallest window mean, in inches, a ranked window may have (aorc-archive)."},
+        "ranking_buffer_hours": {"type": "integer", "minimum": 0, "default": 24, "description": "Hours blocked beyond each kept window's duration (aorc-archive)."},
+        "ranking_profile": {"type": "string", "enum": ["stormhub-6819c65", "stormhub", "strict"], "default": "stormhub-6819c65", "description": "The ranking profile of stochastics gridded rank and catalog (stochastics.gridded.mirror.ranking.RANKING_PROFILES): stormhub-6819c65 (the default) reproduces stormhub 6819c65 with its tie order; stormhub reproduces stormhub before 1213bad; strict refuses shortened storms and resolves ties by time."},
+        "confirm_archive_download": {"type": "boolean", "default": false, "description": "Download the AORC chunks the windows read (aorc-archive); false refuses the download (exit code 2)."},
+        "archive_base_url": {"type": "string", "pattern": "^https://", "description": "Root URL of the yearly AORC stores (default: the engine's public bucket)."},
+        "aorc_source": {"type": "string", "enum": ["noaa-anonymous", "signed-mirror"], "default": "noaa-anonymous", "description": "Where the AORC chunks are read from (aorc-archive): the public NOAA bucket (or the anonymous root archive_base_url names), or a credentialed mirror read with signed requests. The mirror's credentials come from the cloud-compute AORC credentials profile (AORC_AWS_* or AORC_S3_* variables) or, without static keys, from the job role through boto3; never from an attribute. The mirror's location comes from AORC_AWS_S3_BUCKET (or AORC_S3_BASE_URL) with AORC_S3_PREFIX, AORC_AWS_ENDPOINT and AORC_S3_ALLOW_HTTP. The source is left out of the run key: both routes fill the same cache."},
+        "forced_dates": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 10}, "description": "Storm dates to force into the catalog (aorc-archive; stochastics gridded catalog --forced-dates): each an exact window start (2015-12-07 is the 00 hour, 2015-12-07T06) or a window <first>/<last> searched for its largest mean among the statistics rows. The forced-storms record is the catalog output's forced_storms path."},
+        "forced_mode": {"type": "string", "enum": ["enter", "replace-candidates"], "default": "enter", "description": "enter: every forced storm enters and the ranking fills the remaining places of storm_count, separated from forced storms by storm_duration_hours plus ranking_buffer_hours; replace-candidates: rank only the windows the forced dates admit and keep the top (storm-cloud's specific_dates)."},
+        "forced_arrival_rate": {"type": "string", "enum": ["statistical", "record-count"], "description": "With forced_mode enter: statistical (the engine's default) declares the rate of the storms that are not forced or would have ranked; record-count keeps the rate over every storm."},
+        "include_temperature_chunks": {"type": "boolean", "default": false, "description": "Fetch the AORC 2-m temperature chunks of the catalog storms' windows into the chunk cache (aorc-archive), so the published aorc_cache serves export-event's DSS temperature grids. Needs the catalog output's aorc_cache path, which publishes them."},
+        "time_separation_hours": {"type": "number", "exclusiveMinimum": 0, "description": "Separation that keeps identified storms distinct, in hours (stormhub-tree; default the duration)."},
+        "depth_unit": {"type": "string", "enum": ["in", "mm"], "default": "in", "description": "Depth unit of the catalog (stormhub-tree)."},
+        "coordinate_reference_system": {"type": "string", "default": "EPSG:5070", "description": "CRS token of the stormhub grids (stormhub-tree)."},
+        "selection_description": {"type": "string", "default": "every ranked storm of a stormhub event tree", "description": "How the storms were chosen, recorded in the blob provenance (stormhub-tree)."},
+        "stac_created_time": {"type": "string", "minLength": 10, "description": "The datetime of the STAC tree's domain items, ISO 8601 (an offset is converted to UTC); required with the stac output, so the tree is byte-stable (never the clock)."},
+        "stac_catalog_description": {"type": "string", "minLength": 1, "default": "A storm catalog built from AORC by stochastics-plugin build-catalog", "description": "The description of the STAC catalog (stac output)."},
+        "stac_watershed_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", "default": "watershed", "description": "The watershed item's identifier and file name stem (stormhub's configured watershed id)."},
+        "stac_transposition_region_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", "default": "transposition-region", "description": "The transposition region item's identifier; the valid region is <id>_valid, as stormhub names it."},
+        "worker_count": {"type": "integer", "minimum": 1, "description": "Concurrent downloads and year workers; overrides CC_NUM_WORKERS and the cgroup sizing."},
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"catalog_source": {"const": "aorc-archive"}}},
+          "then": {"required": ["first_window_start", "last_window_start", "storm_count"]}
+        }
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "domain": {
+          "type": "object",
+          "description": "The build-domain output: geometry (<name>.geometry) and sampling_map (<name>.shg4k) directories (aorc-archive).",
+          "required": ["geometry", "sampling_map"],
+          "properties": {
+            "geometry": {"type": "string", "x-kind": "directory"},
+            "sampling_map": {"type": "string", "x-kind": "directory"}
+          }
+        },
+        "watershed": {
+          "type": "object",
+          "description": "The watershed GeoJSON (one Polygon, longitude and latitude) the scan geometry was built from: the STAC tree's watershed domain (stac output).",
+          "required": ["default"],
+          "properties": {"default": {"type": "string", "x-kind": "file"}}
+        },
+        "transposition_domain": {
+          "type": "object",
+          "description": "The transposition-domain GeoJSON (one Polygon, longitude and latitude) the scan geometry was built from: the STAC tree's transposition region (stac output).",
+          "required": ["default"],
+          "properties": {"default": {"type": "string", "x-kind": "file"}}
+        },
+        "stormhub_events": {
+          "type": "object",
+          "description": "A zip archive of a stormhub event tree: one numbered directory per ranked storm with its STAC item and DSS file (stormhub-tree).",
+          "required": ["default"],
+          "properties": {"default": {"type": "string", "x-kind": "file"}}
+        }
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["catalog"],
+      "properties": {
+        "catalog": {
+          "type": "object",
+          "description": "default: the catalog blob; reports: the statistics, ranking and flag tables beside it; forced_storms: the forced-storms record (contract stochastics.forcing.forced-storms 1.0, required with forced_dates); aorc_cache: the AORC chunk cache the run filled (aorc-archive), published once for export-event; stac: the catalog's STAC tree as a stormhub build publishes it (stochastics.exports.stac: catalog.json, hydro_domains/, <D>hr-events/ with one item per storm, ranked-storms.csv and the GeoJSON summaries; the blob is a checksummed collection asset; aorc-archive).",
+          "required": ["default"],
+          "properties": {
+            "default": {"type": "string", "x-kind": "file"},
+            "reports": {"type": "string", "x-kind": "directory"},
+            "forced_storms": {"type": "string", "x-kind": "file"},
+            "aorc_cache": {"type": "string", "x-kind": "directory"},
+            "stac": {"type": "string", "x-kind": "directory"}
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"outputs": {"properties": {"catalog": {"required": ["stac"]}}}}},
+      "then": {"properties": {"attributes": {"required": ["stac_created_time"]}, "inputs": {"required": ["watershed", "transposition_domain"]}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"required": ["forced_dates"]}}},
+      "then": {"properties": {"outputs": {"properties": {"catalog": {"required": ["forced_storms"]}}}}}
+    },
+    {
+      "if": {"properties": {"attributes": {"properties": {"include_temperature_chunks": {"const": true}},
+                                           "required": ["include_temperature_chunks"]}}},
+      "then": {"properties": {"outputs": {"properties": {"catalog": {"required": ["aorc_cache"]}}}}}
+    }
+  ]
+}

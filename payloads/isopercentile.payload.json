@@ -1,0 +1,239 @@
+{
+  "attributes": {
+    "study": "shg-storms-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations",
+    "polygon_coordinate_reference_system": "EPSG:5070"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [],
+  "outputs": [],
+  "actions": [
+    {
+      "name": "prepare",
+      "type": "prepare",
+      "description": "Normalize the SHG catalog (its grid is the storms' covering grid) by the 72-hour 1-percent normal grid read with a margin of the storms' reach (the default normal_grid_margin_cells), then prepare the uniform design on it.",
+      "attributes": {
+        "transposition_design": "{\"type\": \"UniformTranspositionDesign\", \"strata_count\": 2}",
+        "normalization_applied_by": "stochastics",
+        "normal_grid_duration_hours": "72",
+        "normal_grid_annual_exceedance_probability": "0.01",
+        "normal_grid_units": "in"
+      },
+      "stores": [],
+      "inputs": [
+        {
+          "name": "catalog",
+          "paths": {
+            "default": "{ATTR::scenario}/data/catalog/shg-storms.stormcat"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "watershed",
+          "paths": {
+            "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "transposition_domain",
+          "paths": {
+            "default": "{ATTR::scenario}/data/geometry/transposition-domain.geojson"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "normal_grid",
+          "paths": {
+            "default": "{ATTR::scenario}/data/normal/normal-grid.tif"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "prepared",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/prepare/shg-normalized.prepared.npz",
+            "summary": "{ATTR::scenario}/{ATTR::output_root}/prepare/prepare-summary.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "normalized_catalog",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/prepare/shg-normalized.stormcat",
+            "record": "{ATTR::scenario}/{ATTR::output_root}/prepare/shg-normalized.isopercentile.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    },
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Sample the point-estimate recipe on the normalized catalog, restoring the prepared kernels.",
+      "attributes": {
+        "transposition_design": "{\"type\": \"UniformTranspositionDesign\", \"strata_count\": 2}",
+        "events_per_stratum": "3",
+        "master_seed": "20261022",
+        "time_step_hours": "1",
+        "window_steps": "7",
+        "critical_duration_hours": "1",
+        "unit_system": "USCustomary"
+      },
+      "stores": [],
+      "inputs": [
+        {
+          "name": "catalog",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/prepare/shg-normalized.stormcat"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "prepared",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/prepare/shg-normalized.prepared.npz"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "watershed",
+          "paths": {
+            "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "transposition_domain",
+          "paths": {
+            "default": "{ATTR::scenario}/data/geometry/transposition-domain.geojson"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "recipe",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/shg-normalized"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    },
+    {
+      "name": "export-event",
+      "type": "export-event",
+      "description": "Write recipe event 2's (CC event 3's) DSS storm scaled by the isopercentile ratio of its placement (HEC-HMS applies no bias grid). The normal grid reaches the storms' reach beyond the catalog grid, so every moved cell has a normal depth and the default refuse rule refuses nothing.",
+      "attributes": {
+        "export_formats": "[\"dss-precipitation\"]",
+        "event_index": "3",
+        "output_stem": "shg",
+        "dss_area_name": "shg storms",
+        "hms_applies_bias_grid": "false",
+        "normalization_outside_grid": "refuse"
+      },
+      "stores": [],
+      "inputs": [
+        {
+          "name": "recipe",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/shg-normalized"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "catalog",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/prepare/shg-normalized.stormcat"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "normalization_record",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/prepare/shg-normalized.isopercentile.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "normal_grid",
+          "paths": {
+            "default": "{ATTR::scenario}/data/normal/normal-grid.tif"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "watershed",
+          "paths": {
+            "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "transposition_domain",
+          "paths": {
+            "default": "{ATTR::scenario}/data/geometry/transposition-domain.geojson"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "domain",
+          "paths": {
+            "geometry": "{ATTR::scenario}/data/domain/shg.geometry",
+            "sampling_map": "{ATTR::scenario}/data/domain/shg.shg4k"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "aorc_cache",
+          "paths": {
+            "default": "{ATTR::scenario}/data/aorc-cache"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "event_products",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/events/shg-normalized-event-2"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    }
+  ]
+}

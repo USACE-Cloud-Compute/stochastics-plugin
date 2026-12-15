@@ -1,0 +1,89 @@
+{
+  "manifest_name": "stochastics-assemble-frequency",
+  "plugin_definition": "stochastics-plugin-local",
+  "command": [
+    "stochastics-plugin",
+    "run"
+  ],
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": {
+    "payload_attributes": {
+      "study": "shg-storms-fixture",
+      "scenario": "baseline",
+      "output_root": "simulations"
+    },
+    "data_sources": [
+      {
+        "name": "recipe",
+        "paths": {
+          "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/shg-plan/recipe"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "slice_index",
+        "paths": {
+          "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/shg-plan/slices/index.json"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "event_peaks",
+        "paths": {
+          "default": "{ATTR::scenario}/{ATTR::output_root}/events/shg-plan/{event_number}/1h_peaks.csv"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "name": "frequency_curves",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/frequency/shg-plan"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "assemble-frequency",
+      "type": "assemble-frequency",
+      "description": "Fan in the planned run once its event jobs have run: every job's hms-runner peak table (fetched by job number, absent and failed jobs read under missing_event_policy) laid over the recipe, checked against the slice index, then the frequency curves and their diagnostics.",
+      "attributes": {
+        "first_event_number": "1",
+        "realization_count": "1",
+        "events_per_realization": "3",
+        "peak_duration_steps": "1",
+        "peak_units": "{\"OUTLET/FLOW\": \"CFS\"}",
+        "missing_event_policy": "renormalize_within_bin",
+        "output_prefix": "shg-plan"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ],
+  "retry_attempts": 1,
+  "job_timeout": 1800,
+  "depends-on": [
+    "export-event-slices.json"
+  ],
+  "tags": {
+    "plugin": "stochastics-plugin",
+    "action": "assemble-frequency"
+  }
+}

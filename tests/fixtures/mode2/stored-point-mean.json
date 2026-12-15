@@ -1,0 +1,40 @@
+{
+  "aeps": [
+    0.5,
+    0.2,
+    0.1,
+    0.04,
+    0.02,
+    0.01,
+    0.005,
+    0.002
+  ],
+  "content_hash": "b2595e0058100d5430dddf9ff77be448f97eaff796de616f713e5472bf546794",
+  "contract": "stochastics.recipe.stored-point-mean",
+  "depth_basis": "Point",
+  "duration_hours": 6.0,
+  "provenance": {
+    "extrapolation": "None",
+    "probability_transform": "NormalZ",
+    "representation": "stored-point-mean-v1",
+    "source_content_hash": "187e9e014cc5d60a5f23ddc90b10abf5e767bb76c32f5aa114247bdd5e1c1e9c",
+    "source_ensemble_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "source_is_uncertain": true,
+    "table_sha256": "c69d9656931ff7748950a1bb2554af2a585ebda44f83edd743d092021bc25534",
+    "x_transform": "None"
+  },
+  "source_content_hash": "187e9e014cc5d60a5f23ddc90b10abf5e767bb76c32f5aa114247bdd5e1c1e9c",
+  "source_ensemble_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "unit_system": "USCustomary",
+  "values": [
+    2.3832564602908324,
+    2.9499699933797583,
+    3.325183663656223,
+    3.7992671307226926,
+    4.150969328967917,
+    4.500074613388289,
+    4.847906071267513,
+    5.306803632043731
+  ],
+  "version": "1.0"
+}

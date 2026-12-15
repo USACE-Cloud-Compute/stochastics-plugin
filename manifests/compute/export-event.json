@@ -1,0 +1,77 @@
+{
+  "manifest_name": "stochastics-export-event",
+  "plugin_definition": "stochastics-plugin-local",
+  "command": [
+    "stochastics-plugin",
+    "run"
+  ],
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": {
+    "payload_attributes": {
+      "study": "six-storm-fixture",
+      "scenario": "baseline",
+      "output_root": "simulations"
+    },
+    "data_sources": [
+      {
+        "name": "recipe",
+        "paths": {
+          "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/point-estimate"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "catalog",
+        "paths": {
+          "default": "{ATTR::scenario}/data/catalog/synthetic-six-storm.stormcat"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "name": "event_products",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/events/{ENV::CC_EVENT_NUMBER}"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "export-event",
+      "type": "export-event",
+      "description": "Write the event manifest row of this CC event.",
+      "attributes": {
+        "export_formats": "[\"event-manifest\", \"event-manifest-row\"]",
+        "event_index": "{ENV::CC_EVENT_NUMBER}",
+        "first_event_number": "0"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ],
+  "retry_attempts": 1,
+  "job_timeout": 1800,
+  "depends-on": [
+    "sample-events.json"
+  ],
+  "tags": {
+    "plugin": "stochastics-plugin",
+    "action": "export-event"
+  }
+}

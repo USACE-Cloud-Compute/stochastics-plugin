@@ -1,0 +1,83 @@
+{
+  "attributes": {
+    "study": "six-storm-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "catalog",
+      "paths": {
+        "default": "{ATTR::scenario}/data/catalog/synthetic-six-storm.stormcat"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "watershed",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "transposition_domain",
+      "paths": {
+        "default": "{ATTR::scenario}/data/geometry/transposition-domain.geojson"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "recipe",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/plan/recipe"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    },
+    {
+      "name": "recipe_slices",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/plan/slices"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Plan a cloud-compute run: decide the whole recipe once at the master seed (uniform design, two strata of five events) and cut it into slices of four event jobs, job 0 numbered 1.",
+      "attributes": {
+        "transposition_design": "{\"type\": \"UniformTranspositionDesign\", \"strata_count\": 2}",
+        "events_per_stratum": "5",
+        "master_seed": "4242",
+        "time_step_hours": "1",
+        "window_steps": "5",
+        "critical_duration_hours": "1",
+        "unit_system": "Metric",
+        "polygon_coordinate_reference_system": "TEST",
+        "first_event_number": "1",
+        "events_per_slice": "4"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

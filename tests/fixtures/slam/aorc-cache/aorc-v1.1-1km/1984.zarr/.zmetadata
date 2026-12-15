@@ -1,0 +1,116 @@
+{
+  "metadata": {
+    ".zattrs": {},
+    ".zgroup": {
+      "zarr_format": 2
+    },
+    "APCP_surface/.zarray": {
+      "chunks": [
+        24,
+        8,
+        10
+      ],
+      "compressor": {
+        "checksum": false,
+        "id": "zstd",
+        "level": 9
+      },
+      "dimension_separator": ".",
+      "dtype": "<i2",
+      "fill_value": -32767,
+      "filters": null,
+      "order": "C",
+      "shape": [
+        72,
+        16,
+        20
+      ],
+      "zarr_format": 2
+    },
+    "APCP_surface/.zattrs": {
+      "_ARRAY_DIMENSIONS": [
+        "time",
+        "latitude",
+        "longitude"
+      ],
+      "missing_value": -32767,
+      "scale_factor": 0.10000000149011612,
+      "units": "kg/m^2"
+    },
+    "latitude/.zarray": {
+      "chunks": [
+        16
+      ],
+      "compressor": {
+        "checksum": false,
+        "id": "zstd",
+        "level": 9
+      },
+      "dtype": "<f8",
+      "fill_value": -32767.0,
+      "filters": null,
+      "order": "C",
+      "shape": [
+        16
+      ],
+      "zarr_format": 2
+    },
+    "latitude/.zattrs": {
+      "_ARRAY_DIMENSIONS": [
+        "latitude"
+      ],
+      "units": "degrees_north"
+    },
+    "longitude/.zarray": {
+      "chunks": [
+        20
+      ],
+      "compressor": {
+        "checksum": false,
+        "id": "zstd",
+        "level": 9
+      },
+      "dtype": "<f8",
+      "fill_value": -32767.0,
+      "filters": null,
+      "order": "C",
+      "shape": [
+        20
+      ],
+      "zarr_format": 2
+    },
+    "longitude/.zattrs": {
+      "_ARRAY_DIMENSIONS": [
+        "longitude"
+      ],
+      "units": "degrees_east"
+    },
+    "time/.zarray": {
+      "chunks": [
+        24
+      ],
+      "compressor": {
+        "checksum": false,
+        "id": "zstd",
+        "level": 9
+      },
+      "dimension_separator": ".",
+      "dtype": "<f8",
+      "fill_value": -32767.0,
+      "filters": null,
+      "order": "C",
+      "shape": [
+        72
+      ],
+      "zarr_format": 2
+    },
+    "time/.zattrs": {
+      "_ARRAY_DIMENSIONS": [
+        "time"
+      ],
+      "calendar": "proleptic_gregorian",
+      "units": "seconds since 1970-01-01"
+    }
+  },
+  "zarr_consolidated_format": 1
+}

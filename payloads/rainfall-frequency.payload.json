@@ -1,0 +1,72 @@
+{
+  "attributes": {
+    "study": "mode2-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [],
+  "outputs": [],
+  "actions": [
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Decide a whole rainfall-frequency (Mode 2) run: two magnitude bins of three events, the point curve reduced by a supplied areal factor, patterns from the summary and units documents.",
+      "attributes": {
+        "recipe_design_family": "rainfall-frequency",
+        "master_seed": "20261022",
+        "magnitude_stratification": "{\"type\": \"MagnitudeStratification\", \"min_aep\": 0.002, \"max_aep\": 0.5, \"number_of_bins\": 2, \"scale\": \"normal\", \"rule\": \"midpoint\", \"skip_event_aep\": null}",
+        "events_per_magnitude_bin": "3",
+        "seasonality_month_weights": "[1, 1, 1, 2, 3, 4, 5, 5, 4, 3, 2, 1]",
+        "areal_reduction_source": "supplied",
+        "areal_reduction_factor": "{\"fixed_factor\": 0.9}"
+      },
+      "stores": [],
+      "inputs": [
+        {
+          "name": "frequency_curve",
+          "paths": {
+            "default": "{ATTR::scenario}/data/mode2/frequency-curve.json"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "pattern_summary",
+          "paths": {
+            "default": "{ATTR::scenario}/data/mode2/pattern-summary"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "forcing_units",
+          "paths": {
+            "default": "{ATTR::scenario}/data/mode2/forcing-units"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "recipe",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/mode2-point-estimate"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    }
+  ]
+}

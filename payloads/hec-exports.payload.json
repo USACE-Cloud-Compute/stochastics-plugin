@@ -1,0 +1,160 @@
+{
+  "attributes": {
+    "study": "shg-storms-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [],
+  "outputs": [],
+  "actions": [
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Generate the point-estimate recipe of the three SHG storms (uniform design, two strata).",
+      "attributes": {
+        "transposition_design": "{\"type\": \"UniformTranspositionDesign\", \"strata_count\": 2}",
+        "events_per_stratum": "3",
+        "master_seed": "20261022",
+        "time_step_hours": "1",
+        "window_steps": "7",
+        "critical_duration_hours": "1",
+        "unit_system": "USCustomary",
+        "polygon_coordinate_reference_system": "EPSG:5070"
+      },
+      "stores": [],
+      "inputs": [
+        {
+          "name": "catalog",
+          "paths": {
+            "default": "{ATTR::scenario}/data/catalog/shg-storms.stormcat"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "watershed",
+          "paths": {
+            "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "transposition_domain",
+          "paths": {
+            "default": "{ATTR::scenario}/data/geometry/transposition-domain.geojson"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "recipe",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/shg-point-estimate"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    },
+    {
+      "name": "export-event",
+      "type": "export-event",
+      "description": "Write storms.csv, the .grid, the event's .met and .control (at the storm's own date), its DSS precipitation and temperature grids and the RainyDay days of recipe event 2 (CC event 3, the runs numbered from 1), reading the published AORC chunk cache.",
+      "attributes": {
+        "export_formats": "[\"storms-csv\", \"hms-grid\", \"hms-met\", \"dss-precipitation\", \"netcdf\"]",
+        "event_index": "3",
+        "output_stem": "shg",
+        "basin_path_template": "basins/{storm_date:%Y-%m-%d}_Upper_calibration1",
+        "storm_center_unit": "us-survey-foot",
+        "grid_manager_name": "shg-storms",
+        "grid_modified_time": "2026-10-22T09:00:00",
+        "dss_area_name": "shg storms",
+        "dss_include_temperature": "true",
+        "polygon_coordinate_reference_system": "EPSG:5070"
+      },
+      "stores": [],
+      "inputs": [
+        {
+          "name": "recipe",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/shg-point-estimate"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "catalog",
+          "paths": {
+            "default": "{ATTR::scenario}/data/catalog/shg-storms.stormcat"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "watershed",
+          "paths": {
+            "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "meteorologic_model",
+          "paths": {
+            "default": "{ATTR::scenario}/data/hms/SST.met"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "control_specification",
+          "paths": {
+            "default": "{ATTR::scenario}/data/hms/SST.control"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "domain",
+          "paths": {
+            "geometry": "{ATTR::scenario}/data/domain/shg.geometry",
+            "sampling_map": "{ATTR::scenario}/data/domain/shg.shg4k"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        },
+        {
+          "name": "aorc_cache",
+          "paths": {
+            "default": "{ATTR::scenario}/data/aorc-cache"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "event_products",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/events/shg-event-2"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    }
+  ]
+}

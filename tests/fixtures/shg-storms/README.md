@@ -1,0 +1,21 @@
+# The shg-storms fixture
+
+A tiny AORC-shaped study on 4-km SHG cells that the HEC export tests (`tests/test_export_formats.py`) and
+`payloads/hec-exports.payload.json` run on. Every value is synthetic; the layout and the arithmetic are the
+engine's. Written once by `make_fixture.py` (deterministic: a rerun writes the same bytes):
+
+```
+.venv/Scripts/python tests/fixtures/shg-storms/make_fixture.py --stochastics <Stochastics checkout> --commit v0.1.0
+```
+
+| File | Content |
+|---|---|
+| `aorc-cache/` | A `stochastics.gridded.cache.ChunkCache` holding one synthetic 1980 AORC store (Zarr version 2, zstd chunks of 12 x 4 x 5): 72 hourly stamps from `1980-05-01T00`, 10 latitudes from 37.004166666666666 and 12 longitudes from -105.99583333333334, one 120th of a degree apart; precipitation counts drawn uniformly from 0 to 79 (`numpy.random.default_rng(20261022)`) and 2-m temperature counts from 2700 to 2999, 270.0 K to 299.9 K (`numpy.random.default_rng(20261023)`). Written with `build_synthetic_store` and `put_synthetic_store` of Stochastics `tests/gridded/conftest.py` at `v0.1.0` (0BSD). |
+| `shg.geometry/` | The scan geometry of that 10 by 12 window (`write_geometry`; fingerprint `1883d14a6bc73059b5b7c234fd5a69fbc53d95acb69058ebccdbf2319f044cce`). |
+| `shg.shg4k/` | A sampling map of 4 by 5 SHG cells from SHG cell (-220, 399) for 6-hour windows; output cell (r, c) samples domain cell (2r + 1, 2c + 1), and the north-east cell samples nothing (never observed). |
+| `shg-storms.stormcat` | The catalog of three 6-hour storms starting `1980-05-01T03`, `1980-05-01T20` and `1980-05-02T10`, extracted in inches through the map (`StormExtractor`, `covering_grid`, `combine_observed`, `write_blob_stream`, as `stochastics gridded catalog` writes a blob); grid `EPSG:5070`, origin (-880000, 1596000), 4000 m cells; source ranks by mean depth. Content fingerprint `580fd05feebdc87b464f0731aa38e655daa9627b1e70987017adaaaefe038827`; file SHA-256 `985420276e7ecff09a4a43df88e63011923e24ad9ef1f25df14c4fcea3ce2161` (the provenance's inputs fingerprint covers the store metadata, which now lists the temperature array). |
+| `shg-storms-mm.stormcat` | The same storms in millimetres (for `dss_grid_source: catalog`). Content fingerprint `ad7672dd59b07cced931a31dff52f2a8f955d11d82ff7ed241afe2e91c90ee53`; file SHA-256 `c99b89d16cf62505ee378209d432d92230a7d14e63f2e338931dfe9300932f10`. |
+| `shg-storms-wide.stormcat` | The inch storms of `shg-storms.stormcat` on a grid two cells wider on every side (8 by 9 cells from origin (-888000, 1588000); `covering_grid` of the storms' extent and that extent padded by two cells), the padding unobserved; footprints at (2, 2), source cells moved by (2, 2). Every placement of the watershed inside `transposition-domain.geojson` moves a storm's footprint without leaving this grid, so a normal grid on it needs no margin (`normal_grid_margin_cells: 0`) under `normalization_outside_grid: refuse`. Content fingerprint `4ae31e33c1cdb4009c34157ad3d0e8fa1da967d61b91c4b365a1cab994501d3d`; file SHA-256 `e6d841385d825df591d94abc4fa31a78db880b8432f2cd46b0c1b3d03043a6ea`. |
+| `normal-grid.tif` | A float64 GeoTIFF on the wide grid (`EPSG:5070`, 4000 m cells, 8 by 9 cells), values `10 + 0.75 r + 0.5 c` with `r` and `c` counted from the narrow catalog grid's south-west cell (negative in the padding, smallest value 7.5): the Atlas 14 stand-in of the isopercentile tests (`payloads/isopercentile.payload.json`). It covers the transposition domain and every moved footprint: the narrow catalogs read it with a margin of the storms' reach (two cells), as `payloads/isopercentile.payload.json` does; the narrow catalogs read exactly the values of the earlier 4-by-5 raster (same `NormalGrid` fingerprint). SHA-256 `248c811e09b2f9e95a3508eba7cf1da938a1a309ff74a9af2ec8693d237d086a` (rasterio 1.5.2, GDAL 3.12.2). |
+| `watershed.geojson`, `transposition-domain.geojson` | Polygons in `EPSG:5070`: the 2 by 2 SHG cells from column 1, row 1, and the whole 4 by 5 grid. |
+| `hms/SST.met`, `hms/SST.control` | A HEC-HMS 4.11 meteorologic model with gridded precipitation and temperature blocks, and a control specification, written for these tests (CRLF, kept by `.gitattributes`). |

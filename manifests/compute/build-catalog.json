@@ -1,0 +1,77 @@
+{
+  "manifest_name": "stochastics-build-catalog",
+  "plugin_definition": "stochastics-plugin-local",
+  "command": [
+    "stochastics-plugin",
+    "run"
+  ],
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": {
+    "payload_attributes": {
+      "study": "six-storm-fixture",
+      "scenario": "baseline",
+      "output_root": "simulations"
+    },
+    "data_sources": [
+      {
+        "name": "domain",
+        "paths": {
+          "geometry": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.geometry",
+          "sampling_map": "{ATTR::scenario}/{ATTR::output_root}/domain/trinity.shg4k"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "name": "catalog",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/catalog/trinity.catalog",
+        "reports": "{ATTR::scenario}/{ATTR::output_root}/catalog/reports",
+        "aorc_cache": "{ATTR::scenario}/{ATTR::output_root}/catalog/aorc-cache"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "build-catalog",
+      "type": "build-catalog",
+      "description": "Scan, rank and extract the top storms.",
+      "attributes": {
+        "catalog_source": "aorc-archive",
+        "catalog_name": "trinity",
+        "record_years": "1",
+        "first_window_start": "2022-11-01T00",
+        "last_window_start": "2022-11-28T00",
+        "storm_count": "2",
+        "confirm_archive_download": "true",
+        "include_temperature_chunks": "true"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ],
+  "retry_attempts": 1,
+  "job_timeout": 1800,
+  "depends-on": [
+    "build-domain.json"
+  ],
+  "tags": {
+    "plugin": "stochastics-plugin",
+    "action": "build-catalog"
+  }
+}

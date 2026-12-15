@@ -1,0 +1,135 @@
+{
+  "manifest_name": "stochastics-export-event",
+  "plugin_definition": "stochastics-plugin",
+  "command": [
+    "stochastics-plugin",
+    "run"
+  ],
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": {
+    "payload_attributes": {
+      "study": "shg-storms-fixture",
+      "scenario": "baseline",
+      "output_root": "simulations"
+    },
+    "data_sources": [
+      {
+        "name": "recipe_slices",
+        "paths": {
+          "recipe": "{ATTR::scenario}/{ATTR::output_root}/recipes/shg-plan/recipe",
+          "slices": "{ATTR::scenario}/{ATTR::output_root}/recipes/shg-plan/slices"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "catalog",
+        "paths": {
+          "default": "{ATTR::scenario}/data/catalog/shg-storms.stormcat"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "watershed",
+        "paths": {
+          "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "meteorologic_model",
+        "paths": {
+          "default": "{ATTR::scenario}/data/hms/SST.met"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "control_specification",
+        "paths": {
+          "default": "{ATTR::scenario}/data/hms/SST.control"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "domain",
+        "paths": {
+          "geometry": "{ATTR::scenario}/data/domain/shg.geometry",
+          "sampling_map": "{ATTR::scenario}/data/domain/shg.shg4k"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "aorc_cache",
+        "paths": {
+          "default": "{ATTR::scenario}/{ATTR::output_root}/catalog/aorc-cache"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "name": "event_products",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/events/shg-plan/{ENV::CC_EVENT_NUMBER}"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "export-event",
+      "type": "export-event",
+      "description": "Export this CC event's job of the planned run from its slice: the .met and .control at the storm's own date, the .grid and the DSS precipitation and temperature grids.",
+      "attributes": {
+        "export_formats": "[\"hms-grid\", \"hms-met\", \"dss-precipitation\"]",
+        "event_index": "{ENV::CC_EVENT_NUMBER}",
+        "output_stem": "shg",
+        "basin_path_template": "basins/{storm_date:%Y-%m-%d}_Upper_calibration1",
+        "storm_center_unit": "us-survey-foot",
+        "grid_manager_name": "shg-storms",
+        "grid_modified_time": "2026-10-22T09:00:00",
+        "dss_area_name": "shg storms",
+        "dss_include_temperature": "true",
+        "polygon_coordinate_reference_system": "EPSG:5070"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ],
+  "retry_attempts": 2,
+  "job_timeout": 1800,
+  "tags": {
+    "plugin": "stochastics-plugin",
+    "action": "export-event",
+    "local_manifest": "export-event-slices.json",
+    "verified": "false"
+  },
+  "resource_requirements": [
+    {
+      "resource_type": "VCPU",
+      "value": "2"
+    },
+    {
+      "resource_type": "MEMORY",
+      "value": "6144"
+    }
+  ]
+}

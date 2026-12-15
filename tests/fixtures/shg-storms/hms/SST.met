@@ -1,0 +1,32 @@
+Meteorology: SST
+     Last Modified Date: 22 October 2026
+     Last Modified Time: 09:00:00
+     Version: 4.11
+     Unit System: Metric
+     Set Missing Data to Default: Yes
+     Precipitation Method: Gridded Precipitation
+     Air Temperature Method: Gridded Temperature
+     Atmospheric Pressure Method: None
+     Dew Point Method: None
+     Wind Speed Method: None
+     Shortwave Radiation Method: None
+     Longwave Radiation Method: None
+     Snowmelt Method: None
+     Evapotranspiration Method: No Evapotranspiration
+End:
+
+Precip Method Parameters: Gridded Precipitation
+     Last Modified Date: 22 October 2026
+     Last Modified Time: 09:00:00
+     Precip Grid Name: storm-to-replace
+     Time Shift Method: NORMALIZE
+     Storm Center X-coordinate: 0
+     Storm Center Y-coordinate: 0
+End:
+
+Air Temperature Method Parameters: Gridded Temperature
+     Last Modified Date: 22 October 2026
+     Last Modified Time: 09:00:00
+     Temperature Grid Name: storm-to-replace
+     Time Shift Method: NORMALIZE
+End:

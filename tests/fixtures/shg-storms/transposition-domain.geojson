@@ -1,0 +1,39 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "shg-storms domain",
+        "coordinate_reference_system": "EPSG:5070"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -880000.0,
+              1596000.0
+            ],
+            [
+              -860000.0,
+              1596000.0
+            ],
+            [
+              -860000.0,
+              1612000.0
+            ],
+            [
+              -880000.0,
+              1612000.0
+            ],
+            [
+              -880000.0,
+              1596000.0
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+# Text is stored and checked out with LF on every platform, so fixture bytes (and the run keys hashed from them)
+# are identical on Linux and Windows.
+* text=auto eol=lf
+*.stormcat binary
+*.catalog binary
+*.npz binary
+*.parquet binary
+*.dss binary
+*.zip binary
+*.nc binary
+*.tif binary
+# The AORC chunk cache fixture is hashed object by object; the HEC-HMS fixtures keep their CRLF.
+tests/fixtures/shg-storms/aorc-cache/** binary
+tests/fixtures/shg-storms/hms/** -text
+*.stochastics-patterns binary
+tests/fixtures/slam/aorc-cache/** binary

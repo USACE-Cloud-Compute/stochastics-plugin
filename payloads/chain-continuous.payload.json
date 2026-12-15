@@ -1,0 +1,56 @@
+{
+  "attributes": {
+    "study": "flows-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [],
+  "outputs": [],
+  "actions": [
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Decide a continuous date-index chain run: two horizons of two calendar years of kNN chains over a daily meteorologic record of two precipitation sites and temperature.",
+      "attributes": {
+        "recipe_design_family": "chain-continuous",
+        "master_seed": "20261024",
+        "record_table": "{\"step_hours\": 24, \"units\": {\"precip_a\": \"in\", \"precip_b\": \"in\", \"temperature\": \"degF\"}, \"time_basis\": \"utc\", \"record_id\": \"met\"}",
+        "chain_method": "knn",
+        "chain_years": "4",
+        "horizon_years": "2",
+        "chain_features": "[\"precip_a\", \"temperature\"]"
+      },
+      "stores": [],
+      "inputs": [
+        {
+          "name": "record",
+          "paths": {
+            "default": "{ATTR::scenario}/data/flows/met.csv"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "recipe",
+          "paths": {
+            "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/chain-continuous"
+          },
+          "data_paths": {},
+          "store_name": "FFRD"
+        }
+      ]
+    }
+  ]
+}

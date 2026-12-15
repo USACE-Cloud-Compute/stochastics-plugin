@@ -1,0 +1,10 @@
+{
+  "_ARRAY_DIMENSIONS": [
+    "time",
+    "latitude",
+    "longitude"
+  ],
+  "missing_value": -32767,
+  "scale_factor": 0.10000000149011612,
+  "units": "K"
+}

@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/build-domain.schema.json",
+  "title": "build-domain",
+  "description": "Build the transposition-domain artifacts of a watershed: the AORC scan geometry (stochastics gridded geometry) and its 4-km SHG sampling map (stochastics gridded sampling-map), or SLAM transposition domains (stochastics.domain.build_transposition_domains, written as GeoJSON of format stochastics.domain.transposition-domain 1.0 with the run metadata).",
+  "type": "object",
+  "required": ["attributes", "inputs", "outputs"],
+  "properties": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "domain_method": {"type": "string", "enum": ["scan-geometry", "slam"], "default": "scan-geometry", "description": "scan-geometry: the Stochastics AORC scan geometry and sampling map; slam: SLAM transposition domains (stochastics.domain, the SLAM-SIGSIM port)."},
+        "geometry_name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", "default": "domain", "description": "The artifact name: the geometry is written as <name>.geometry and the sampling map as <name>.shg4k."},
+        "build_sampling_map": {"type": "boolean", "default": true, "description": "Also build the 4-km SHG sampling map that build-catalog extracts storms through."},
+        "storm_duration_hours": {"type": "integer", "minimum": 1, "maximum": 720, "default": 72, "description": "The storm duration, in hours: the sampling map's windows (scan-geometry) or SLAM's annual-maximum duration D (slam)."},
+        "confirm_archive_download": {"type": "boolean", "default": false, "description": "Download the AORC objects the method reads (the geometry's probe, or the SLAM record over the search window). The budget report is logged either way; false refuses the download (exit code 2)."},
+        "archive_base_url": {"type": "string", "pattern": "^https://", "description": "Root URL of the yearly AORC stores (default: the public NOAA bucket the engine names)."},
+        "worker_count": {"type": "integer", "minimum": 1, "description": "Concurrent downloads; overrides CC_NUM_WORKERS and the cgroup sizing."},
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."},
+        "aorc_source": {"type": "string", "enum": ["noaa-anonymous", "signed-mirror"], "default": "noaa-anonymous", "description": "slam with aorc_chunk_source archive: the public NOAA bucket (or archive_base_url), or a credentialed mirror read with signed requests (the AORC credentials profile or the job role)."},
+        "aorc_chunk_source": {"type": "string", "enum": ["archive", "cache-input"], "default": "archive", "description": "slam: where the AORC record comes from: the archive (fetched into the work directory after the budget) or the aorc_cache input (a chunk cache holding the search window's chunks)."},
+        "compatibility": {"type": "string", "enum": ["corrected", "slam-compatible"], "default": "corrected", "description": "slam: corrected fixes SLAM's quirks (first window, gaps, undefined bootstrap trials, SIG levels) and draws the bootstrap from domain_bootstrap_seed; slam-compatible reproduces SLAM-SIGSIM, its fixed bootstrap seed 42 included."},
+        "domain_bootstrap_seed": {"type": "integer", "minimum": -9223372036854775808, "maximum": 9223372036854775807, "description": "slam, corrected: the run-level seed of the bootstrap stream TranspositionDomain:Bootstrap (a 64-bit seed folds its high bits into the stream name). build-domain runs once per study, so it is not a per-event seed."},
+        "domain_mode": {"type": "string", "enum": ["SIM", "SIG", "none"], "default": "SIM", "description": "slam: SIM grows similarity domains to multiples of the watershed's area; SIG keeps the anchors passing the four Benjamini-Hochberg tests at each level; none computes the p-values only."},
+        "domain_values": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "minItems": 1, "description": "slam: the SIM size multipliers or the SIG significance levels."},
+        "domain_composite": {"type": "string", "enum": ["mean", "median"], "default": "mean", "description": "slam: the composite annual-maximum field CLMPV tests."},
+        "record_first_year": {"type": "integer", "minimum": 1979, "maximum": 2200, "description": "slam: the first calendar year of the AORC record."},
+        "record_last_year": {"type": "integer", "minimum": 1979, "maximum": 2200, "description": "slam: the last calendar year of the AORC record."},
+        "season_start": {"type": "string", "pattern": "^[0-9]{4}$", "default": "0101", "description": "slam: the first day (MMDD) of each year's season."},
+        "season_end": {"type": "string", "pattern": "^[0-9]{4}$", "default": "1231", "description": "slam: the last day (MMDD) of each year's season."},
+        "bootstrap_trials": {"type": "integer", "minimum": 1, "default": 10000, "description": "slam: the bootstrap trials of CLMPV."},
+        "search_buffer_degrees": {"type": "number", "minimum": 0, "default": 1.0, "description": "slam: the widening of the watershed's bounding box on every side, in degrees (slam-plugin's aorc_to_daily_nc buffer)."},
+        "coarsen_to_kilometres": {"type": "number", "minimum": 0, "description": "slam: resample the record by the integer factor nearest this target resolution (slam-plugin's coarsening); none or 0 keeps the native grid."},
+        "coarsen_reducer": {"type": "string", "enum": ["mean", "sum", "max"], "default": "mean", "description": "slam: the block reduction of the coarsening."},
+        "transposition_domain_selection": {"type": "string", "pattern": "^(similarity|significance)(:(mean|median))?:[0-9]+(\\.[0-9]+)?$", "description": "scan-geometry with a SLAM transposition-domain file as transposition_domain: the domain to build on, similarity[:mean|median]:<size multiplier> or significance[:mean|median]:<level> (for example similarity:mean:2, significance:0.05). No default: a SLAM file without it, or a name the file does not hold, is refused with the list of its domains. A plain GeoJSON takes none."}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"domain_method": {"const": "slam"}}, "required": ["domain_method"]},
+          "then": {"required": ["record_first_year", "record_last_year"]}
+        },
+        {
+          "if": {"properties": {"aorc_chunk_source": {"const": "cache-input"}}, "required": ["aorc_chunk_source"]},
+          "then": {
+            "description": "The aorc_cache input serves the record: no download settings apply.",
+            "properties": {"aorc_source": {"const": "noaa-anonymous"}, "confirm_archive_download": {"const": false}},
+            "not": {"required": ["archive_base_url"]}
+          }
+        }
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "required": ["watershed"],
+      "properties": {
+        "transposition_domain": {"type": "object", "description": "The transposition domain (WGS 84 longitude and latitude): a GeoJSON polygon, or a SLAM transposition-domain file (format stochastics.domain.transposition-domain 1.0) with transposition_domain_selection. Required for scan-geometry.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "watershed": {"type": "object", "description": "GeoJSON polygon of the watershed (WGS 84 longitude and latitude).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "aorc_cache": {"type": "object", "description": "slam with aorc_chunk_source cache-input: a chunk cache (stochastics.gridded.cache.ChunkCache) holding the record's chunks over the search window.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}}
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["domain"],
+      "properties": {
+        "domain": {"type": "object", "description": "scan-geometry: geometry (the <name>.geometry directory) and sampling_map (the <name>.shg4k directory, when build_sampling_map); slam: transposition_domains (the GeoJSON FeatureCollection, format stochastics.domain.transposition-domain 1.0, one feature per drawn domain, the run metadata as its metadata member) and run_metadata (JSON: the run, the record, the grid and the watershed area). domain_selection (scan-geometry on a SLAM file, optional): the chosen domain's identity and provenance (format stochastics.plugin.domain-selection 1.0).", "required": [], "properties": {"geometry": {"type": "string", "x-kind": "directory"}, "sampling_map": {"type": "string", "x-kind": "directory"}, "transposition_domains": {"type": "string", "x-kind": "file"}, "run_metadata": {"type": "string", "x-kind": "file"}, "domain_selection": {"type": "string", "x-kind": "file"}}}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "attributes": {"properties": {"domain_method": {"const": "slam"}}, "required": ["domain_method"]}
+        }
+      },
+      "then": {"properties": {"outputs": {"properties": {"domain": {"required": ["transposition_domains"]}}}}},
+      "else": {
+        "properties": {
+          "inputs": {"required": ["transposition_domain"]},
+          "outputs": {"properties": {"domain": {"required": ["geometry"]}}}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "attributes": {
+            "properties": {"aorc_chunk_source": {"const": "cache-input"}},
+            "required": ["aorc_chunk_source"]
+          }
+        }
+      },
+      "then": {"properties": {"inputs": {"required": ["aorc_cache"]}}}
+    }
+  ]
+}

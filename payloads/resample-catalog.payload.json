@@ -1,0 +1,51 @@
+{
+  "attributes": {
+    "study": "six-storm-fixture",
+    "scenario": "baseline",
+    "output_root": "simulations"
+  },
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "name": "catalog",
+      "paths": {
+        "default": "{ATTR::scenario}/data/catalog/synthetic-six-storm.stormcat"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "catalog_realizations",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/catalog-realizations"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "resample-catalog",
+      "type": "resample-catalog",
+      "description": "Draw four year-block bootstrap realizations of the catalog.",
+      "attributes": {
+        "realization_count": "4",
+        "master_seed": "2026"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ]
+}

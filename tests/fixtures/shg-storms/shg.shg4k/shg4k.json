@@ -1,0 +1,43 @@
+{
+  "arrays_sha256": "a2ef14d1cffdbd8266e1157bb4e4ea8420ff5e6e41009b85bdebed151a2ea841",
+  "band_count": 6,
+  "contract": "stochastics.forcing.shg-sampling-map",
+  "coordinates_sha256": "fdeb773afc51e4fb084939a5d5b7a73a47941fe5a23d1cd520ffefdd5bf55cb7",
+  "domain": {
+    "name": "transposition-domain.geojson",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "environment": {
+    "fixture": "tests/fixtures/shg-storms/make_fixture.py"
+  },
+  "fingerprint": "f2ce414f6d57e2007045e47b456844c52f0343cc533ff6d710e07f7198d97aa6",
+  "geometry_fingerprint": "1883d14a6bc73059b5b7c234fd5a69fbc53d95acb69058ebccdbf2319f044cce",
+  "grid": {
+    "columns": 12,
+    "crs": "EPSG:4326",
+    "lat_first": 37.00416666666666,
+    "lat_index0": 0,
+    "lon_first": -105.99583333333334,
+    "lon_index0": 0,
+    "resolution_x": 0.008333333333333333,
+    "resolution_y": 0.008333333333333333,
+    "rows": 10
+  },
+  "shg_grid": {
+    "cell_size": 4000.0,
+    "columns": 5,
+    "lower_left_x": -220,
+    "lower_left_y": 399,
+    "rows": 4,
+    "sampled_cells": 19,
+    "transform": [
+      4000.0,
+      0.0,
+      -880000.0,
+      0.0,
+      -4000.0,
+      1612000.0
+    ]
+  },
+  "version": "1.0"
+}

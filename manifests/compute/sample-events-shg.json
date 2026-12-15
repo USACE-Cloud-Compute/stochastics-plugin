@@ -1,0 +1,87 @@
+{
+  "manifest_name": "stochastics-sample-events-shg",
+  "plugin_definition": "stochastics-plugin-local",
+  "command": [
+    "stochastics-plugin",
+    "run"
+  ],
+  "stores": [
+    {
+      "name": "FFRD",
+      "store_type": "S3",
+      "profile": "FFRD",
+      "params": {
+        "root": "/model-library/{ATTR::study}"
+      }
+    }
+  ],
+  "inputs": {
+    "payload_attributes": {
+      "study": "shg-storms-fixture",
+      "scenario": "baseline",
+      "output_root": "simulations"
+    },
+    "data_sources": [
+      {
+        "name": "catalog",
+        "paths": {
+          "default": "{ATTR::scenario}/data/catalog/shg-storms.stormcat"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "watershed",
+        "paths": {
+          "default": "{ATTR::scenario}/data/geometry/watershed.geojson"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      },
+      {
+        "name": "transposition_domain",
+        "paths": {
+          "default": "{ATTR::scenario}/data/geometry/transposition-domain.geojson"
+        },
+        "data_paths": {},
+        "store_name": "FFRD"
+      }
+    ]
+  },
+  "outputs": [
+    {
+      "name": "recipe",
+      "paths": {
+        "default": "{ATTR::scenario}/{ATTR::output_root}/recipes/shg-point-estimate"
+      },
+      "data_paths": {},
+      "store_name": "FFRD"
+    }
+  ],
+  "actions": [
+    {
+      "name": "sample-events",
+      "type": "sample-events",
+      "description": "Generate the point-estimate recipe of the shg-storms fixture.",
+      "attributes": {
+        "transposition_design": "{\"type\": \"UniformTranspositionDesign\", \"strata_count\": 2}",
+        "events_per_stratum": "3",
+        "master_seed": "20261022",
+        "time_step_hours": "1",
+        "window_steps": "7",
+        "critical_duration_hours": "1",
+        "unit_system": "USCustomary",
+        "polygon_coordinate_reference_system": "EPSG:5070"
+      },
+      "stores": [],
+      "inputs": [],
+      "outputs": []
+    }
+  ],
+  "retry_attempts": 1,
+  "job_timeout": 1800,
+  "tags": {
+    "plugin": "stochastics-plugin",
+    "action": "sample-events"
+  }
+}

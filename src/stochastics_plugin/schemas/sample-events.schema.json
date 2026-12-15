@@ -1,0 +1,275 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/USACE-Cloud-Compute/stochastics-plugin/schemas/sample-events.schema.json",
+  "title": "sample-events",
+  "description": "Make every sampling decision of a run and write it as an event recipe (contract stochastics.recipe 1.0): a storm-transposition run through the generator transposition_generator selects (stochastics.recipe.sst.generate_sst_fixed_quota, optionally with the event-manifest view, contract stochastics.forcing.event-manifest 1.0; or generate_sst_iid, generate_sst_annual_maxima, generate_sst_parent_events; docs/design/storm-transposition-input-contract.md), a rainfall-frequency (Mode 2) run through stochastics.recipe.rainfall.generate_rainfall_frequency (docs/design/mode2-input-contract.md), a volume-frequency (Mode 1) run through stochastics.recipe.volume.generate_volume_frequency (docs/design/mode1-input-contract.md), either frequency family with secondary sources through stochastics.recipe.secondaries.add_secondaries (docs/design/secondaries-input-contract.md), or a date-index chain run over a supplied record through stochastics.recipe.chain_drivers.generate_continuous_met or generate_inflow_record_events (docs/design/chain-input-contract.md). One job decides the whole run at master_seed (the engine layouts); for a cloud-compute run the optional recipe_slices output cuts the recipe into per-block slices its event jobs read (decide once, fan out; Stochastics contracts Section 30.10).",
+  "type": "object",
+  "required": ["attributes", "inputs", "outputs"],
+  "properties": {
+    "attributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "recipe_design_family": {"type": "string", "enum": ["storm-transposition", "rainfall-frequency", "volume-frequency", "chain-continuous", "chain-inflow-events", "rainfall-single-quantile"], "default": "storm-transposition", "description": "storm-transposition: storm-transposition sampling over a storm catalog (transposition_generator); rainfall-frequency: Mode 2, a precipitation-frequency curve with a magnitude stratification and storm patterns; volume-frequency: Mode 1, an average-flow or volume frequency curve with a magnitude stratification and inflow hydrograph patterns; chain-continuous: date-index chain horizons over a meteorologic record; chain-inflow-events: date-index chains (event windows or horizons) over an inflow record."},
+        "primary_source": {"type": "string", "minLength": 1, "default": "Inflow", "description": "volume-frequency with hydrograph_patterns: the model's name of the primary source the hydrographs feed (stochastics.hydrograph_preparation.primary_source_units); a forcing_units document names it otherwise."},
+        "secondaries": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["option", "token"], "properties": {"option": {"type": "string", "enum": ["copula-linked", "seasonal-block", "seasonal-knn"]}, "token": {"type": "string", "pattern": "^[0-9a-f]{64}#[0-9]+$"}}}, "description": "volume-frequency and rainfall-frequency: the secondary sources (stochastics.recipe.secondaries.add_secondaries; docs/design/secondaries-input-contract.md). copula-linked (volume-frequency, whole run): {option, token, copula: {family, theta, degrees_of_freedom}, marginal: {type, parameters}, critical_duration_hours, basis}, its hydrographs the token's entry of secondary_patterns; seasonal-block / seasonal-knn: {option, token, record: {step_hours, units, time_basis, ..., features, feature_weights, chain_series}, block_steps | neighbour_count, month_tolerance, variant_block_steps}, the record the secondary_record table."},
+        "secondary_mode": {"type": "string", "enum": ["default"], "default": "default", "description": "default, the only mode: the copula-linked draws and one shared seasonal chain (Stochastics)."},
+        "fragility": {"type": "object", "additionalProperties": false, "required": ["structures"], "properties": {"design": {"type": "string", "enum": ["independent", "competing-risks", "segment-pick-one", "segment-downscale"], "description": "independent (default): one uniform per structure and year for its De Morgan combined curve; competing-risks: one uniform per failure mode and year; segment-pick-one: one breach site of each levee segment per year at the full segment curve; segment-downscale: every site of a segment at the downscaled curve."}, "master_seed": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The master seed of the capacity streams (the run's master_seed by default)."}, "structures": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false, "required": ["token"], "properties": {"token": {"type": "string", "pattern": "^[0-9a-f]{64}#[0-9]+$", "x-format-message": "token must be a content token {sha256hex64}#{occurrence}", "description": "The structure's content token; for a reservoir, the reservoir's own content token."}, "curves": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["contract", "version", "kind", "load_units", "structure", "loads", "probabilities"]}, "description": "Inline response curves (stochastics.fragility.response-curve 1.0, ResponseCurve.to_dict); several curves are failure modes with distinct mode labels."}, "source": {"type": "object", "required": ["format", "location"], "properties": {"format": {"type": "string", "enum": ["plugin", "system-response", "response-function-xml"]}, "path_key": {"type": "string", "minLength": 1, "default": "default", "description": "The path key of the fragility_curves input that holds the file."}, "location": {"type": "string", "minLength": 1, "description": "plugin: the location whose curves are read; system-response and response-function-xml: the structure label of the curves."}, "load_units": {"type": "string", "enum": ["ft", "m", "percent-height"], "description": "The load units: required for plugin (ft, m or percent-height) and response-function-xml (ft or m); system-response reads them from unitSystem when absent."}, "modes": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "plugin: the failure modes of the location to read (every mode by default); system-response (required): the named curves whose mean curves are read."}}, "description": "Curves read from a file of the fragility_curves input."}, "segment": {"type": "string", "minLength": 1, "description": "The levee segment the structure is a breach site of (segment designs)."}, "sites": {"type": "integer", "minimum": 1, "description": "The segment's breach-site count K, declared by every site (segment designs; default 1)."}}}}}, "description": "Fragility structures (stochastics.recipe.fragility.add_fragility): one capacity uniform per structure (or failure mode) and synthetic year, repeated on every event of the year, in the columns u__Fragility:<token> (u__Fragility:<token>.<mode> for competing-risks) and fragility_location__<segment> (segment-pick-one). Needs a single-pass recipe laid over synthetic years (year_id), for example iid-events with synthetic_years. Each structure gives inline curves or a source in the fragility_curves input."},
+        "record_table": {"type": "object", "required": ["step_hours", "units", "time_basis"], "description": "chain-continuous and chain-inflow-events: how the record input is read (stochastics.records.read_csv_record): step_hours, units {series: unit}, time_basis (utc or local), and optionally form (wide or long), time_column, series_column, value_column, series, missing, delimiter, record_id, default_features."},
+        "chain_method": {"type": "string", "enum": ["block", "stationary", "knn"], "description": "The chain method: block bootstrap (block_steps), stationary bootstrap (mean_block_steps, circular) or the kNN successor chain (neighbour_count); required for chain-inflow-events, default knn for chain-continuous."},
+        "chain_years": {"type": "integer", "minimum": 1, "description": "The synthetic years of each realization (a whole number of horizons with horizons)."},
+        "horizon_years": {"type": "integer", "minimum": 1, "description": "The calendar years of one horizon (required for chain-continuous and for chain-inflow-events horizons)."},
+        "horizon_start_month": {"type": "integer", "minimum": 1, "maximum": 12, "description": "The month whose first day opens every horizon year (10 for water years; default 1)."},
+        "chain_structure": {"type": "string", "enum": ["event-windows", "horizons"], "description": "chain-inflow-events: one chain per event window (default) or per horizon."},
+        "chain_window_steps": {"type": "integer", "minimum": 1, "description": "chain-inflow-events event windows: the window length in record steps (required there)."},
+        "chain_months": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1, "maximum": 12}, "description": "chain-inflow-events event windows: the months whose anchor date opens a window in every synthetic year (default every month)."},
+        "season_window": {"type": "object", "required": ["kind"], "description": "Which record steps may stand in for a target date: {kind: month, tolerance}, {kind: day-of-year, half_width} or {kind: none} (stochastics.chains.SeasonWindow)."},
+        "block_steps": {"type": "integer", "minimum": 1, "description": "The block length of the block bootstrap, in record steps."},
+        "mean_block_steps": {"type": "number", "minimum": 1, "description": "The mean block length of the stationary bootstrap, in record steps."},
+        "circular": {"type": "boolean", "description": "chain-inflow-events: continue the stationary bootstrap from the last record step to the first (season_window kind none only)."},
+        "neighbour_count": {"type": "integer", "minimum": 1, "description": "The kNN neighbour count (default round(sqrt(n)) per pool)."},
+        "chain_features": {"type": "array", "items": {"type": "string"}, "description": "The record series used as kNN features (the record's default features when absent)."},
+        "chain_feature_weights": {"type": "array", "items": {"type": "number"}, "description": "The kNN feature weights."},
+        "chain_series": {"type": "array", "items": {"type": "string"}, "description": "The record series whose validity governs the chain (every series by default)."},
+        "record_uncertainty": {"type": "boolean", "description": "Sample record knowledge uncertainty by a year-block bootstrap of the record (required by Predictive)."},
+        "variant_block_steps": {"type": "integer", "minimum": 1, "description": "The record-variant block length in record steps (default 365 days of steps)."},
+        "variant_season_window": {"type": "object", "required": ["kind"], "description": "The record variant's season window, as season_window (default day-of-year 15)."},
+        "transposition_generator": {"type": "string", "enum": ["fixed-quota", "iid-events", "annual-maxima", "parent-events", "parametric", "study-recipe"], "default": "fixed-quota", "description": "Storm-transposition only. fixed-quota: a fixed-quota design (transposition_design) through generate_sst_fixed_quota; iid-events: the IID event sampler (event_sampler) through generate_sst_iid (design sst-iid, scope iid-event); annual-maxima: direct annual draws of the event sampler's parent through generate_sst_annual_maxima (design sst-annual-maxima, scope annual-maximum); parent-events: the parent-strata sampler (event_sampler with parent_strata) through generate_sst_parent_events (design sst-parametric, scope parent_strata.weight_scope); parametric: a parent resolved by stochastics.recipe.study.resolve_parent and its ParametricTranspositionDesign over annual strata (generate_sst_fixed_quota, weight scope fixed-quota-annual) or Poisson synthetic years (generate_sst_poisson_years), from the parametric block. The event-sampler and parametric generators write PointEstimate recipes."},
+        "study_layout": {"type": "string", "enum": ["naive", "importance"], "description": "study-recipe: naive, Monte Carlo over synthetic_years Poisson years (or event_count events) of the study's law; importance, event_count draws of the site mixture over the same law, written with its routing view (output routed_recipe) (stochastics.recipe.study.compose_study_recipe)."},
+        "study_arm": {"type": "string", "enum": ["sop-v1", "sop-v2", "sop-v2plus"], "description": "study-recipe: the arm the payload expects, refused when the bundle's is another (sop-v2plus under sampling.design parametric, whose parametric.json the composer restores; else sop-v2 under the seasonal storm law, sop-v1 otherwise)."},
+        "starting_state": {"type": "string", "enum": ["resampled-date", "storm-date", "none"], "default": "none", "description": "study-recipe: resampled-date, each event's date drawn over the basin_file_index dates (basin_state_record) and its basin file at that date; storm-date, the basin file at the catalog storm's own date (basin_day_tolerance); none, no basin file (a state_record input still draws its states)."},
+        "state_settings": {"type": "object", "description": "study-recipe: add_initial_conditions settings the study's options do not hold (mode, window, half_width, per_year, ...), passed to compose_study_recipe."},
+        "importance_design": {"type": "object", "description": "study-recipe, layout importance: a recorded SiteMixtureDesign.to_dict document, restored bit for bit (SiteMixtureDesign.from_dict); the package's default site mixture when absent."},
+        "depth_method": {"type": "string", "enum": ["fft", "exact"], "default": "fft", "description": "study-recipe, layout importance: how the pair tables are evaluated (TranspositionDepthTable.create)."},
+        "basin_day_tolerance": {"type": "integer", "minimum": 0, "description": "study-recipe, starting_state storm-date: how many days from a storm's date its basin file may be when the date has none (add_basin_files day_tolerance)."},
+        "parameter_sets": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "uniqueItems": true, "description": "study-recipe with a basin_file_index: the model's calibrated parameter sets in the order it staged them, each a base of the index; each event draws one uniformly (add_parameter_sets, stream ParameterSet.Event) before its basin file is chosen."},
+        "parametric": {"type": "object", "additionalProperties": false, "required": ["parent", "scope", "depth_units", "band_ends"], "properties": {"parent": {"type": "object", "additionalProperties": false, "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["user", "catalog-pooled-gpd", "regional"], "description": "user: a stated distribution (user); catalog-pooled-gpd: the basin-average parent fitted to the catalog's pooled (storm, placement) pairs (fit_basin_parent); regional: a homogeneous region's growth curve times the basin index."}, "user": {"type": "object", "additionalProperties": false, "required": ["form"], "properties": {"form": {"type": "string", "enum": ["annual", "pot-gpd"]}, "family": {"type": "string", "minLength": 1, "description": "annual: a family of pynumerics.distributions.FAMILIES with named parameters (GeneralizedExtremeValue, KappaFour, ...)."}, "parameters": {"type": "array", "minItems": 1, "items": {"type": "number"}, "description": "annual: the family's parameters in Numerics' order."}, "threshold": {"type": "number", "minimum": 0, "description": "pot-gpd: the threshold, in depth_units."}, "scale": {"type": "number", "exclusiveMinimum": 0, "description": "pot-gpd: the GPD scale, in depth_units."}, "shape": {"type": "number", "description": "pot-gpd: the GPD shape, positive a heavy tail."}, "rate": {"type": "number", "exclusiveMinimum": 0, "description": "pot-gpd: exceedances of the threshold a year."}}, "description": "kind user: the stated parent (stochastics.recipe.options.UserParent), in depth_units."}, "below_threshold": {"type": "string", "enum": ["empirical", "zero-event", "scale"], "default": "empirical", "description": "Below the parent's threshold: empirical (the catalog's own pairs at their rates), zero-event, or scale (scope annual only)."}, "threshold": {"oneOf": [{"type": "number", "minimum": 0}, {"const": "score-test"}], "description": "catalog-pooled-gpd: the strict-exceedance threshold in depth_units, or score-test over threshold_candidates."}, "threshold_candidates": {"type": "array", "minItems": 2, "items": {"type": "number", "minimum": 0}, "description": "threshold score-test: the ascending candidate thresholds, each a whole number of 0.01."}, "season": {"type": "string", "enum": ["pooled", "seasonal"], "description": "catalog-pooled-gpd: one GPD of the pooled pairs (the default) or the two-season point process."}, "change_points": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 1, "maximum": 367}, "description": "season seasonal: the stated change points [K1, K2] in water-year block days (the valley-month rule by default)."}, "regional_family": {"type": "string", "enum": ["auto", "GLO", "GEV", "GNO", "PE3", "KappaFour"], "description": "regional: the growth curve's family, or auto (the default: Hosking and Wallis's Z on the site_maxima input)."}, "regional_simulation": {"type": "string", "enum": ["correlated", "independent"], "description": "regional, family auto: how the regions behind Z draw the sites (correlated by default)."}, "regional_ratios": {"type": "object", "additionalProperties": false, "required": ["l_cv", "t3", "t4"], "properties": {"l_cv": {"type": "number"}, "t3": {"type": "number"}, "t4": {"type": "number"}}, "description": "regional: the region's record-length-weighted L-CV, t3 and t4, when the site_maxima input is not given."}, "basin_index": {"type": "number", "exclusiveMinimum": 0, "description": "regional: the basin's mean annual-maximum basin-average depth at the critical duration, in depth_units (default the exact SST curve's)."}, "homogeneity_simulations": {"type": "integer", "minimum": 1, "description": "regional, family auto: the simulated regions behind Z (default 500)."}, "homogeneity_seed": {"type": "integer", "minimum": 0, "description": "regional, family auto: the seed of those simulations (default 20261030)."}, "experimental": {"type": "boolean", "description": "regional: required true; the grown (GROW) region's growth curve is experimental (it fails a line of its verification), and its records say so."}}, "description": "The parent: the study options' parent block (stochastics.recipe.options.ParentSettings) and, for regional, its region and index."}, "scope": {"type": "string", "enum": ["annual", "poisson"], "description": "annual: strata of the annual non-exceedance (magnitude; events_per_stratum synthetic years each; weight scope fixed-quota-annual); poisson: synthetic_years Poisson years of the parent's events (weight scope iid-event)."}, "events_per_stratum": {"type": "integer", "minimum": 1, "description": "scope annual: synthetic years per stratum."}, "synthetic_years": {"type": "integer", "minimum": 1, "description": "scope poisson: the synthetic years."}, "magnitude": {"type": "object", "required": ["type"], "description": "MagnitudeStratification.to_dict: the parent strata (required for scope annual; optional for poisson)."}, "depth_units": {"type": "string", "enum": ["in", "mm"], "description": "The catalog's depth units, the parent's."}, "band_ends": {"type": "array", "minItems": 1, "items": {"type": "number"}, "description": "Strictly increasing quantile ends of the alignment bands, ending at 1."}, "scaling_mode": {"type": "string", "enum": ["entire_pattern", "peak_duration_window"], "default": "entire_pattern", "description": "How a pattern is scaled to the parent's magnitude."}, "pattern_depth_exponent": {"type": "number", "description": "The conditional pattern proposal tilt (needs magnitude; default 0)."}, "pattern_pairing": {"type": "string", "enum": ["knn", "rank-band"], "default": "knn", "description": "How a parent magnitude is paired with a catalog pattern (stochastics.sampling.pattern_pairing): knn, from the storms nearest the magnitude on the critical-duration severity axis; rank-band, from the alignment band of its probability (the rule of recipes recorded without this option)."}, "pattern_neighbours": {"type": "integer", "minimum": 1, "default": 50, "description": "knn: the distinct storms every donor set holds at least (at most the catalog's storms with an eligible pair)."}, "minimum_pattern_depth": {"type": "number", "minimum": 0, "description": "The strict lower bound of eligible pattern depths, in depth_units (default the pooled parent's threshold, else 0)."}, "rainfall_curves_aeps": {"type": "array", "minItems": 2, "items": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}, "description": "The AEP grid of the rainfall_curves output (default the post-processor's)."}}, "allOf": [{"if": {"properties": {"scope": {"const": "annual"}}}, "then": {"required": ["events_per_stratum", "magnitude"]}, "else": {"required": ["synthetic_years"]}}], "description": "transposition_generator parametric: the parent, the design and the layout (stochastics_plugin.actions._parametric)."},
+        "transposition_design": {"type": "object", "required": ["type"], "properties": {"type": {"type": "string", "enum": ["UniformTranspositionDesign", "EnumeratedDepthDesign", "ParametricTranspositionDesign"]}}, "description": "The design dictionary (TranspositionSamplingDesign.from_dict): UniformTranspositionDesign (strata_count; 1 is plain SST), EnumeratedDepthDesign (strata_count, shallow_tail_mass, deep_tail_mass) or ParametricTranspositionDesign (parent, depth_units, band_ends, scaling_mode, magnitude, pattern_depth_exponent, minimum_pattern_depth, pattern_pairing (a dictionary without it is rank-band) and pattern_neighbours; its kernels bind the watershed as their one sub-basin). transposition_generator fixed-quota only."},
+        "events_per_stratum": {"type": "integer", "minimum": 1, "description": "Events drawn in each stratum of each realization (transposition_generator fixed-quota)."},
+        "event_sampler": {"type": "object", "additionalProperties": false, "required": ["depth_units", "band_ends"], "properties": {"depth_units": {"type": "string", "minLength": 1, "description": "The catalog's depth units, matched exactly to the parent's (mm or in)."}, "band_ends": {"type": "array", "minItems": 1, "items": {"type": "number"}, "description": "Strictly increasing nominal quantile ends of the alignment bands, ending at exactly 1."}, "parent": {"type": "object", "required": ["type"], "description": "RainfallParentDefinition.to_dict: an annual GEV or POT GPD basin-average parent at its critical duration. Without one the pair depths are whole-block depths (plain SST); with one, peak depths at the parent's duration."}, "proposal_probabilities": {"type": "array", "minItems": 1, "items": {"type": "number", "minimum": 0}, "description": "IID band proposal probabilities summing to 1, positive exactly on the nonempty bands (default the nominal band masses)."}, "minimum_pattern_depth": {"type": "number", "minimum": 0, "description": "The strict lower bound of eligible parametric pattern depths, in the catalog's depth unit (0 without a parent)."}, "pattern_pairing": {"type": "string", "enum": ["knn", "rank-band"], "description": "With a parent (default knn; without one only rank-band): how a parent magnitude is paired with a catalog pattern (stochastics.sampling.pattern_pairing): knn, from the storms nearest the magnitude on the critical-duration severity axis; rank-band, from the alignment band of its probability (the rule of recipes recorded without this option)."}, "pattern_neighbours": {"type": "integer", "minimum": 1, "default": 50, "description": "knn: the distinct storms every donor set holds at least (at most the catalog's storms with an eligible pair)."}}, "description": "iid-events, annual-maxima and parent-events: the IID event sampler (stochastics.sampling.events.create_event_sampler)."},
+        "event_count": {"type": "integer", "minimum": 1, "description": "iid-events, annual-maxima and parent-events (exactly one of event_count and synthetic_years), and study-recipe (the importance layout's draws, or the naive layout's events in place of synthetic_years): the run's events (synthetic years for annual-maxima)."},
+        "synthetic_years": {"type": "integer", "minimum": 1, "description": "iid-events, annual-maxima and parent-events (exactly one of event_count and synthetic_years), and study-recipe layout naive: the run's synthetic years. The IID scopes lay their events over Poisson years Stochastics draws (generate_sst_iid / generate_sst_parent_events with years; the recipe carries year_id and counts.synthetic_years); the annual scopes draw one row per year."},
+        "below_threshold": {"type": "string", "enum": ["zero-event", "scale"], "description": "The annual lower-tail policy (required for annual-maxima; parent-events, default zero-event): zero-event maps parent draws below the POT threshold to the empty-year atom; scale keeps them and uses the lowest pattern band."},
+        "parent_strata": {"type": "object", "additionalProperties": false, "required": ["magnitude", "weight_scope"], "properties": {"magnitude": {"type": "object", "required": ["type"], "description": "MagnitudeStratification.to_dict (type, min_aep, max_aep, number_of_bins, scale, rule, skip_event_aep null): the parent strata."}, "weight_scope": {"type": "string", "enum": ["iid-event", "annual-maximum", "fixed-quota-event", "fixed-quota-annual"], "description": "The declared weight scope; the fixed-quota scopes need event_count a multiple of the bin count and seed_source master-seed."}, "pattern_depth_exponent": {"type": "number", "description": "The conditional pattern proposal tilt (catalog depth to this power; 0 samples the nominal patterns)."}, "proposal_probabilities": {"type": "array", "minItems": 1, "items": {"type": "number", "minimum": 0}, "description": "IID parent-bin proposal masses (iid-event and annual-maximum scopes; default the nominal bin masses)."}}, "description": "parent-events: the parent stratification (stochastics.sampling.parent_strata.create_parent_sampler and sample_parent_events)."},
+        "uncertainty_mode": {"type": "string", "enum": ["PointEstimate", "FullUncertainty", "Predictive"], "default": "PointEstimate", "description": "PointEstimate (layout stochastics-single-pass-v1), FullUncertainty (stochastics-full-uncertainty-v1) or Predictive (one knowledge draw per event). The event-sampler generators (iid-events, annual-maxima, parent-events) take PointEstimate only."},
+        "realization_count": {"type": "integer", "minimum": 1, "default": 1, "description": "Realizations R of the run (1 outside FullUncertainty)."},
+        "catalog_uncertainty": {"type": "string", "enum": ["none", "year-block-bootstrap"], "default": "none", "description": "year-block-bootstrap: each realization draws a catalog variant (StormCatalogSource, stream Catalog.Uncertainty)."},
+        "knowledge_group_count": {"type": "integer", "minimum": 1, "description": "Knowledge draws G of a Predictive recipe; events_per_stratum must be a multiple of it."},
+        "seed_source": {"type": "string", "enum": ["master-seed"], "default": "master-seed", "description": "master-seed: one job decides the whole run from the master_seed attribute (the engine layouts). The per-event seeds-json source is retired: a cloud-compute run decides once and slices its recipe (recipe_slices)."},
+        "master_seed": {"type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The run's master seed (seed_source master-seed)."},
+        "first_event_number": {"type": "integer", "minimum": 0, "default": 1, "description": "The number the cloud-compute run gives its first event job (recipe_slices: job 0, the job of the recipe's first row; usually the first CC_EVENT_NUMBER). The slice index records it, so export-event and assemble-frequency read it from there."},
+        "time_step_hours": {"type": "number", "exclusiveMinimum": 0, "description": "The model routing step, in hours; every storm's step must equal it. Required for storm-transposition and for volume-frequency with hydrograph_patterns; optional for rainfall-frequency and volume-frequency with pattern documents, where it must equal the documents' grid, and for the chain families (with window_steps and critical_duration_hours; the record step and the chain length by default)."},
+        "window_steps": {"type": "integer", "minimum": 2, "description": "The event window length, in steps, in the engine's period-ending frame: index 0 is the start instant, so the window holds window_steps - 1 intervals; the critical duration, and an SST storm after its antecedent offset, must fit in them. Required for storm-transposition; optional for rainfall-frequency, where it must equal the pattern documents' grid."},
+        "critical_duration_hours": {"type": "number", "exclusiveMinimum": 0, "description": "The critical duration, an integral multiple of the step, at most window_steps - 1 steps. Required for storm-transposition; optional for rainfall-frequency, where it must equal the pattern documents' grid."},
+        "antecedent_offset_steps": {"type": "integer", "minimum": 0, "default": 0, "description": "The storm offset within the window, in steps; the offset plus the longest storm's steps must be at most window_steps - 1."},
+        "unit_system": {"type": "string", "enum": ["USCustomary", "Metric"], "default": "USCustomary", "description": "The model unit system (the depth unit of the recipe)."},
+        "minimum_basin_depth": {"type": "number", "minimum": 0, "default": 0, "description": "Events below this basin-average depth are sampled non-exceeding draws (status 2), in the catalog's depth unit."},
+        "basin_hit_probability": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 1, "description": "The probability that a catalog storm hits the basin; lambda_basin = p * operative arrival rate."},
+        "realizations_per_chunk": {"type": "integer", "minimum": 1, "description": "Realizations per recipe chunk (FullUncertainty; engine default 64)."},
+        "strata_per_chunk": {"type": "integer", "minimum": 1, "description": "Strata per recipe chunk of a single-pass run (one chunk by default). A single-pass plan of more than 20,000,000 rows is written only when it is cut into chunks (Stochastics check_plan_size)."},
+        "events_per_slice": {"type": "integer", "minimum": 1, "description": "recipe_slices: the rows of one slice file, a whole number of jobs (Stochastics default 1,000 rows rounded up to whole jobs)."},
+        "rows_per_job": {"type": "integer", "minimum": 1, "description": "recipe_slices: the recipe rows one event job exports and routes (default one row; one chain for the chain families, whose rows_per_job must be a whole number of chains)."},
+        "polygon_coordinate_reference_system": {"type": "string", "default": "EPSG:4326", "description": "CRS of the GeoJSON positions."},
+        "coverage_tolerance": {"type": "number", "minimum": 0, "default": 1e-12, "description": "Cover-rule tolerance of the valid placements."},
+        "restrict_domain_to_observed_cells": {"type": "boolean", "default": true, "description": "Remove the catalog's cells without observations from the domain."},
+        "worker_count": {"type": "integer", "minimum": 1, "description": "Overrides CC_NUM_WORKERS and the cgroup sizing (reported only)."},
+        "memory_per_worker_megabytes": {"type": "integer", "minimum": 1, "default": 3072, "description": "Memory budget of one worker for the cgroup sizing, in MiB."},
+        "magnitude_stratification": {"type": "object", "required": ["type"], "description": "rainfall-frequency: MagnitudeStratification.to_dict (type, min_aep, max_aep, number_of_bins, scale, rule, skip_event_aep)."},
+        "events_per_magnitude_bin": {"type": "integer", "minimum": 1, "description": "rainfall-frequency: events per magnitude bin M."},
+        "seasonality_month_weights": {"type": "array", "minItems": 12, "maxItems": 12, "items": {"type": "number", "minimum": 0}, "description": "rainfall-frequency: twelve month weights, January first (normalized by the generator)."},
+        "seasonality_uncertainty": {"type": "object", "required": ["type"], "properties": {"type": {"type": "string", "enum": ["WilsonScore", "Dirichlet"]}}, "description": "rainfall-frequency knowledge modes: {type: WilsonScore, month_counts: [12], confidence_level} or {type: Dirichlet, alpha: [12]} (SeasonalitySource)."},
+        "areal_reduction_source": {"type": "string", "enum": ["none", "nureg-cr7271-table", "supplied"], "description": "rainfall-frequency: none (basin-average curves), nureg-cr7271-table (estimate_areal_reduction from drainage_area and hydrologic_unit_region) or supplied (areal_reduction_factor)."},
+        "drainage_area": {"type": "number", "exclusiveMinimum": 0, "description": "Drainage area for nureg-cr7271-table, in square miles (USCustomary) or square kilometres (Metric)."},
+        "hydrologic_unit_region": {"type": "string", "minLength": 1, "description": "The two-digit hydrologic unit (HUC-2) region for nureg-cr7271-table: 01 to 18, a number, or the region name (the contract's huc2_region, spelled out)."},
+        "areal_reduction_factor": {"type": "object", "description": "ArealReductionFactor.to_dict (fixed_factor, durations_hours, factors, extrapolation), with areal_reduction_source supplied."},
+        "areal_reduction_uncertainty": {"type": "object", "required": ["type"], "description": "ArealReductionSource.to_dict (knowledge modes, point curves): the epistemic consumer ArealReduction."},
+        "pattern_scaling_mode": {"type": "string", "enum": ["entire_pattern", "peak_duration_window"], "default": "entire_pattern", "description": "rainfall-frequency: how a pattern is scaled to the target depth."},
+        "epistemic_scheme": {"type": "string", "enum": ["LatinHypercube", "MonteCarlo"], "default": "LatinHypercube", "description": "rainfall-frequency knowledge modes: the epistemic design."},
+        "sampling_plan": {"type": "object", "additionalProperties": false, "required": ["design_id", "revision", "ku_method", "nv_method"], "properties": {"design_id": {"type": "string", "minLength": 1}, "revision": {"type": "integer", "minimum": 1}, "ku_method": {"type": "string", "enum": ["MonteCarlo", "LatinHypercube"]}, "nv_method": {"type": "string", "enum": ["MonteCarlo", "LatinHypercube"]}}, "description": "rainfall-frequency: opt into a fixed versioned Stochastics plan. Mutually exclusive with the sampling_plan file input; existing layouts remain the default."},
+        "model_configuration_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "rainfall-frequency: the data holder's configuration SHA-256, recorded in the recipe; must equal the random_slots document's."},
+        "anchor_year": {"type": "integer", "description": "rainfall-frequency: checked against the pattern documents' grid when given."},
+        "single_quantile_aep": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "rainfall-single-quantile: the one annual exceedance probability every event is placed at, each at its realization's quantile (stochastics.recipe.single_quantile). The events are events_per_magnitude_bin in PointEstimate, realization_count in FullUncertainty."},
+        "anchor_day_of_month": {"type": "integer", "minimum": 1, "maximum": 28, "description": "rainfall-frequency: checked against the pattern documents' grid when given (a grid's anchor day lies in 1 to 28, so it exists in every month)."}
+      },
+      "allOf": [
+        {"if": {"properties": {"seed_source": {"const": "master-seed"}}}, "then": {"required": ["master_seed"]}},
+        {
+          "if": {"properties": {"recipe_design_family": {"const": "rainfall-frequency"}}, "required": ["recipe_design_family"]},
+          "then": {"required": ["magnitude_stratification", "events_per_magnitude_bin", "seasonality_month_weights"]}
+        },
+        {
+          "if": {"properties": {"recipe_design_family": {"const": "rainfall-single-quantile"}}, "required": ["recipe_design_family"]},
+          "then": {"required": ["single_quantile_aep"]}
+        },
+        {
+          "if": {
+            "properties": {"recipe_design_family": {"enum": ["rainfall-frequency", "rainfall-single-quantile"]}},
+            "required": ["recipe_design_family"]
+          },
+          "then": {"required": ["areal_reduction_source"]},
+          "else": {
+          "if": {
+            "properties": {"recipe_design_family": {"const": "volume-frequency"}},
+            "required": ["recipe_design_family"]
+          },
+          "then": {"required": ["magnitude_stratification", "events_per_magnitude_bin", "seasonality_month_weights"]},
+          "else": {
+          "if": {
+            "properties": {"recipe_design_family": {"enum": ["chain-continuous", "chain-inflow-events"]}},
+            "required": ["recipe_design_family"]
+          },
+          "then": {"required": ["chain_years", "record_table"]},
+          "else": {
+            "required": [
+              "time_step_hours",
+              "window_steps",
+              "critical_duration_hours"
+            ],
+            "allOf": [
+              {
+                "if": {
+                  "properties": {"transposition_generator": {"enum": ["iid-events", "annual-maxima", "parent-events"]}},
+                  "required": ["transposition_generator"]
+                },
+                "then": {"required": ["event_sampler"]},
+                "else": {
+                  "if": {
+                    "properties": {"transposition_generator": {"const": "parametric"}},
+                    "required": ["transposition_generator"]
+                  },
+                  "then": {"required": ["parametric"]},
+                  "else": {
+                    "if": {
+                      "properties": {"transposition_generator": {"const": "study-recipe"}},
+                      "required": ["transposition_generator"]
+                    },
+                    "then": {"required": ["study_layout"]},
+                    "else": {"required": ["transposition_design", "events_per_stratum"]}
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {"transposition_generator": {"const": "annual-maxima"}},
+                  "required": ["transposition_generator"]
+                },
+                "then": {"required": ["below_threshold"]}
+              },
+              {
+                "if": {
+                  "properties": {"transposition_generator": {"const": "parent-events"}},
+                  "required": ["transposition_generator"]
+                },
+                "then": {"required": ["parent_strata"]}
+              }
+            ]
+          }
+          }
+          }
+        },
+        {
+          "if": {
+            "properties": {"areal_reduction_source": {"const": "nureg-cr7271-table"}},
+            "required": ["areal_reduction_source"]
+          },
+          "then": {"required": ["drainage_area", "hydrologic_unit_region"]}
+        },
+        {
+          "if": {
+            "properties": {"areal_reduction_source": {"const": "supplied"}},
+            "required": ["areal_reduction_source"]
+          },
+          "then": {"required": ["areal_reduction_factor"]}
+        }
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "catalog": {"type": "object", "description": "The catalog blob (storm-transposition).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "watershed": {"type": "object", "description": "GeoJSON polygon of the watershed (storm-transposition).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "transposition_domain": {"type": "object", "description": "GeoJSON polygon of the transposition domain (storm-transposition).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "study_bundle": {"type": "object", "description": "study-recipe: the study arm's folder (stochastics.recipe.study.read_study_bundle), fetched without its working files (kind study-bundle; publish a study's folder with stochastics-plugin index-bundle).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "study-bundle"}}},
+        "basin_file_index": {"type": "object", "description": "study-recipe: the HEC-HMS basin-file index (stochastics.recipe.basin_files.read_basin_index_csv: date, base, basin_path, control_path).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "state_record": {"type": "object", "description": "study-recipe, starting_state none: a state-record CSV (stochastics.records.states.read_state_record) the composer draws each event's states from.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "prepared": {"type": "object", "description": "The prepare action's cache of the same binding (optional; restored instead of re-preparing).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "frequency_curve": {"type": "object", "description": "rainfall-frequency: one JSON record, dispatched on its contract field: stochastics.frequency.curve 1.0, stochastics.frequency.tabular 1.0, stochastics.recipe.stored-point-mean 1.0 or stochastics.recipe.stored-point-table 1.0.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "storm_patterns": {"type": "object", "description": "rainfall-frequency: the patterns archive (stochastics.patterns 1.0); or give pattern_summary and forcing_units.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "pattern_summary": {"type": "object", "description": "rainfall-frequency: the pattern-summary document (stochastics.pattern-summary 1.0), with forcing_units.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "forcing_units": {"type": "object", "description": "rainfall-frequency: the forcing-units document (stochastics.forcing-units 1.0), with pattern_summary.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "random_slots": {"type": "object", "description": "rainfall-frequency, optional: the model's random slots (stochastics.random-slots 1.0).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "sampling_plan": {"type": "object", "description": "rainfall-frequency: a complete stochastics.sampling.plan 1.0 JSON file for exact replay.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "level_grids": {"type": "object", "description": "rainfall-frequency, optional: a JSON list of {target, levels} (whole-run FullUncertainty only).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "hydrograph_patterns": {"type": "object", "description": "volume-frequency: the inflow hydrograph patterns (stochastics-plugin.hydrograph-patterns 1.0), prepared on the payload's grid for primary_source; or give pattern_summary and forcing_units of kind hydrograph.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "secondary_patterns": {"type": "object", "description": "With copula-linked secondaries: a JSON object of content token to that secondary's hydrograph patterns document (stochastics-plugin.hydrograph-patterns 1.0).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "secondary_record": {"type": "object", "description": "With seasonal secondaries: the record table (CSV) every seasonal secondary resamples, read with each declaration's record spec.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "record": {"type": "object", "description": "chain-continuous and chain-inflow-events: the record table (CSV), read with record_table.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "site_maxima": {"type": "object", "description": "transposition_generator parametric, regional parent: the annual maxima of the region's sites (CSV: a header row naming the years, one row per site, an empty cell for a year without a positive maximum).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "fragility_curves": {"type": "object", "description": "With fragility structures whose curves come from files: one curve file per path key (the payload names the keys; default when there is one), each read by the source entries that name its path_key: a fragility-curve plugin model JSON or location CSV, a System-Response analysis JSON, or a SystemResponseFunction XML element.", "minProperties": 1, "properties": {"default": {"type": "string", "x-kind": "file"}}, "additionalProperties": {"type": "string", "x-kind": "file"}}
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "required": ["recipe"],
+      "properties": {
+        "sampling_plan": {"type": "object", "description": "rainfall-frequency: optional immutable sampling-plan JSON companion, also embedded in the recipe.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "seeds_json": {"type": "object", "description": "Versioned Stochastics job assignments (seeds.json), requiring a fixed sampling plan, recipe_slices, one row per job and first_event_number >= 1. Persisted values, never legacy Go seed derivation.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "routed_recipe": {"type": "object", "description": "study-recipe, layout importance: the routing view of the importance recipe (stochastics.recipe.importance.routing_recipe), the events under the uniform design's weights that the holder routes.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "recipe": {"type": "object", "description": "The recipe directory (recipe.json and its Parquet members).", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "event_manifest": {"type": "object", "description": "The event-manifest view of every realization: realization-<r>.events.parquet and .csv.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}},
+        "rainfall_curves": {"type": "object", "description": "transposition_generator parametric: the recipe's rainfall-frequency curves on the basin and the watershed at the critical duration (stochastics.recipe.parametric.parametric_rainfall_curves), JSON contract stochastics-plugin.parametric-rainfall-curves 1.0.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "parent_record": {"type": "object", "description": "transposition_generator parametric: the resolved parent's record (stochastics.recipe.study.ParentResult.record), JSON.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "file"}}},
+        "recipe_slices": {"type": "object", "description": "The recipe cut into per-block slices for the event jobs of a cloud-compute run (Stochastics stochastics.recipe.slices.write_slices): index.json (stochastics.recipe.slice-index 1.0) and slice-<s>.parquet files.", "required": ["default"], "properties": {"default": {"type": "string", "x-kind": "directory"}}}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "attributes": {
+            "properties": {"recipe_design_family": {"enum": ["rainfall-frequency", "rainfall-single-quantile"]}},
+            "required": ["recipe_design_family"]
+          }
+        }
+      },
+      "then": {"properties": {"inputs": {"required": ["frequency_curve"]}}},
+      "else": {
+        "if": {
+          "properties": {
+            "attributes": {
+              "properties": {"recipe_design_family": {"const": "volume-frequency"}},
+              "required": ["recipe_design_family"]
+            }
+          }
+        },
+        "then": {"properties": {"inputs": {"required": ["frequency_curve"]}}},
+        "else": {
+          "if": {
+            "properties": {
+              "attributes": {
+                "properties": {"recipe_design_family": {"enum": ["chain-continuous", "chain-inflow-events"]}},
+                "required": ["recipe_design_family"]
+              }
+            }
+          },
+          "then": {"properties": {"inputs": {"required": ["record"]}}},
+          "else": {
+            "if": {
+              "properties": {
+                "attributes": {
+                  "properties": {"transposition_generator": {"const": "study-recipe"}},
+                  "required": ["transposition_generator"]
+                }
+              }
+            },
+            "then": {"properties": {"inputs": {"required": ["study_bundle"]}}},
+            "else": {"properties": {"inputs": {"required": ["catalog", "watershed", "transposition_domain"]}}}
+          }
+        }
+      }
+    }
+  ]
+}
