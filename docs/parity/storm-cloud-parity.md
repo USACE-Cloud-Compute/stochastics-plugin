@@ -15,6 +15,9 @@ replaces it through the `build-catalog` action plus export actions. Read-only an
 | CS | `cc-standards` `standards.md` | cc50e8b |
 | M | `hms-mutator-plugin` | bfd7459 |
 
+The S paths are those of the cited commit. Stochastics 0.1.0 names the `archive` package `gridded`
+(`stochastics.gridded`, the `gridded` extra and the `stochastics gridded` commands).
+
 ## How each row was checked
 
 Each row's status names how it was checked, with the terms of the
