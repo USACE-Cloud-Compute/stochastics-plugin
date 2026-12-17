@@ -74,6 +74,17 @@ def test_the_image_is_published_on_release_only() -> None:
     assert "^## ${version} - [0-9]{4}-[0-9]{2}-[0-9]{2}$" in version_step
 
 
+def test_the_image_carries_the_organizations_tags() -> None:
+    push = _step(_text(IMAGE), "Push")
+    # Every release: the version and the commit, plain and with the architecture suffix.
+    assert 'tags="${VERSION} ${VERSION}-amd64 sha-${GITHUB_SHA::12} ${GITHUB_SHA}-amd64"' in push
+    # The moving tags follow a full release only, so a pre-release never becomes `latest`.
+    moving = push[push.index('if [ "${PRERELEASE}" != "true" ]; then'):push.index("fi\n")]
+    assert "${VERSION%.*}-amd64 ${VERSION%%.*}-amd64 latest-amd64 latest" in moving
+    assert "github.event.release.prerelease" in push
+    assert "--platform linux/amd64" in _step(_text(IMAGE), "Build the runtime image")
+
+
 def _step(text: str, name: str) -> str:
     """The text of one step, from its name to the next step."""
     start = text.index(f"- name: {name}")

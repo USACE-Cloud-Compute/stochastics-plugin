@@ -2,9 +2,15 @@ name: image
 
 # Builds the plugin image and, for a published release, pushes it to the GitHub Container Registry.
 #
-# - A published release builds, checks and pushes ghcr.io/usace-cloud-compute/stochastics-plugin:<version> and
-#   :sha-<commit>. The release tag must be v<version>, the package's __version__.
+# - A published release builds, checks and pushes ghcr.io/usace-cloud-compute/stochastics-plugin under the tags below.
+#   The release tag must be v<version>, the package's __version__.
 # - workflow_dispatch builds and checks the image without pushing it.
+#
+# Tags, for version 1.2.3 (the image is linux/amd64; the -amd64 tags are the ones the organization's other plugin
+# images carry):
+#
+#   1.2.3, 1.2.3-amd64, sha-<12 digits of the commit>, <commit>-amd64      every release
+#   1.2-amd64, 1-amd64, latest-amd64, latest                              a full release only, never a pre-release
 #
 # The only credential is the job's own GITHUB_TOKEN (packages: write); the repository holds no secret. Stochastics
 # installs from PyPI at the version pyproject.toml pins.
@@ -52,10 +58,10 @@ jobs:
       - name: Build the runtime image
         shell: bash
         run: >
-          docker build --target runtime
+          docker build --target runtime --platform linux/amd64
           --build-arg VERSION=${{ steps.version.outputs.version }} --build-arg REVISION=${{ github.sha }}
           --build-arg CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          -t "${IMAGE}:${{ steps.version.outputs.version }}" -t "${IMAGE}:sha-${GITHUB_SHA::12}" .
+          -t "${IMAGE}:${{ steps.version.outputs.version }}" .
       - name: Self-check
         run: docker run --rm "${IMAGE}:${{ steps.version.outputs.version }}" --self-check
       - name: Test suite in the image
@@ -67,7 +73,15 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           echo "${GITHUB_TOKEN}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
-          docker push "${IMAGE}:${{ steps.version.outputs.version }}"
-          docker push "${IMAGE}:sha-${GITHUB_SHA::12}"
+          tags="${VERSION} ${VERSION}-amd64 sha-${GITHUB_SHA::12} ${GITHUB_SHA}-amd64"
+          if [ "${PRERELEASE}" != "true" ]; then
+            tags="${tags} ${VERSION%.*}-amd64 ${VERSION%%.*}-amd64 latest-amd64 latest"
+          fi
+          for tag in ${tags}; do
+            docker tag "${IMAGE}:${VERSION}" "${IMAGE}:${tag}"
+            docker push "${IMAGE}:${tag}"
+          done

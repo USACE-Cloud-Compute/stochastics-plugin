@@ -40,7 +40,8 @@ constraints and environment variables.
 
 ## Container image
 
-Each published release builds `ghcr.io/usace-cloud-compute/stochastics-plugin:<version>` (and `:sha-<commit>`) with
+Each published release builds `ghcr.io/usace-cloud-compute/stochastics-plugin:<version>` (and `:sha-<commit>`, plus
+`:latest` and the `-amd64` tags the organization's other plugin images carry) with
 the [image workflow](.github/workflows/image.yml): the runtime image, its `--self-check`, and the test suite in the
 image's `test` target, before the push. The plugin manifest
 [`manifests/plugin/stochastics-plugin.json`](manifests/plugin/stochastics-plugin.json) names that image. To build it
