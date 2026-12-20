@@ -111,7 +111,7 @@ def test_every_plugin_step_runs(tutorial) -> None:
 def test_the_event_jobs_are_the_plans(tutorial) -> None:
     index = _json(tutorial["base"] / "slices" / "index.json")
     # The recipe of the pinned Stochastics release (docs/guide/ffrd-tutorial.md, "A live run").
-    assert index["recipe_fingerprint"] == "9499d320d67741ca8ce779887a6fa43363d931084c18913559ce250c2aaa7b3a"
+    assert index["recipe_fingerprint"] == "36113c82823bbfd2cd6029eb457409f4c42430bf66c9a297c33e09489dd468ab"
     attributes = _json(TUTORIAL / "5-assemble-frequency" / "payload.json")["actions"][0]["attributes"]
     jobs = int(attributes["realization_count"]) * int(attributes["events_per_realization"])
     assert index["jobs"] == jobs == tutorial["generator"]["end"] - tutorial["generator"]["start"] + 1

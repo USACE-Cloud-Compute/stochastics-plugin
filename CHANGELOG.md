@@ -2,6 +2,27 @@
 
 All notable changes to `stochastics-plugin` are recorded here.
 
+## 0.1.1 - Unreleased
+
+The plugin moves to `hydrostochastics` 0.1.1
+([its changelog](https://github.com/USACE-RMC/Stochastics/blob/main/CHANGELOG.md)). No payload schema, action
+option or output layout changes.
+
+### Changed
+
+- **Engine.** `hydrostochastics` 0.1.1 from PyPI. A recipe fingerprint hashes the generator's version, so every
+  recipe fingerprint differs from the one 0.1.0 wrote for the same payload, and a checkpoint written under 0.1.0 is
+  not reused.
+- **Fragility capacities.** The failure elevations of a structure with several failure modes, of a segment spread
+  over breach sites, and of a curve whose first probability is positive follow Stochastics 0.1.1, which combines
+  the curves at the sampled load. Export `failure-elevations` again for those structures.
+- **Frequency curves.** The curves, standard errors and intervals of `assemble-frequency` follow the estimator
+  corrections of Stochastics 0.1.1.
+
+### Fixed
+
+- The image-contents test counts only the tracked top-level documents.
+
 ## 0.1.0 - 2026-12-16
 
 The first public release (alpha): the cloud-compute plugin around

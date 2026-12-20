@@ -6,7 +6,7 @@ schemas and their validation, the exit-code mapping, checkpoint and resume, work
 ``stochastics-plugin`` that runs the cloud-compute SDK loop.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 """The plugin version (reported in every log line and checkpoint)."""
 
 __all__ = ["__version__"]
