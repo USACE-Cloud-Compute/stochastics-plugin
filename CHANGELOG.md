@@ -2,10 +2,10 @@
 
 All notable changes to `stochastics-plugin` are recorded here.
 
-## 0.1.1 - Unreleased
+## 0.1.1 - 2026-12-21
 
 The plugin moves to `hydrostochastics` 0.1.1
-([its changelog](https://github.com/USACE-RMC/Stochastics/blob/main/CHANGELOG.md)). No payload schema, action
+([its changelog](https://github.com/USACE-RMC/Stochastics/blob/v0.1.1/CHANGELOG.md)). No payload schema, action
 option or output layout changes.
 
 ### Changed
