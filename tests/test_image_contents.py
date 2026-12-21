@@ -25,7 +25,7 @@ def test_the_test_stage_copies_every_repository_path_the_tests_read() -> None:
         read.update(READ.findall(path.read_text(encoding="utf-8")))
     # Only tracked documents: a local, git-ignored note is not part of the repository.
     tracked = subprocess.run(["git", "ls-files", "--", "*.md"], cwd=ROOT, capture_output=True, text=True, check=True)
-    read.update(name for name in tracked.stdout.split() if "/" not in name)
+    read.update(name for name in tracked.stdout.splitlines() if "/" not in name)
 
     # Act: the stage makes its own repository with ``git init``, so ``.git`` is not copied.
     missing = sorted(read - copied - {".git"})
