@@ -30,7 +30,7 @@ dependencies = [
     # written against (main at 05aa719, which builds as 1.1.1.dev1).
     "cc_py_sdk @ git+https://github.com/USACE-Cloud-Compute/cc-py-sdk@05aa719457a2cc7fd489578ac9edd2dcb2fa6b4b",
     # Stochastics, from PyPI. A published release never changes, so the version names the exact source.
-    "hydrostochastics[gridded,catalogs,domain,geo,netcdf]==0.1.0",
+    "hydrostochastics[gridded,catalogs,domain,geo,netcdf]==0.1.1",
     # RMC.Numerics for Stochastics, from PyPI.
     "pynumerics==2.3.0",
     "jsonschema==4.26.0",

@@ -3,7 +3,7 @@
 ## Runtime
 
 - Python 3.12 on `python:3.12-slim` (Linux), with the **.NET 10 runtime** (RMC.Numerics through `pynumerics`).
-- `hydrostochastics` 0.1.0 from PyPI, with the `gridded`,
+- `hydrostochastics` 0.1.1 from PyPI, with the `gridded`,
   `catalogs`, `domain`, `geo` and `netcdf` extras (`hecdss` for DSS, `netCDF4` for the RainyDay archive); `pynumerics`
   2.3.0; `cc-py-sdk` at commit `05aa719`; transitive pins in
   `constraints/linux-py312.txt`.

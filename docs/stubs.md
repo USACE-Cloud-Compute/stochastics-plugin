@@ -7,7 +7,7 @@ stub is raised while the payload is validated, before any input is fetched or an
 
 | Action | Request | Missing | Lights up when |
 |---|---|---|---|
-| `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization`; `stac-item` without `stochastics.exports.stac`; `volume-hydrograph`, or a flow series of `chain-gages`, without shared `write_gage_series` flow support, `stochastics.exports.dss.write_flow_series` or `stochastics.exports.hms_gage` | the module or function, named in the message | a Stochastics build that provides the module (`hydrostochastics` 0.1.0 does) |
+| `export-event` | any HEC format on a Stochastics build without `stochastics.exports` (or without one of the public functions the plugin calls); `hms-bias-grid` without `stochastics.normalization`; `stac-item` without `stochastics.exports.stac`; `volume-hydrograph`, or a flow series of `chain-gages`, without shared `write_gage_series` flow support, `stochastics.exports.dss.write_flow_series` or `stochastics.exports.hms_gage` | the module or function, named in the message | a Stochastics build that provides the module (`hydrostochastics` 0.1.1 does) |
 | `sample-events` | `transposition_generator` `iid-events`, `annual-maxima` or `parent-events` with `uncertainty_mode` `FullUncertainty` or `Predictive`, or with `catalog_uncertainty` | the knowledge-uncertainty modes of `generate_sst_iid`, `generate_sst_annual_maxima` and `generate_sst_parent_events` (PointEstimate only) | a Stochastics build whose event-sampler generators take a mode and knowledge sources |
 
 ## How export-event calls the export writers

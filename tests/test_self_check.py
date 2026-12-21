@@ -15,7 +15,7 @@ def test_engine_identity_is_static_and_complete() -> None:
     identity = engine_identity()
     assert set(identity) == {"stochastics_plugin", "hydrostochastics", "pynumerics", "cc_py_sdk",
                              "numerics_version", "numerics_sha256"}
-    assert identity["hydrostochastics"] == "0.1.0" and identity["pynumerics"] == "2.3.0"
+    assert identity["hydrostochastics"] == "0.1.1" and identity["pynumerics"] == "2.3.0"
     assert len(identity["numerics_sha256"]) == 64
     assert len(identity_digest()) == 64
 

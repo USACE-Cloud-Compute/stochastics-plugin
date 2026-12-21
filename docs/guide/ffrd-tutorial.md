@@ -138,8 +138,8 @@ The five steps ran on cccli with Docker Desktop on Windows on 28 November 2026. 
 | `5-assemble-frequency/` | 1, computed | 0 | not timed |
 
 - **The recipe.** Its fingerprint was `0df45b5b8e88d3368e0f32ccbdac386fdf7bb30e6fd95df54ce47f22057d330f` in the live
-  run, on an earlier Stochastics build. On `hydrostochastics` 0.1.0, `tests/test_tutorial.py` computes
-  `9499d320d67741ca8ce779887a6fa43363d931084c18913559ce250c2aaa7b3a` through `cli.run_payload` and asserts it. A
+  run, on an earlier Stochastics build. On `hydrostochastics` 0.1.1, `tests/test_tutorial.py` computes
+  `36113c82823bbfd2cd6029eb457409f4c42430bf66c9a297c33e09489dd468ab` through `cli.run_payload` and asserts it. A
   recipe fingerprint hashes the generator's version, so it moves with every Stochastics release.
 - **The store** held 80 objects under `ffrd-tutorial/`, with a checkpoint marker for each of the ten jobs. Among them:
   - `run-files/storms-csv/storms.csv`, which names `e000001_19800501.dss` to `e000006_19800502.dss`;
